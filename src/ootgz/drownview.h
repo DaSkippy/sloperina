@@ -19,14 +19,6 @@ int drownview_respawn(uintptr_t actor, float out[3]);
 /* a cucco's respawn point (its blackboard's WarpPos) set: where it comes back after drowning until the game sets it
  * again (as it lands, or is carried, on safe ground); false if it isn't a cucco or its blackboard isn't found */
 bool drownview_set_warp(uintptr_t actor, const float p[3]);
-/* a cucco's jump timeout while drowning: how long it waits to land after each jump out of the water before going on
- * (the game's 600 frames, 10 s; a held cucco waits it out at "jump 1 of 3"). Written into the cuccos' loaded drowning
- * module whenever one is looked up here (its drown watch, a test); drownview_jump_apply writes a new value
- * at once. 60 frames a second */
-#define DROWNVIEW_JUMP_FRAMES 120
-#define DROWNVIEW_JUMP_GAME   600
-extern int32_t drownview_jump_frames;
-void drownview_jump_apply(void);
 
 /* the drown watches (watches.h W_DROWN_STATE, W_DROWN, W_FADE_OUT, W_RESPAWN): the actor they're for (0: none;
  * forgotten when it goes), and their values: DW_STATE in words ("idle", "drowning" or a cucco's "in the water",

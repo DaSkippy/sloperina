@@ -667,11 +667,6 @@ test starts where he stands, so put him at the edge facing the water yourself.
 It moves nothing else. Its A presses go through the remote's input, so don't run a remote script's `input` at the same
 time.
 
-**jump timeout** (120, 2 s, unless changed; L puts back the game's 600, 10 s) is how long a drowning cucco waits to
-land after each of its jumps out of the water. A cucco in Link's hands never lands, so its drowning waits this long at
-"jump 1 of 3" before it fades out and comes back at its WarpPos. It's written into the cuccos' drowning AI whenever one
-is looked up (its drown watch, the tests), and goes for every cucco in the map. Frames are the game's, 60 a second.
-
 #### 2.8.1 Heap
 
 How much memory the game has and uses (refreshed every second), and **view the heap in memory**.
