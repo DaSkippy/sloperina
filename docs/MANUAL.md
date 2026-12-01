@@ -654,6 +654,11 @@ measures the surface, drops him again and again from set heights (from heights: 
 16 and 96 above it, 0 to 13.6 units/s the way he faces), twice each, and writes each drop's fall time, speed
 going in, and deepest point to `log.txt` ("dive test: ..."). Choose it again to stop.
 
+**tests > cucco tests > jump timeout** (120, 2 s, unless changed; L puts back the game's 600, 10 s) is how long a drowning cucco waits to
+land after each of its jumps out of the water. A cucco in Link's hands never lands, so its drowning waits this long at
+"jump 1 of 3" before it fades out and comes back at its WarpPos. It's written into the cuccos' drowning AI whenever one
+is looked up (its drown watch, `forcedrown`), and goes for every cucco in the map. Frames are the game's, 60 a second.
+
 #### 2.8.1 Heap
 
 How much memory the game has and uses (refreshed every second), and **view the heap in memory**.
