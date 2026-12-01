@@ -206,6 +206,36 @@ static uintptr_t find_ctrl(uintptr_t actor, int *kind, uintptr_t *def, uintptr_t
   return 0;
 }
 
+/* the cucco's jump timeout (drownview_jump_frames): node [77] of Kokko.action.interruptdrown.module, the frame counter
+ * after each of its 3 jumps out of the water that waits for it to land, "CountFrames" (600: 10 s). A cucco held in
+ * Link's hands never lands, so its drowning waits that long at "jump 1 of 3" before it fades out. The game reads it
+ * from the loaded file each time (checked in game), shared by every cucco. Its float is at JUMP_AT in the file;
+ * the counters before and after it ([35] 30, [125] 120) make sure it's that file. */
+#define JUMP_AT    0x900C
+#define JUMP_PREV  0x8FF4
+#define JUMP_NEXT  0x903C
+int32_t drownview_jump_frames = DROWNVIEW_JUMP_FRAMES;
+static uintptr_t jump_file; /* the cucco's module file it was last written to */
+
+static bool jump_write(uintptr_t file)
+{
+  if (!file || (file & 3) || !sys_mapped(file + JUMP_PREV, JUMP_NEXT - JUMP_PREV + 4, SYS_PERM_R | SYS_PERM_W))
+    return false;
+  if (*(const float *)(file + JUMP_PREV) != 30.0f || *(const float *)(file + JUMP_NEXT) != 120.0f)
+    return false;
+  float v = (float)drownview_jump_frames;
+  if (*(volatile float *)(file + JUMP_AT) != v)
+    *(volatile float *)(file + JUMP_AT) = v;
+  jump_file = file;
+  return true;
+}
+
+void drownview_jump_apply(void)
+{
+  if (jump_file && !jump_write(jump_file))
+    jump_file = 0; /* gone (a map change): written again when a cucco is next looked up */
+}
+
 static info_t *info_of(uintptr_t actor)
 {
   if (!actor)
@@ -229,6 +259,8 @@ static info_t *info_of(uintptr_t actor)
   in->at = now;
   uintptr_t def = 0, back = 0;
   in->ctrl = find_ctrl(actor, &in->kind, &def, &back);
+  if (in->kind == DV_CUCCO)
+    jump_write(sys_ptr(def + 0x10)); /* its jump timeout */
   if (in->kind != DV_NONE) {
     in->unit = unit_of(in->ctrl, def);
     in->back_unit = unit_of(in->ctrl, back);
@@ -612,8 +644,8 @@ static bool home_of(uintptr_t actor, float out[3])
   return finite3(out);
 }
 
-/* a Vec3f of the actor's blackboard by name ("WarpPos") */
-static bool blackboard_vec3(uintptr_t actor, const char *name, float out[3])
+/* where a Vec3f of the actor's blackboard is kept, by name ("WarpPos"), or 0 */
+static uintptr_t blackboard_vec3_at(uintptr_t actor, const char *name)
 {
   uintptr_t comps = sys_ptr(actor + 0x270);
   uintptr_t first = comps && !(comps & 7) ? sys_ptr(comps) : 0;
@@ -621,20 +653,39 @@ static bool blackboard_vec3(uintptr_t actor, const char *name, float out[3])
   uint32_t n = 0;
   if (!bb || (bb & 7) || !sys_mapped(bb, BB_VEC3_VALUES + 8, SYS_PERM_R) || !sys_read32(bb + BB_VEC3_COUNT, &n) ||
       !n || n > 64)
-    return false;
+    return 0;
   uintptr_t names = sys_ptr(bb + BB_VEC3_NAMES), values = sys_ptr(bb + BB_VEC3_VALUES);
   if (!names || (names & 7) || !values || !sys_mapped(names, n * 8, SYS_PERM_R) ||
       !sys_mapped(values, n * 12, SYS_PERM_R))
-    return false;
+    return 0;
   size_t len = strlen(name) + 1;
   for (uint32_t i = 0; i < n; i++) {
     uintptr_t s = sys_ptr(names + 8 * i);
-    if (s && sys_mapped(s, len, SYS_PERM_R) && !memcmp((const void *)s, name, len)) {
-      memcpy(out, (const void *)(values + 12 * i), 12);
-      return finite3(out);
-    }
+    if (s && sys_mapped(s, len, SYS_PERM_R) && !memcmp((const void *)s, name, len))
+      return values + 12 * i;
   }
-  return false;
+  return 0;
+}
+
+/* a Vec3f of the actor's blackboard by name ("WarpPos") */
+static bool blackboard_vec3(uintptr_t actor, const char *name, float out[3])
+{
+  uintptr_t at = blackboard_vec3_at(actor, name);
+  if (!at)
+    return false;
+  memcpy(out, (const void *)at, 12);
+  return finite3(out);
+}
+
+bool drownview_set_warp(uintptr_t actor, const float p[3])
+{
+  if (drownview_kind(actor) != DV_CUCCO)
+    return false;
+  uintptr_t at = blackboard_vec3_at(actor, "WarpPos");
+  if (!at || !sys_mapped(at, 12, SYS_PERM_R | SYS_PERM_W))
+    return false;
+  memcpy((void *)at, p, 12);
+  return true;
 }
 
 /* a horse's last landing (QueryRidableGetLastLandingMtx): its ridable [comps+0x3A0], whose [+0x78] gives a matrix

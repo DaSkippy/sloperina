@@ -1120,8 +1120,8 @@ static void run_actors(const char *args)
   int n = actors_near((float)radius, near, ACTORS_MAX);
   char text[160];
   for (int i = 0; i < n; i++) {
-    snprintf(text, sizeof(text), "%d | %.2f %.80s %.2f %.2f %.2f", line_no, (double)near[i].distance, near[i].name,
-             (double)near[i].pos[0], (double)near[i].pos[1], (double)near[i].pos[2]);
+    snprintf(text, sizeof(text), "%d | %.2f %.80s %.2f %.2f %.2f %#lx", line_no, (double)near[i].distance, near[i].name,
+             (double)near[i].pos[0], (double)near[i].pos[1], (double)near[i].pos[2], (unsigned long)near[i].actor);
     out_line(text);
   }
   result(true, "%d actors within %d m", n, (int)radius);

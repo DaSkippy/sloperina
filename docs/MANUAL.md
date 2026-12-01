@@ -654,6 +654,24 @@ measures the surface, drops him again and again from set heights (from heights: 
 16 and 96 above it, 0 to 13.6 units/s the way he faces), twice each, and writes each drop's fall time, speed
 going in, and deepest point to `log.txt` ("dive test: ..."). Choose it again to stop.
 
+**tests > cucco tests > Try to Drown** stores a cucco's drowning in Link's hands at Kakariko's well. Start it in
+child Kakariko with Link holding a cucco, then leave the controls alone. It takes him to the well's ledge
+(−25.32, 100.107, 46.58), facing the water, moving him a step at a time over the ground so the cucco comes along (moved
+in one go, the cucco would pull him back). It then puts him on the exact spot until he stays there. Then it presses
+A to set the cucco down into the water. Then it presses A again on the first frame the cucco has fallen below y 99.72,
+which is when the pick-up started in every stored drowning logged at the well, a few frames before the cucco counts as
+in the water. If the cucco goes on drowning in his hands, the drowning is stored. If he catches it but it isn't
+drowning, it tries again, up to 3 times. It then stops, with the result in `log.txt` ("cucco test: ...") and on screen.
+**move Link to the ledge** (on unless unticked) chooses whether it takes him to the ledge first. With it off, the
+test starts where he stands, so put him at the edge facing the water yourself.
+It moves nothing else. Its A presses go through the remote's input, so don't run a remote script's `input` at the same
+time.
+
+**jump timeout** (120, 2 s, unless changed; L puts back the game's 600, 10 s) is how long a drowning cucco waits to
+land after each of its jumps out of the water. A cucco in Link's hands never lands, so its drowning waits this long at
+"jump 1 of 3" before it fades out and comes back at its WarpPos. It's written into the cuccos' drowning AI whenever one
+is looked up (its drown watch, the tests), and goes for every cucco in the map. Frames are the game's, 60 a second.
+
 #### 2.8.1 Heap
 
 How much memory the game has and uses (refreshed every second), and **view the heap in memory**.
@@ -889,7 +907,7 @@ order on the game's thread. What each line did is added to `sloperinaGZ/remote/o
 | `input <buttons> [ls <x> <y>] [rs <x> <y>] [for <frames>]` | Buttons and sticks for the game, on top of the controller's: names with `+` between (`A+ZL`, at most four), a number (`0x41`) or `-` for none; a stick is -32767 to 32767 each way. For one frame unless said; `for 0` lasts until the next `input`; `input off` ends it. The menu's shortcuts don't see these buttons: use `fire` for those. |
 | `status` | The menu screen that's up (`screen`: `None` in play, `Loading`, `ItemMenu`, `GameOver`...), the item wheel (`wheel`: `closed`, `opening`, `open`), the message window (`dialog`: `closed`, `typing`, `waiting` for A, `turning` the page, `choices` appearing, `choice:<n>` with the cursor on option n) and its message (`msg`, e.g. `Npc_Hylia_Soldier_008_Child:Talk_03`), the event that's running (`event`, its current flow), the game's frame counter, the map, where Link is and which way he faces (`facing`, degrees), how he moves (`vy`, `hs`: his speed up and across), what he holds and has on ZR (`hand`, `zr`), whether ZL has a target (`lock`: 2 yes, 3 no), whether he's on the ground, his main and weapon action ids (`act`, `wpn`), whether the menu and the game's pause screen are open, whether the game is held, and the warp's state. `vy` and `hs` are the velocity as the game last set it, so they can keep a value while Link stands still (after a landing, for one). |
 | `trace <frames>` / `trace off` | A line for each of the next frames, without holding the script up: `<line> t y= vy= hs= x= z= hand= zr= paused= lock= ground= act= wpn=`. |
-| `actors [metres]` | The running actors within that distance of Link (6 unless said), nearest first, by the game's names, with where each is (`x y z`). |
+| `actors [metres]` | The running actors within that distance of Link (6 unless said), nearest first, by the game's names, with where each is (`x y z`) and its address (for `drown`, `peek` and `poke`; spawned actors that `actor` doesn't list are here too). |
 | `spawn <actor> [metres]` | The game makes that actor that far in front of Link (2 m unless said), facing him, as **debug > actors > quick spawn** does; the line ends once it's running in the scene (`ok spawn <actor>: made after <n> frames`), or with `err` if the game refused it or it didn't appear within 600 frames. Only the names the game has (those in quick spawn's **all** lists, and the animals), in any case (`Enemy_Wolfos`). |
 | `place <x> <y> <z> [facing]` | Puts Link on that spot of this map as **load position** does, and goes on once he's there and load position has let go of him (it loads the position again while it only found him; an error after 120 frames). With a facing (degrees, 0 = +z) he is turned to it; without, he faces as he did. |
 | `place near <actor> [metres]` | Puts Link that far (1.2 m unless said) from the nearest actor of that name, on the side he's on, facing it. |

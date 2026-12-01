@@ -32,6 +32,7 @@
 #include "savebackup.h"
 #include "overlayui.h"
 #include "divetest.h"
+#include "cuccotest.h"
 #include "levitate.h"
 #include "settings.h"
 #include "voidmap.h"
@@ -559,6 +560,7 @@ static void frame(void)
   position_frame(controls_taken);
   freecam_frame(menu_current != 0);
   divetest_frame(controls_taken);
+  cuccotest_frame(controls_taken);
   lock_frame();
   warp_frame();
   title_frame();
