@@ -16,6 +16,13 @@ static inline bool drownview_has(uintptr_t actor) { return drownview_kind(actor)
  * home, a horse where it last landed (if that spot's safe, else the nearest safe one, found when it drowns) */
 enum { DV_AT_NONE, DV_AT_HOME, DV_AT_WARP, DV_AT_LANDING, DV_AT_SAFE_SPOT /* none to show: not landed yet */ };
 int drownview_respawn(uintptr_t actor, float out[3]);
+/* the patch's drowning stub (z64hd.h drown_check, patch 8): while an actor is set, its "is it drowning" check says
+ * yes, so its interrupt picker starts its drowning (InterruptDrown) as if it were in deep water, wherever it is.
+ * Set for that many game frames (drownview_frame counts them), then cleared; actor 0 clears it at once. Available
+ * where the build has the stub (1.1.1). drownview_force_left: the frames it still lasts (0: off) */
+bool drownview_force_available(void);
+void drownview_force(uintptr_t actor, int32_t frames);
+int32_t drownview_force_left(void);
 
 /* the drown watches (watches.h W_DROWN_STATE, W_DROWN, W_FADE_OUT, W_RESPAWN): the actor they're for (0: none;
  * forgotten when it goes), and their values: DW_STATE in words ("idle", "drowning" or a cucco's "in the water",

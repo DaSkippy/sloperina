@@ -3,10 +3,11 @@
 #ifndef OOTGZ_VERSION_H
 #define OOTGZ_VERSION_H
 
-#define OOTGZ_PATCH_VERSION 6 /* 6: the no-void stub */
+#define OOTGZ_PATCH_VERSION 8 /* 6: the no-void stub; 8: the forced drowning stub (7: the hold_me branch's trail) */
 #define OOTGZ_MARKER        "OOTGZ\0\0\0"  /* at cave_start, followed by u32 patch version and game revision */
 #define OOTGZ_STUB_OFF      0x40           /* stub at CAVE_START + this */
 #define OOTGZ_STORES_OFF    0x80           /* the lock stubs from here: the X+Y stub, then one per z64hd_store */
 #define OOTGZ_NO_VOID_OFF   0x200          /* the void-out decision's stub (after the lock stubs' 0xB0 bytes) */
+#define OOTGZ_DROWN_OFF     0x360          /* the drowning check's stub (where the hold_me branch has it, after its trail stub) */
 
 #endif

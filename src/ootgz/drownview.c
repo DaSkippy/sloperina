@@ -707,9 +707,30 @@ void drownview_toggle(uintptr_t actor)
 
 bool drownview_active(void) { return n_shown > 0; }
 
+bool drownview_force_available(void)
+{
+  return z64hd_game && z64hd_game->drown_check && z64hd_game->drown_slot;
+}
+
+static int32_t force_left; /* frames the forced drowning still lasts */
+
+void drownview_force(uintptr_t actor, int32_t frames)
+{
+  if (!drownview_force_available())
+    return;
+  if (!actor || frames < 1)
+    actor = 0, frames = 0;
+  *(volatile uint64_t *)MAIN(z64hd_game->drown_slot) = actor;
+  force_left = frames;
+}
+
+int32_t drownview_force_left(void) { return force_left; }
+
 void drownview_frame(void)
 {
   now++;
+  if (force_left > 0 && --force_left == 0)
+    drownview_force(0, 0); /* its frames are over */
   actor_read_t a;
   if (watched && (!actor_read(watched, &a) || !a.running)) { /* gone (a map change) */
     drownview_watch(0);

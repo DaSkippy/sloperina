@@ -1015,6 +1015,53 @@ static void run_actor(char *args)
 }
 
 /* "peek <hex address> [bytes]": memory, as 8-byte words (up to 256 bytes), for finding where the game keeps things */
+/* A hex number, with or without 0x, of up to 16 digits */
+static bool parse_hex64(const char *s, uint64_t *out)
+{
+  if (s[0] == '0' && lowercase(s[1]) == 'x')
+    s += 2;
+  uint64_t value = 0;
+  int digits = 0;
+  for (; *s; s++, digits++) {
+    char c = lowercase(*s);
+    int d = c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : -1;
+    if (d < 0 || digits == 16)
+      return false;
+    value = value * 16 + (uint64_t)d;
+  }
+  *out = value;
+  return digits > 0;
+}
+
+/* "forcedrown <0xactor> [frames]" / "forcedrown off": the patch's drowning stub on for that actor (drownview_force):
+ * its "is it drowning" check says yes for that many frames (60 unless said), then off again */
+static void run_force_drown(char *args)
+{
+  char *word = take_word(&args);
+  if (!drownview_force_available()) {
+    result(false, "forcedrown: not in this patch or game version (needs patch 8, game 1.1.1)");
+    return;
+  }
+  if (same(word, "off")) {
+    drownview_force(0, 0);
+    result(true, "forcedrown off");
+    return;
+  }
+  uint64_t actor = 0;
+  int32_t frames = 60;
+  char *count = take_word(&args);
+  if (!parse_hex64(word, &actor) || !actor || (*count && (!parse_int(count, &frames) || frames < 1))) {
+    result(false, "forcedrown: an actor's hex address, then frames (60 unless said); or off");
+    return;
+  }
+  if (drownview_kind((uintptr_t)actor) == DV_NONE) {
+    result(false, "forcedrown: %#llx doesn't drown (not a cucco, dog or horse)", (unsigned long long)actor);
+    return;
+  }
+  drownview_force((uintptr_t)actor, frames);
+  result(true, "forcedrown %#llx for %d frames", (unsigned long long)actor, (int)frames);
+}
+
 static void run_peek(char *args)
 {
   char *word = take_word(&args);
@@ -1964,6 +2011,8 @@ static void run_line(char *line, bool held)
     result(ok, "physdump: %d records, %lld bytes", records, (long long)bytes);
   } else if (same(verb, "peek")) {
     run_peek(args);
+  } else if (same(verb, "forcedrown")) {
+    run_force_drown(args);
   } else if (same(verb, "doortimer")) {
     run_door_timer(args);
   } else if (same(verb, "aidump")) {

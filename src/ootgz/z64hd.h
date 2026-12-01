@@ -114,6 +114,12 @@ struct z64hd_build {
   /* void (player component): the void-out decision, the only store of a non-zero abyss type (FINDINGS 9.25). The
    * patch gates its first instruction (pacibsp) with PATCH_BIT_NO_VOID; 0: not known for this build */
   uint32_t abyss_check;
+  /* bool (interrupt context: [+0] the actor): an actor's "is it drowning" check, deep enough water for its
+   * DrownWaterDepth (the interrupt picker returns InterruptDrown when true). The patch gates its first instruction
+   * (pacibsp): it returns true at once for the actor in [main+drown_slot] (8-byte word in main's bss; drownview.h
+   * drownview_force, remote's forcedrown); 0: not known for this build */
+  uint32_t drown_check;
+  uint32_t drown_slot;
   /* the ground map the void check reads (voidmap.c, FINDINGS 9.8): the slot its owner is reached from, and the
    * table of its record formats; 0: not known for this build */
   uint32_t voxel_mgr_ptr;
