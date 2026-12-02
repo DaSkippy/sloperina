@@ -99,9 +99,9 @@ void position_set(double x, double y, double z, double facing)
 {
   placed[0] = x, placed[1] = y, placed[2] = z, placed[3] = facing;
 }
-static actor_near_t actors_there[3] = { { .name = "Npc_Kokiri", .distance = 2.5f, .pos = { 1.5f, 2, -0.5f } },
-                                        { .name = "Obj_Sign", .distance = 4.25f, .pos = { 5.75f, 2, -3 } },
-                                        { .name = "Npc_Far", .distance = 30, .pos = { 31.5f, 2, -3 } } };
+static actor_near_t actors_there[3] = { { .name = "Npc_Kokiri", .distance = 2.5f, .actor = 0x2140a0, .pos = { 1.5f, 2, -0.5f } },
+                                        { .name = "Obj_Sign", .distance = 4.25f, .actor = 0x2140b0, .pos = { 5.75f, 2, -3 } },
+                                        { .name = "Npc_Far", .distance = 30, .actor = 0x2140c0, .pos = { 31.5f, 2, -3 } } };
 /* spawn's side: the names offered, and the game's create, whose actor is made spawn_delay frames after the request */
 const char *const actor_names[] = { "Enemy_Wolfos", "Obj_Pot_A_01" };
 const int actor_names_count = 2;
@@ -572,8 +572,8 @@ int main(void)
   }
   z64hd_game = &build_1_1_1;
   run_script("actors\nactors 3\nactors far\n");
-  out_has(" 1 | 2.50 Npc_Kokiri 1.50 2.00 -0.50\n");
-  out_has(" 1 | 4.25 Obj_Sign 5.75 2.00 -3.00\n");
+  out_has(" 1 | 2.50 Npc_Kokiri 1.50 2.00 -0.50 0x2140a0\n");
+  out_has(" 1 | 4.25 Obj_Sign 5.75 2.00 -3.00 0x2140b0\n");
   out_has(" 1 ok 2 actors within 6 m\n");
   out_has(" 2 ok 1 actors within 3 m\n");
   out_has(" 3 err actors: a distance in metres\n");
