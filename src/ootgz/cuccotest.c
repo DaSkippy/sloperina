@@ -199,8 +199,126 @@ void cuccotest_toggle(void)
   gfx_logf("cucco test: close the menu (choose it again to stop)");
 }
 
+/* --- void probe phase (tests > cucco tests > void probe phase) -----------------------------------------------
+ * Link's ground probe (probe = [[Link+0x270]+0x460], both builds; FINDINGS 9.8, 9.25) keeps the nearest grid ground
+ * it has found (probe C) and fires 6 or 7 of its 64 rays a frame, which ones by a phase counting 0..9 at probe+0x1160.
+ * After a held drowning cucco's teleport the probe straight down misses, so whether Link voids depends on what the
+ * pull's next frame's rays find: from the well route's start, the pull's own frame at phase 1 or 9 voids (logged by
+ * cucco_tools/cucco_log.py --phase-test). This sets the phase every frame while the held cucco jumps, fades out or
+ * is hidden, so the pull (Link moved over PHASE_PULL in a frame) starts from the chosen one, then leaves it to count
+ * on. It's written one behind: the game counts it on once more before the pull's frame. */
+#define PHASE_PULL 4.0f
+#define PROBE_PHASE 0x1160
+static int phase_setting = CUCCOTEST_PHASE_OFF;
+static int phase_next;        /* cycle: the next teleport's */
+static int phase_now = -1;    /* this teleport's, while it's set */
+static bool phase_done;       /* this drowning's teleport has had its phase */
+static uintptr_t phase_cucco; /* the held cucco it watches */
+static float phase_last[3];
+static bool phase_had_last;
+static int phase_search;      /* frames until it looks for a held cucco again */
+
+int cuccotest_phase_get(void) { return phase_setting; }
+
+void cuccotest_phase_set(int phase)
+{
+  phase_setting = phase;
+  phase_next = 0;
+  phase_now = -1;
+  phase_done = false;
+  if (phase == CUCCOTEST_PHASE_OFF || phase == CUCCOTEST_PHASE_CYCLE)
+    log_printf("cucco test: void probe phase %s", phase == CUCCOTEST_PHASE_OFF ? "off" : "cycle");
+  else
+    log_printf("cucco test: void probe phase %d", phase);
+}
+
+static bool actor_pos(uintptr_t actor, float out[3])
+{
+  if (!actor || !sys_mapped(actor + 0x31C, 12, SYS_PERM_R))
+    return false;
+  memcpy(out, (const void *)(actor + 0x31C), 12);
+  return out[0] == out[0];
+}
+
+/* that cucco straight above Link, where he carries it */
+static bool held_actor(uintptr_t actor, const float l[3])
+{
+  float c[3];
+  if (!actor_pos(actor, c))
+    return false;
+  float dx = c[0] - l[0], dz = c[2] - l[2], dy = c[1] - l[1];
+  return dx * dx + dz * dz < 0.09f && dy > 0.7f && dy < 1.1f;
+}
+
+static uintptr_t probe_phase_addr(void)
+{
+  uintptr_t link = link_actor(), comps = 0, probe = 0;
+  if (link && sys_mapped(link + 0x270, 8, SYS_PERM_R))
+    comps = sys_ptr(link + 0x270);
+  if (comps && !(comps & 7) && sys_mapped(comps + 0x460, 8, SYS_PERM_R))
+    probe = sys_ptr(comps + 0x460);
+  return probe && !(probe & 7) && sys_mapped(probe + PROBE_PHASE, 4, SYS_PERM_R | SYS_PERM_W) ? probe + PROBE_PHASE : 0;
+}
+
+static void phase_frame(void)
+{
+  float l[3];
+  if (phase_setting == CUCCOTEST_PHASE_OFF || !link_at(l))
+    return;
+  float dx = l[0] - phase_last[0], dy = l[1] - phase_last[1], dz = l[2] - phase_last[2];
+  bool pulled = phase_had_last && dx * dx + dy * dy + dz * dz > PHASE_PULL * PHASE_PULL;
+  memcpy(phase_last, l, sizeof(phase_last));
+  phase_had_last = true;
+  if (phase_now >= 0 && pulled) { /* the teleport's pull: left to count on from here */
+    log_printf("cucco test: teleport with void probe phase %d", phase_now);
+    gfx_logf("cucco test: teleport with void probe phase %d", phase_now);
+    phase_now = -1;
+    phase_done = true;
+    return;
+  }
+  if (!held_actor(phase_cucco, l)) { /* a held cucco: looked for a few times a second */
+    phase_cucco = 0;
+    if (phase_search-- > 0)
+      return;
+    phase_search = 10;
+    static actor_near_t near[24];
+    int n = actors_near(3.0f, near, 24);
+    for (int i = 0; i < n && !phase_cucco; i++)
+      if (near[i].name && eq(near[i].name, "Animal_Cucco") && held_actor(near[i].actor, l))
+        phase_cucco = near[i].actor;
+    if (!phase_cucco) {
+      phase_now = -1;
+      phase_done = false;
+      return;
+    }
+  }
+  char s[48] = "";
+  if (drownview_watched() != phase_cucco)
+    drownview_watch(phase_cucco); /* (its drowning state, as the drown watches show it) */
+  drownview_text(DW_STATE, s, sizeof(s));
+  bool before = (s[0] == 'j' && s[1] == 'u' && s[2] == 'm' && s[3] == 'p') || eq(s, "fading out") || eq(s, "hidden");
+  if (!before) {
+    phase_now = -1;
+    phase_done = false; /* the next drowning's teleport */
+    return;
+  }
+  if (phase_done)
+    return;
+  if (phase_now < 0) {
+    phase_now = phase_setting == CUCCOTEST_PHASE_CYCLE ? phase_next : phase_setting;
+    if (phase_setting == CUCCOTEST_PHASE_CYCLE)
+      phase_next = (phase_next + 1) % 10;
+    log_printf("cucco test: void probe phase %d for this teleport (the cucco %s)", phase_now, s);
+    gfx_logf("cucco test: void probe phase %d for this teleport", phase_now);
+  }
+  uintptr_t at = probe_phase_addr();
+  if (at)
+    *(volatile uint32_t *)at = (uint32_t)((phase_now + 9) % 10);
+}
+
 void cuccotest_frame(bool menu_open)
 {
+  phase_frame();
   if (state == CT_OFF)
     return;
   if (press_left && --press_left == 0) {

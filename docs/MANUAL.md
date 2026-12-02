@@ -667,6 +667,16 @@ test starts where he stands, so put him at the edge facing the water yourself.
 It moves nothing else. Its A presses go through the remote's input, so don't run a remote script's `input` at the same
 time.
 
+**void probe phase** (**off** unless set; **0** to **9**, or **cycle**) chooses how a held drowning cucco's teleport
+starts for the void check. After the teleport pulls Link through the wall, nothing is under him, so the game falls back
+on the nearest ground its probe has found, and voids him if that's 8 m or more away. That probe fires 6 or 7 of its 64
+rays a frame, which ones by a phase counting 0 to 9 (FINDINGS 9.8), so whether the rays on the pull's next frame find
+the roof decides it. From the well route's start (−32.24, 99.23, 49.66) phases **1** and **9** void Link and the
+others don't. While the cucco Link holds is jumping, fading out or hidden, the phase is set every frame so the pull starts
+from the chosen one; once the pull moves Link over 4 m in a frame it's left to count on. **cycle** takes 0 to 9 in
+turn, the next each teleport. Each teleport's phase goes to `log.txt` and on screen ("cucco test: void probe phase 3
+for this teleport", then "teleport with void probe phase 3"). It makes the drown watches follow the held cucco.
+
 #### 2.8.1 Heap
 
 How much memory the game has and uses (refreshed every second), and **view the heap in memory**.

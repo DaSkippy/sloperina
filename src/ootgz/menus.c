@@ -4708,6 +4708,11 @@ static void act_dive_test(menu_item_t *it)
 static bool get_cucco_move(menu_item_t *it) { return cuccotest_move; }
 static void set_cucco_move(menu_item_t *it, bool on) { cuccotest_move = on; }
 
+/* void probe phase: off, 0 to 9, cycle (choice 0, 1..10, 11) */
+static const char *const cucco_phase_names[] = { "off", "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "cycle" };
+static int get_cucco_phase(menu_item_t *it) { return cuccotest_phase_get() + 1; }
+static void set_cucco_phase(menu_item_t *it, int choice) { cuccotest_phase_set(choice - 1); }
+
 static void act_cucco_test(menu_item_t *it)
 {
   cuccotest_toggle();
@@ -5091,7 +5096,7 @@ static void build_debug(void)
   menu_add_return(&m_debug);
   memview_build(&m_watches);
 
-  menu_init(&m_tests, "tests", 7);
+  menu_init(&m_tests, "tests", 8);
   menu_add_heading(&m_tests, "dive tests");
   menu_item_t *dive = menu_add_action(&m_tests, "from heights", act_dive_test, DIVETEST_HEIGHTS);
   if (dive) {
@@ -5116,6 +5121,13 @@ static void build_debug(void)
     ledge->hint = "on: the test takes him to Kakariko's well's ledge, facing the water, first; off: it starts where "
                   "he stands (put him at the edge facing the water)";
     ledge->log_label = "cucco test, move Link to the ledge:";
+  }
+  menu_item_t *phase = menu_add_option(&m_tests, "void probe phase", ARRAY_LEN(cucco_phase_names), cucco_phase_names,
+                                       get_cucco_phase, set_cucco_phase, 0);
+  if (phase) {
+    phase->hint = "a held drowning cucco's teleport starts with Link's void probe at this phase; cycle: 0 to 9, the "
+                  "next each teleport";
+    phase->log_label = "cucco test, void probe phase:";
   }
   menu_add_return(&m_tests);
 
