@@ -391,8 +391,9 @@ static void item_value(menu_item_t *item, char *buf, size_t cap)
     case MI_OPTION:
       if (item->get_option) {
         int choice = item->get_option(item);
-        choice_name(item, choice, text, sizeof(text));
-        snprintf(buf, cap, "%d (%s)", choice, text);
+        char name[96]; /* (choice_name's own limit: "%d (%s)" then always fits) */
+        choice_name(item, choice, name, sizeof(name));
+        snprintf(buf, cap, "%d (%s)", choice, name);
       }
       break;
     case MI_NUMBER:
