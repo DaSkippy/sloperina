@@ -48,6 +48,7 @@
 #include "lang.h"
 #include "sys.h"
 #include "divetest.h"
+#include "cuccotest.h"
 #include "warp.h"
 #include "watches.h"
 #include "z64hd.h"
@@ -4704,6 +4705,16 @@ static void act_dive_test(menu_item_t *it)
     menu_close(); /* it waits while the menu is open */
 }
 
+static bool get_cucco_move(menu_item_t *it) { return cuccotest_move; }
+static void set_cucco_move(menu_item_t *it, bool on) { cuccotest_move = on; }
+
+static void act_cucco_test(menu_item_t *it)
+{
+  cuccotest_toggle();
+  if (cuccotest_running())
+    menu_close(); /* it waits while the menu is open */
+}
+
 static menu_t m_log; /* (defined with the log's code below) debug > log */
 
 static bool get_freecam(menu_item_t *it) { return freecam_on; }
@@ -5080,7 +5091,7 @@ static void build_debug(void)
   menu_add_return(&m_debug);
   memview_build(&m_watches);
 
-  menu_init(&m_tests, "tests", 4);
+  menu_init(&m_tests, "tests", 7);
   menu_add_heading(&m_tests, "dive tests");
   menu_item_t *dive = menu_add_action(&m_tests, "from heights", act_dive_test, DIVETEST_HEIGHTS);
   if (dive) {
@@ -5092,6 +5103,19 @@ static void build_debug(void)
   if (moving) {
     moving->hint = "as from heights, from 16 and 96 up, moving 0 to 13.6 u/s the way he faces (face open water)";
     moving->log_label = "dive test while moving";
+  }
+  menu_add_heading(&m_tests, "cucco tests");
+  menu_item_t *cucco = menu_add_action(&m_tests, "Try to Drown", act_cucco_test, 0);
+  if (cucco) {
+    cucco->hint = "Link holding a cucco: (to the well's ledge first, if ticked below) sets it down and catches it as "
+                  "it falls in, so it drowns in his hands (L again: stop)";
+    cucco->log_label = "cucco test: Try to Drown";
+  }
+  menu_item_t *ledge = menu_add_check(&m_tests, "move Link to the ledge", get_cucco_move, set_cucco_move, 0);
+  if (ledge) {
+    ledge->hint = "on: the test takes him to Kakariko's well's ledge, facing the water, first; off: it starts where "
+                  "he stands (put him at the edge facing the water)";
+    ledge->log_label = "cucco test, move Link to the ledge:";
   }
   menu_add_return(&m_tests);
 

@@ -16,6 +16,9 @@ static inline bool drownview_has(uintptr_t actor) { return drownview_kind(actor)
  * home, a horse where it last landed (if that spot's safe, else the nearest safe one, found when it drowns) */
 enum { DV_AT_NONE, DV_AT_HOME, DV_AT_WARP, DV_AT_LANDING, DV_AT_SAFE_SPOT /* none to show: not landed yet */ };
 int drownview_respawn(uintptr_t actor, float out[3]);
+/* a cucco's respawn point (its blackboard's WarpPos) set: where it comes back after drowning until the game sets it
+ * again (as it lands, or is carried, on safe ground); false if it isn't a cucco or its blackboard isn't found */
+bool drownview_set_warp(uintptr_t actor, const float p[3]);
 
 /* the drown watches (watches.h W_DROWN_STATE, W_DROWN, W_FADE_OUT, W_RESPAWN): the actor they're for (0: none;
  * forgotten when it goes), and their values: DW_STATE in words ("idle", "drowning" or a cucco's "in the water",

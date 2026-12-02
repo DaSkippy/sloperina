@@ -674,8 +674,8 @@ static bool home_of(uintptr_t actor, float out[3])
   return finite3(out);
 }
 
-/* a Vec3f of the actor's blackboard by name ("WarpPos") */
-static bool blackboard_vec3(uintptr_t actor, const char *name, float out[3])
+/* where a Vec3f of the actor's blackboard is kept, by name ("WarpPos"), or 0 */
+static uintptr_t blackboard_vec3_at(uintptr_t actor, const char *name)
 {
   uintptr_t comps = sys_ptr(actor + 0x270);
   uintptr_t first = comps && !(comps & 7) ? sys_ptr(comps) : 0;
@@ -683,20 +683,39 @@ static bool blackboard_vec3(uintptr_t actor, const char *name, float out[3])
   uint32_t n = 0;
   if (!bb || (bb & 7) || !sys_mapped(bb, BB_VEC3_VALUES + 8, SYS_PERM_R) || !sys_read32(bb + BB_VEC3_COUNT, &n) ||
       !n || n > 64)
-    return false;
+    return 0;
   uintptr_t names = sys_ptr(bb + BB_VEC3_NAMES), values = sys_ptr(bb + BB_VEC3_VALUES);
   if (!names || (names & 7) || !values || !sys_mapped(names, n * 8, SYS_PERM_R) ||
       !sys_mapped(values, n * 12, SYS_PERM_R))
-    return false;
+    return 0;
   size_t len = strlen(name) + 1;
   for (uint32_t i = 0; i < n; i++) {
     uintptr_t s = sys_ptr(names + 8 * i);
-    if (s && sys_mapped(s, len, SYS_PERM_R) && !memcmp((const void *)s, name, len)) {
-      memcpy(out, (const void *)(values + 12 * i), 12);
-      return finite3(out);
-    }
+    if (s && sys_mapped(s, len, SYS_PERM_R) && !memcmp((const void *)s, name, len))
+      return values + 12 * i;
   }
-  return false;
+  return 0;
+}
+
+/* a Vec3f of the actor's blackboard by name ("WarpPos") */
+static bool blackboard_vec3(uintptr_t actor, const char *name, float out[3])
+{
+  uintptr_t at = blackboard_vec3_at(actor, name);
+  if (!at)
+    return false;
+  memcpy(out, (const void *)at, 12);
+  return finite3(out);
+}
+
+bool drownview_set_warp(uintptr_t actor, const float p[3])
+{
+  if (drownview_kind(actor) != DV_CUCCO)
+    return false;
+  uintptr_t at = blackboard_vec3_at(actor, "WarpPos");
+  if (!at || !sys_mapped(at, 12, SYS_PERM_R | SYS_PERM_W))
+    return false;
+  memcpy((void *)at, p, 12);
+  return true;
 }
 
 /* a horse's last landing (QueryRidableGetLastLandingMtx): its ridable [comps+0x3A0], whose [+0x78] gives a matrix
