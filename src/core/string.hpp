@@ -61,7 +61,7 @@ class StringSink {
       data_[0] = '\0';
   }
 
-  constexpr bool push_back(char c) noexcept {
+  [[gnu::noinline]] constexpr bool push_back(char c) noexcept {
     if (cap_ == 0 || *len_ + 1 >= cap_)
       return false;
     data_[(*len_)++] = c;
@@ -69,7 +69,7 @@ class StringSink {
     return true;
   }
 
-  constexpr usize append(std::string_view sv) noexcept {
+  [[gnu::noinline]] constexpr usize append(std::string_view sv) noexcept {
     if (cap_ == 0)
       return 0;
     const usize avail = (cap_ - 1) - *len_;
@@ -90,39 +90,20 @@ class StringSink {
   // zero-pads the magnitude after any '-' sign (printf("%0*d")).
   template <std::integral T>
   usize append_int_padded(T val, usize width, char fill = ' ', int base = 10) noexcept {
-    std::array<char, 68> tmp{};
-    auto [ptr, ec] = std::to_chars(tmp.data(), tmp.data() + tmp.size(), val, base);
-    if (ec != std::errc{})
-      return 0;
-    std::string_view digits{tmp.data(), static_cast<usize>(ptr - tmp.data())};
-    usize written = 0;
-    if (fill == '0' && !digits.empty() && digits.front() == '-') {
-      written += push_back('-') ? 1u : 0u;
-      digits.remove_prefix(1);
-      width = width > 0 ? width - 1 : 0;
-    }
-    return written + append_padded(digits, width, fill);
+    if constexpr (std::is_signed_v<T>)
+      return append_i64(static_cast<i64>(val), width, fill, base);
+    else
+      return append_u64(static_cast<u64>(val), width, fill, base);
   }
 
   template <std::unsigned_integral T>
   usize append_hex(T val, usize min_width = 0, bool uppercase = true) noexcept {
-    std::array<char, 32> tmp{};
-    auto [ptr, ec] = std::to_chars(tmp.data(), tmp.data() + tmp.size(), val, 16);
-    if (ec != std::errc{})
-      return 0;
-    const usize digits = static_cast<usize>(ptr - tmp.data());
-    if (uppercase) {
-      for (usize i = 0; i < digits; ++i) {
-        if (tmp[i] >= 'a' && tmp[i] <= 'f')
-          tmp[i] = static_cast<char>(tmp[i] - ('a' - 'A'));
-      }
-    }
-    return append_padded({tmp.data(), digits}, min_width, '0');
+    return append_hex_u64(static_cast<u64>(val), min_width, uppercase);
   }
 
   // printf's "%.<decimals>f": the exact binary value rounded half to even, "-" for any negative
   // value (one that rounds to 0 and -0 included), every digit of a large one, "inf" and "nan".
-  usize append_fixed(f64 val, int decimals) noexcept {
+  [[gnu::noinline]] usize append_fixed(f64 val, int decimals) noexcept {
     if (decimals < 0)
       decimals = 0;
     if (decimals > 9)
@@ -258,6 +239,44 @@ class StringSink {
     }
   }
 
+  [[gnu::noinline]] usize append_i64(i64 val, usize width, char fill, int base) noexcept {
+    std::array<char, 68> tmp{};
+    auto [ptr, ec] = std::to_chars(tmp.data(), tmp.data() + tmp.size(), val, base);
+    if (ec != std::errc{})
+      return 0;
+    std::string_view digits{tmp.data(), static_cast<usize>(ptr - tmp.data())};
+    usize written = 0;
+    if (fill == '0' && !digits.empty() && digits.front() == '-') {
+      written += push_back('-') ? 1u : 0u;
+      digits.remove_prefix(1);
+      width = width > 0 ? width - 1 : 0;
+    }
+    return written + append_padded(digits, width, fill);
+  }
+
+  [[gnu::noinline]] usize append_u64(u64 val, usize width, char fill, int base) noexcept {
+    std::array<char, 68> tmp{};
+    auto [ptr, ec] = std::to_chars(tmp.data(), tmp.data() + tmp.size(), val, base);
+    if (ec != std::errc{})
+      return 0;
+    return append_padded({tmp.data(), static_cast<usize>(ptr - tmp.data())}, width, fill);
+  }
+
+  [[gnu::noinline]] usize append_hex_u64(u64 val, usize min_width, bool uppercase) noexcept {
+    std::array<char, 32> tmp{};
+    auto [ptr, ec] = std::to_chars(tmp.data(), tmp.data() + tmp.size(), val, 16);
+    if (ec != std::errc{})
+      return 0;
+    const usize digits = static_cast<usize>(ptr - tmp.data());
+    if (uppercase) {
+      for (usize i = 0; i < digits; ++i) {
+        if (tmp[i] >= 'a' && tmp[i] <= 'f')
+          tmp[i] = static_cast<char>(tmp[i] - ('a' - 'A'));
+      }
+    }
+    return append_padded({tmp.data(), digits}, min_width, '0');
+  }
+
   constexpr usize append_padded(std::string_view digits, usize width, char fill) noexcept {
     usize written = 0;
     for (usize i = digits.size(); i < width && push_back(fill); ++i)
@@ -303,7 +322,7 @@ class FixedString {
     buf_[len_] = '\0';
   }
 
-  constexpr bool push_back(char c) noexcept {
+  [[gnu::noinline]] constexpr bool push_back(char c) noexcept {
     if (len_ + 1 >= Capacity)
       return false;
     buf_[len_++] = c;
