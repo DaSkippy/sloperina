@@ -25,33 +25,33 @@ class MenuBuilder {
 
   // --- Structure -------------------------------------------------------------------------------
 
-  MenuBuilder& heading(std::string_view text) noexcept {
+  [[gnu::noinline]] MenuBuilder& heading(std::string_view text) noexcept {
     if (push(MenuItem{.label = text, .indent = 0, .data = HeadingData{}}))
       grouping_ = true;
     return *this;
   }
 
-  MenuBuilder& end_group() noexcept {
+  [[gnu::noinline]] MenuBuilder& end_group() noexcept {
     grouping_ = false;
     return *this;
   }
 
-  MenuBuilder& label(std::string_view text, bool plain = false) noexcept {
+  [[gnu::noinline]] MenuBuilder& label(std::string_view text, bool plain = false) noexcept {
     push(item(text, LabelData{.plain = plain}));
     return *this;
   }
 
-  MenuBuilder& blank() noexcept { return label("", false); }
+  [[gnu::noinline]] MenuBuilder& blank() noexcept { return label("", false); }
 
   // A return row: not indented, and the group goes on after it.
-  MenuBuilder& back(std::string_view text = "return") noexcept {
+  [[gnu::noinline]] MenuBuilder& back(std::string_view text = "return") noexcept {
     push(MenuItem{.label = text, .indent = 0, .data = BackData{}});
     return *this;
   }
 
   // Returns a builder for the submenu `title` on this page, creating it if needed; a submenu with
   // the same title is reused so several features can add to e.g. "debug".
-  MenuBuilder submenu(std::string_view title) noexcept {
+  [[gnu::noinline]] MenuBuilder submenu(std::string_view title) noexcept {
     if (MenuPage* p = page()) {
       for (const auto& it : p->items) {
         if (const auto* sm = std::get_if<SubmenuData>(&it.data); sm && it.label == title)
@@ -69,7 +69,7 @@ class MenuBuilder {
   }
 
   // A submenu row opening the existing page `target`.
-  MenuBuilder& submenu_link(std::string_view title, u16 target) noexcept {
+  [[gnu::noinline]] MenuBuilder& submenu_link(std::string_view title, u16 target) noexcept {
     if (push(item(title, SubmenuData{.target_page = target})))
       sys_.link_page(target, page_id_);
     return *this;
@@ -86,23 +86,24 @@ class MenuBuilder {
 
   // --- Widgets ---------------------------------------------------------------------------------
 
-  MenuBuilder& toggle(std::string_view text, bool& bound, SmallAction<> on_change = {}) noexcept {
+  [[gnu::noinline]] MenuBuilder& toggle(std::string_view text, bool& bound, SmallAction<> on_change = {}) noexcept {
     push(item(text, ToggleData{.ptr = &bound, .on_change = on_change}));
     return *this;
   }
 
   // A toggle backed by a setting in settings.ini.
-  MenuBuilder& setting_toggle(std::string_view text, bool& bound, SmallAction<> on_change = {}) noexcept {
+  [[gnu::noinline]] MenuBuilder& setting_toggle(std::string_view text, bool& bound,
+                                                SmallAction<> on_change = {}) noexcept {
     return toggle(text, bound, on_change);
   }
 
-  MenuBuilder& check(std::string_view text, SmallFn<bool(), 16> get,
+  [[gnu::noinline]] MenuBuilder& check(std::string_view text, SmallFn<bool(), 16> get,
                      SmallFn<void(bool), 16> set) noexcept {
     push(item(text, ToggleData{.get = get, .set = set}));
     return *this;
   }
 
-  MenuBuilder& int_range(std::string_view text, i32& bound, i32 min_v, i32 max_v, i32 step = 1,
+  [[gnu::noinline]] MenuBuilder& int_range(std::string_view text, i32& bound, i32 min_v, i32 max_v, i32 step = 1,
                          SmallAction<> on_change = {}) noexcept {
     push(item(text, IntRangeData{.ptr = &bound,
                                  .min_val = min_v,
@@ -112,7 +113,7 @@ class MenuBuilder {
     return *this;
   }
 
-  MenuBuilder& choice(std::string_view text, i32& bound,
+  [[gnu::noinline]] MenuBuilder& choice(std::string_view text, i32& bound,
                       std::span<const std::string_view> options,
                       SmallAction<> on_change = {}) noexcept {
     push(item(text, ChoiceData{.ptr = &bound, .options = options, .on_change = on_change}));
@@ -135,7 +136,7 @@ class MenuBuilder {
   }
 
   // A choice over an index computed from / written back to some other state.
-  MenuBuilder& choice(std::string_view text, SmallFn<i32(), 8> get, SmallFn<void(i32), 8> set,
+  [[gnu::noinline]] MenuBuilder& choice(std::string_view text, SmallFn<i32(), 8> get, SmallFn<void(i32), 8> set,
                       std::span<const std::string_view> options,
                       SmallAction<> on_change = {}) noexcept {
     push(item(text, ChoiceData{.options = options, .on_change = on_change, .get = get, .set = set}));
@@ -151,21 +152,21 @@ class MenuBuilder {
     return choice(text, bound, options, on_change);
   }
 
-  MenuBuilder& action(std::string_view text, SmallAction<> fn) noexcept {
+  [[gnu::noinline]] MenuBuilder& action(std::string_view text, SmallAction<> fn) noexcept {
     push(item(text, ActionData{.fn = fn}));
     return *this;
   }
 
   // A number read and written through `get` / `set` (kNumUnknown: not known), from `min_v` up to
   // `max` (none: no maximum); `fill` runs on L.
-  MenuBuilder& number(std::string_view text, SmallFn<i32(), 16> get, SmallFn<void(i32), 16> set,
+  [[gnu::noinline]] MenuBuilder& number(std::string_view text, SmallFn<i32(), 16> get, SmallFn<void(i32), 16> set,
                       i32 min_v = 0, SmallFn<i32(), 16> max = {}, SmallAction<16> fill = {}) noexcept {
     push(item(text, NumberData{.get = get, .set = set, .max = max, .min_val = min_v, .fill = fill}));
     return *this;
   }
 
   // An action row with a value shown after its label.
-  MenuBuilder& action_value(std::string_view text, SmallAction<> fn,
+  [[gnu::noinline]] MenuBuilder& action_value(std::string_view text, SmallAction<> fn,
                             SmallFn<void(StringSink&), 16> value) noexcept {
     push(item(text, ActionData{.fn = fn, .text = value}));
     return *this;
@@ -173,19 +174,19 @@ class MenuBuilder {
 
   // Buttons in a row: `n_parts` buttons, d-left/right picks one, L presses it (`press(part)`);
   // `line` writes the row's text.
-  MenuBuilder& buttons(std::string_view text, u8 n_parts, SmallFn<void(int), 16> press,
+  [[gnu::noinline]] MenuBuilder& buttons(std::string_view text, u8 n_parts, SmallFn<void(int), 16> press,
                        SmallFn<void(StringSink&), 16> line = {}) noexcept {
     push(item(text, ButtonsData{.press = press, .text = line, .n_parts = n_parts}));
     return *this;
   }
 
-  MenuBuilder& bind_item(Command cmd) noexcept {
+  [[gnu::noinline]] MenuBuilder& bind_item(Command cmd) noexcept {
     // No fixed hint: MenuSystem's default_hint_for() follows the current MenuSelect bind.
     push(item(kCommandMeta[std::to_underlying(cmd)].label, BindData{.cmd = cmd}));
     return *this;
   }
 
-  MenuBuilder& dynamic_value(std::string_view text, SmallFn<void(StringSink&)> format,
+  [[gnu::noinline]] MenuBuilder& dynamic_value(std::string_view text, SmallFn<void(StringSink&)> format,
                              bool selectable = false, SmallAction<> on_activate = {},
                              SmallFn<void(int)> on_change = {}) noexcept {
     push(item(text, DynamicValueData{.format = format,
@@ -198,7 +199,7 @@ class MenuBuilder {
   // --- Modifiers of the last row ---------------------------------------------------------------
 
   // The name in the notice when the row changes ("": no notice).
-  MenuBuilder& log_label(std::string_view text) noexcept {
+  [[gnu::noinline]] MenuBuilder& log_label(std::string_view text) noexcept {
     if (MenuItem* it = last_item())
       it->log_label = text;
     return *this;
@@ -206,7 +207,7 @@ class MenuBuilder {
 
   // The hint while the row is being edited (MenuSystem::start_edit without a hint); `alone`: the
   // menu then shows only it.
-  MenuBuilder& edit_hint(std::string_view text, bool alone = false) noexcept {
+  [[gnu::noinline]] MenuBuilder& edit_hint(std::string_view text, bool alone = false) noexcept {
     if (MenuItem* it = last_item()) {
       it->edit_hint = text;
       it->edit_alone = alone;
@@ -215,7 +216,7 @@ class MenuBuilder {
   }
 
   // A value shown after a checkbox's or an action's label.
-  MenuBuilder& value(SmallFn<void(StringSink&), 16> fn) noexcept {
+  [[gnu::noinline]] MenuBuilder& value(SmallFn<void(StringSink&), 16> fn) noexcept {
     if (auto* t = last_as<ToggleData>())
       t->text = fn;
     else if (auto* a = last_as<ActionData>())
@@ -224,14 +225,14 @@ class MenuBuilder {
   }
 
   // d-up/down on the row first go to `fn`, which returns true if it used them.
-  MenuBuilder& on_move(SmallFn<bool(int), 16> fn) noexcept {
+  [[gnu::noinline]] MenuBuilder& on_move(SmallFn<bool(int), 16> fn) noexcept {
     if (MenuItem* it = last_item())
       it->on_move = fn;
     return *this;
   }
 
   // The part of the row's line that shows the cursor while selected.
-  MenuBuilder& item_cursor(MenuCursorFn fn) noexcept {
+  [[gnu::noinline]] MenuBuilder& item_cursor(MenuCursorFn fn) noexcept {
     if (MenuItem* it = last_item())
       it->cursor = fn;
     return *this;
@@ -239,7 +240,7 @@ class MenuBuilder {
 
   // A buttons row's hint for each part; `repeat`: L held presses again; `first`: moved onto, the
   // first part is picked.
-  MenuBuilder& part_hints(std::span<const std::string_view> hints, bool repeat = false,
+  [[gnu::noinline]] MenuBuilder& part_hints(std::span<const std::string_view> hints, bool repeat = false,
                           bool first = false) noexcept {
     if (auto* b = last_as<ButtonsData>()) {
       b->part_hints = hints;
@@ -250,14 +251,14 @@ class MenuBuilder {
   }
 
   // A buttons row's part picked when the page is built (as import/export starts on export).
-  MenuBuilder& start_part(u8 part) noexcept {
+  [[gnu::noinline]] MenuBuilder& start_part(u8 part) noexcept {
     if (auto* b = last_as<ButtonsData>())
       b->part = part < b->n_parts ? part : u8{0};
     return *this;
   }
 
   // A number's value as shown (in place of the number; no "/ max" then).
-  MenuBuilder& number_format(void (*fn)(i32 val, StringSink& out) noexcept) noexcept {
+  [[gnu::noinline]] MenuBuilder& number_format(void (*fn)(i32 val, StringSink& out) noexcept) noexcept {
     if (auto* nd = last_as<NumberData>())
       nd->format = fn;
     else if (auto* ir = last_as<IntRangeData>())
@@ -265,14 +266,14 @@ class MenuBuilder {
     return *this;
   }
 
-  MenuBuilder& hint(std::string_view text) noexcept {
+  [[gnu::noinline]] MenuBuilder& hint(std::string_view text) noexcept {
     if (MenuItem* it = last_item())
       it->hint = text;
     return *this;
   }
 
   // Moves the last row to the top of the page.
-  MenuBuilder& to_front() noexcept {
+  [[gnu::noinline]] MenuBuilder& to_front() noexcept {
     MenuPage* p = page();
     if (!p || p->items.size() < 2)
       return *this;
@@ -283,25 +284,25 @@ class MenuBuilder {
     return *this;
   }
 
-  MenuBuilder& indent(u8 level) noexcept {
+  [[gnu::noinline]] MenuBuilder& indent(u8 level) noexcept {
     if (MenuItem* it = last_item())
       it->indent = level;
     return *this;
   }
 
-  MenuBuilder& icon(render::GamePic pic) noexcept {
+  [[gnu::noinline]] MenuBuilder& icon(render::GamePic pic) noexcept {
     if (MenuItem* it = last_item())
       it->icon = pic;
     return *this;
   }
 
-  MenuBuilder& gfx_icon(u8 code) noexcept {
+  [[gnu::noinline]] MenuBuilder& gfx_icon(u8 code) noexcept {
     if (MenuItem* it = last_item())
       it->gfx_icon = code;
     return *this;
   }
 
-  MenuBuilder& grid(bool g = true, u8 squeeze_from = 0) noexcept {
+  [[gnu::noinline]] MenuBuilder& grid(bool g = true, u8 squeeze_from = 0) noexcept {
     if (MenuItem* it = last_item()) {
       it->grid = g;
       it->squeeze_from = squeeze_from;
@@ -309,32 +310,32 @@ class MenuBuilder {
     return *this;
   }
 
-  MenuBuilder& choice_icons(std::span<const render::GamePic> icons) noexcept {
+  [[gnu::noinline]] MenuBuilder& choice_icons(std::span<const render::GamePic> icons) noexcept {
     if (auto* ch = last_as<ChoiceData>())
       ch->choice_icons = icons;
     return *this;
   }
 
-  MenuBuilder& on_fill(SmallAction<> fn) noexcept {
+  [[gnu::noinline]] MenuBuilder& on_fill(SmallAction<> fn) noexcept {
     if (auto* ir = last_as<IntRangeData>())
       ir->on_fill = fn;
     return *this;
   }
 
   // L activates the last value row when pressed (not on release, as on number rows).
-  MenuBuilder& activate_on_press() noexcept {
+  [[gnu::noinline]] MenuBuilder& activate_on_press() noexcept {
     if (auto* dv = last_as<DynamicValueData>())
       dv->activate_on_press = true;
     return *this;
   }
 
-  MenuBuilder& cursor(bool (*fn)(i16& start, i16& len) noexcept) noexcept {
+  [[gnu::noinline]] MenuBuilder& cursor(bool (*fn)(i16& start, i16& len) noexcept) noexcept {
     if (auto* dv = last_as<DynamicValueData>())
       dv->cursor = fn;
     return *this;
   }
 
-  MenuBuilder& on_change(SmallFn<void(int)> fn) noexcept {
+  [[gnu::noinline]] MenuBuilder& on_change(SmallFn<void(int)> fn) noexcept {
     if (auto* dv = last_as<DynamicValueData>())
       dv->on_change = fn;
     return *this;
@@ -342,7 +343,7 @@ class MenuBuilder {
 
   // --- Page-level settings ---------------------------------------------------------------------
 
-  MenuBuilder& pinned(usize top, usize bottom = 0) noexcept {
+  [[gnu::noinline]] MenuBuilder& pinned(usize top, usize bottom = 0) noexcept {
     if (MenuPage* p = page()) {
       p->pinned = top;
       p->pinned_end = bottom;
@@ -351,7 +352,7 @@ class MenuBuilder {
   }
 
   // A page of text: d-up/down scroll it, L presses its selected row (the return).
-  MenuBuilder& scroll_text(bool on = true) noexcept {
+  [[gnu::noinline]] MenuBuilder& scroll_text(bool on = true) noexcept {
     if (MenuPage* p = page())
       p->scroll_text = on;
     return *this;
@@ -359,7 +360,7 @@ class MenuBuilder {
 
   // A list inside the page: rows [first, + rows) show `items` things from `top` on, with a scroll
   // bar of their own; the panel is kept as wide as `widest` (at `indent`).
-  MenuBuilder& inner_list(i32 first, i32 rows, i32 items, i32 top, std::string_view widest = {},
+  [[gnu::noinline]] MenuBuilder& inner_list(i32 first, i32 rows, i32 items, i32 top, std::string_view widest = {},
                           u8 indent = 0) noexcept {
     if (MenuPage* p = page()) {
       p->inner_first = first;
@@ -372,13 +373,13 @@ class MenuBuilder {
     return *this;
   }
 
-  MenuBuilder& footer_rows(usize n) noexcept {
+  [[gnu::noinline]] MenuBuilder& footer_rows(usize n) noexcept {
     if (MenuPage* p = page())
       p->footer = n;
     return *this;
   }
 
-  MenuBuilder& on_enter(SmallAction<> fn) noexcept {
+  [[gnu::noinline]] MenuBuilder& on_enter(SmallAction<> fn) noexcept {
     if (MenuPage* p = page())
       p->on_enter = fn;
     return *this;
@@ -387,11 +388,11 @@ class MenuBuilder {
  private:
   MenuPage* page() const noexcept { return sys_.page(page_id_); }
 
-  MenuItem item(std::string_view text, MenuItemPayload data) const noexcept {
+  [[gnu::noinline]] MenuItem item(std::string_view text, MenuItemPayload data) const noexcept {
     return MenuItem{.label = text, .indent = grouping_ ? u8{1} : u8{0}, .data = data};
   }
 
-  bool push(const MenuItem& it) noexcept {
+  [[gnu::noinline]] bool push(const MenuItem& it) noexcept {
     MenuPage* p = page();
     if (!p)
       return false;
@@ -406,7 +407,7 @@ class MenuBuilder {
     return p->items.push_back(it);
   }
 
-  MenuItem* last_item() noexcept {
+  [[gnu::noinline]] MenuItem* last_item() noexcept {
     MenuPage* p = page();
     return (p && !p->items.empty()) ? &p->items.back() : nullptr;
   }
