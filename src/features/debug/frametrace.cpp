@@ -39,7 +39,12 @@ struct RtSeen {
 // Off; armed (starts at the next present); recording; to be written (on the game's thread).
 enum State : u32 { kOff, kArmed, kRecording, kToWrite };
 
-constinit std::array<Event, kMaxEvents> g_ev{};
+// The game's render target binds, recordings and submits go into the trace and rtlist only in a
+// build that wraps them (render::kWrapGameCalls); otherwise the trace has only the present.
+constexpr bool kTraceCalls = render::kWrapGameCalls;
+
+// One slot when nothing records events.
+constinit std::array<Event, kTraceCalls ? kMaxEvents : 1> g_ev{};
 constinit std::atomic<u32> g_n_ev{0};
 constinit std::atomic<u32> g_state{kOff};
 constinit std::atomic<uptr> g_presented{0};
@@ -51,7 +56,7 @@ constinit std::atomic<u32> g_n_rt_last{0};
 
 i32 add() noexcept {
   const u32 i = g_n_ev.fetch_add(1, std::memory_order_relaxed);
-  return i < kMaxEvents ? static_cast<i32>(i) : -1;
+  return i < g_ev.size() ? static_cast<i32>(i) : -1;
 }
 
 bool recording() noexcept { return g_state.load(std::memory_order_acquire) == kRecording; }
@@ -146,10 +151,6 @@ void on_present(const render::NvnTexture* presented) noexcept {
   g_state.store(kToWrite, std::memory_order_release);  // written on the game's thread
 }
 
-// The game's render target binds, recordings and submits go into the trace and rtlist only in a
-// build that wraps them (render::kWrapGameCalls); otherwise the trace has only the present.
-constexpr bool kTraceCalls = render::kWrapGameCalls;
-
 constexpr render::NvnTraceHooks kTraceHooks{
     .on_set_render_targets = kTraceCalls ? on_set_rt : nullptr,
     .on_end_recording = kTraceCalls ? on_end_recording : nullptr,
@@ -176,7 +177,7 @@ void FrameTraceFeature::on_frame(bool /*menu_open*/) noexcept {
 void FrameTraceFeature::write() noexcept {
   const uptr presented = g_presented.load(std::memory_order_relaxed);
   g_state.store(kOff, std::memory_order_release);
-  const u32 n = std::min<u32>(g_n_ev.load(std::memory_order_relaxed), kMaxEvents);
+  const u32 n = std::min<u32>(g_n_ev.load(std::memory_order_relaxed), g_ev.size());
   // to sloperinaGZ/dump/frametrace.txt: the log takes only so much at once
   auto& fs = platform::sd_fs();
   constexpr auto kPath = platform::sd_path<"dump/frametrace.txt">();
