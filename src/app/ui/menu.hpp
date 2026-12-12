@@ -23,7 +23,7 @@ inline constexpr usize kMaxMenuPages = 256;
 inline constexpr usize kMaxItemsPerPage = 512;
 // Page items come in chunks of kMenuChunkItems from one pool of kMenuChunks shared by every page.
 inline constexpr usize kMenuChunkItems = 8;
-inline constexpr usize kMenuChunks = 512;
+inline constexpr usize kMenuChunks = 384;
 inline constexpr usize kMaxMenuDepth = 16;
 inline constexpr u16 kNoMenuPage = 0xFFFFu;
 // A number whose value isn't known: shown "-", left/right do nothing.
