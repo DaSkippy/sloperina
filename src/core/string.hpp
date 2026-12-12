@@ -61,7 +61,7 @@ class StringSink {
       data_[0] = '\0';
   }
 
-  [[gnu::noinline]] constexpr bool push_back(char c) noexcept {
+  [[gnu::noipa]] constexpr bool push_back(char c) noexcept {
     if (cap_ == 0 || *len_ + 1 >= cap_)
       return false;
     data_[(*len_)++] = c;
@@ -69,7 +69,7 @@ class StringSink {
     return true;
   }
 
-  [[gnu::noinline]] constexpr usize append(std::string_view sv) noexcept {
+  [[gnu::noipa]] constexpr usize append(std::string_view sv) noexcept {
     if (cap_ == 0)
       return 0;
     const usize avail = (cap_ - 1) - *len_;
@@ -103,7 +103,7 @@ class StringSink {
 
   // printf's "%.<decimals>f": the exact binary value rounded half to even, "-" for any negative
   // value (one that rounds to 0 and -0 included), every digit of a large one, "inf" and "nan".
-  [[gnu::noinline]] usize append_fixed(f64 val, int decimals) noexcept {
+  [[gnu::noipa]] usize append_fixed(f64 val, int decimals) noexcept {
     if (decimals < 0)
       decimals = 0;
     if (decimals > 9)
@@ -239,7 +239,7 @@ class StringSink {
     }
   }
 
-  [[gnu::noinline]] usize append_i64(i64 val, usize width, char fill, int base) noexcept {
+  [[gnu::noipa]] usize append_i64(i64 val, usize width, char fill, int base) noexcept {
     std::array<char, 68> tmp{};
     auto [ptr, ec] = std::to_chars(tmp.data(), tmp.data() + tmp.size(), val, base);
     if (ec != std::errc{})
@@ -254,7 +254,7 @@ class StringSink {
     return written + append_padded(digits, width, fill);
   }
 
-  [[gnu::noinline]] usize append_u64(u64 val, usize width, char fill, int base) noexcept {
+  [[gnu::noipa]] usize append_u64(u64 val, usize width, char fill, int base) noexcept {
     std::array<char, 68> tmp{};
     auto [ptr, ec] = std::to_chars(tmp.data(), tmp.data() + tmp.size(), val, base);
     if (ec != std::errc{})
@@ -262,7 +262,7 @@ class StringSink {
     return append_padded({tmp.data(), static_cast<usize>(ptr - tmp.data())}, width, fill);
   }
 
-  [[gnu::noinline]] usize append_hex_u64(u64 val, usize min_width, bool uppercase) noexcept {
+  [[gnu::noipa]] usize append_hex_u64(u64 val, usize min_width, bool uppercase) noexcept {
     std::array<char, 32> tmp{};
     auto [ptr, ec] = std::to_chars(tmp.data(), tmp.data() + tmp.size(), val, 16);
     if (ec != std::errc{})
@@ -322,7 +322,7 @@ class FixedString {
     buf_[len_] = '\0';
   }
 
-  [[gnu::noinline]] constexpr bool push_back(char c) noexcept {
+  [[gnu::noipa]] constexpr bool push_back(char c) noexcept {
     if (len_ + 1 >= Capacity)
       return false;
     buf_[len_++] = c;
