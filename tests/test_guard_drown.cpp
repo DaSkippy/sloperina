@@ -285,6 +285,6 @@ void test_drown() {
 int main() {
   test_rails();
   test_drown();
-  std::puts("test_viewsb_actors: ok");
+  std::puts("test_guard_drown: ok");
   return 0;
 }

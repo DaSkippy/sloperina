@@ -58,6 +58,6 @@ int main() {
   t.on_overlay(ov);
   assert(list.lines.empty() && list.tris.empty());
   game::set_active_env({});
-  std::puts("test_viewsa_trail: ok");
+  std::puts("test_trail_cuccos: ok");
   return 0;
 }

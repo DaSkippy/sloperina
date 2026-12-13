@@ -230,6 +230,6 @@ int main() {
   assert(pages.h == 0x33ef13b266d9f3eeull);
   assert(named.h == 0xaed3b535046d5f1full);
   assert(keys.h == 0x89006cb5218c1711ull);
-  std::puts("test_uisb_menu: ok");
+  std::puts("test_menu_pages: ok");
   return 0;
 }

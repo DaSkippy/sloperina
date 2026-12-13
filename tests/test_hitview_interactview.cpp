@@ -402,6 +402,6 @@ int main() {
   test_hitview(false);
   test_hitview(true);
   test_interactview();
-  std::puts("test_viewsb_overlay: ok");
+  std::puts("test_hitview_interactview: ok");
   return 0;
 }

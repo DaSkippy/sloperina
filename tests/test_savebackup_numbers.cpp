@@ -137,6 +137,6 @@ int main() {
   std::printf("savebackup numbers hash %#llx\n", static_cast<unsigned long long>(h.h));
   std::fflush(stdout);
   assert(h.h == 0xa570dec994bff6ccull);
-  std::puts("test_uisb_savebackup: ok");
+  std::puts("test_savebackup_numbers: ok");
   return 0;
 }

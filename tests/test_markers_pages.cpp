@@ -76,6 +76,6 @@ int main() {
   std::printf("markers pages hash %#llx\n", static_cast<unsigned long long>(h.h));
   assert(h.h == 0xf4fe782a0600eab9ull);
   mk.clear();
-  std::puts("test_viewsb_markers: ok");
+  std::puts("test_markers_pages: ok");
   return 0;
 }

@@ -195,6 +195,6 @@ int main() {
   test_memory_floats();
   test_facing_lock();
   test_long_lists();
-  std::puts("test_viewsa_watches: ok");
+  std::puts("test_watches_values: ok");
   return 0;
 }

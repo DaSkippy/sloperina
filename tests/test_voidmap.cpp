@@ -372,6 +372,6 @@ int main() {
   std::fflush(stdout);
   assert(h.h == 0x7d4bd1807a8627cfull);
   vm.shown = false;
-  std::puts("test_viewsa_voidmap: ok");
+  std::puts("test_voidmap: ok");
   return 0;
 }

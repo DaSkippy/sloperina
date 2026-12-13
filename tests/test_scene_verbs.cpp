@@ -62,6 +62,6 @@ int main() {
   assert(!warp_feature().remote_warp("zz 1 2", out) && out.view() == "err: warp: zz isn't a map of the warp list\n");
   out.clear();
   assert(warp_feature().remote_warp("status", out) && out.view() == "none\n");
-  std::puts("test_uisb_scene: ok");
+  std::puts("test_scene_verbs: ok");
   return 0;
 }

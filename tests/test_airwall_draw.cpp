@@ -206,6 +206,6 @@ int main() {
   aw.shown = false;
   vm.shown = false;
   game::set_active_env({});
-  std::puts("test_viewsa_airwall: ok");
+  std::puts("test_airwall_draw: ok");
   return 0;
 }

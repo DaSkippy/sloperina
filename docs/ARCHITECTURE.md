@@ -263,6 +263,7 @@ tests/                            # Real C++23 host unit tests (54 suites linkin
 │                                 # rewrites), test_memfile_szm_golden's .szm files (GZ_WRITE_GOLDEN=1)
 ├── known_diff.hpp                # KNOWN_DIFF: an expectation the code doesn't meet yet, reported, not fatal
 ├── test_actors.cpp
+├── test_airwall_draw.cpp
 ├── test_app_limits.cpp
 ├── test_binds.cpp
 ├── test_cct.cpp
@@ -284,16 +285,20 @@ tests/                            # Real C++23 host unit tests (54 suites linkin
 ├── test_gamedata.cpp
 ├── test_gamepatch.cpp
 ├── test_gpu_menu.cpp
+├── test_guard_drown.cpp
+├── test_hitview_interactview.cpp
 ├── test_lang.cpp
 ├── test_levitate.cpp
 ├── test_link_age.cpp
 ├── test_link_lank.cpp
 ├── test_markers.cpp
+├── test_markers_pages.cpp
 ├── test_memfile.cpp
 ├── test_memfile_actors.cpp
 ├── test_memfile_core.cpp
 ├── test_memfile_szm_golden.cpp
 ├── test_memory.cpp
+├── test_menu_pages.cpp
 ├── test_remote.cpp
 ├── test_remote_replies.cpp
 ├── test_render_format.cpp
@@ -301,21 +306,16 @@ tests/                            # Real C++23 host unit tests (54 suites linkin
 ├── test_render_overlay3d.cpp
 ├── test_safety.cpp
 ├── test_save_caption_reload.cpp
+├── test_savebackup_numbers.cpp
+├── test_scene_verbs.cpp
 ├── test_sd_ipc.cpp
 ├── test_sdfs.cpp
 ├── test_settings.cpp
-├── test_uisb_menu.cpp
-├── test_uisb_savebackup.cpp
-├── test_uisb_scene.cpp
+├── test_trail_cuccos.cpp
 ├── test_views.cpp
-├── test_viewsa_airwall.cpp
-├── test_viewsa_trail.cpp
-├── test_viewsa_voidmap.cpp
-├── test_viewsa_watches.cpp
-├── test_viewsb_actors.cpp
-├── test_viewsb_markers.cpp
-├── test_viewsb_overlay.cpp
-└── test_watches.cpp
+├── test_voidmap.cpp
+├── test_watches.cpp
+└── test_watches_values.cpp
 ```
 
 ---
