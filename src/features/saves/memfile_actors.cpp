@@ -1,5 +1,6 @@
 #include "features/saves/memfile_actors.hpp"
 
+#include <algorithm>
 #include <array>
 #include <bit>
 #include <cmath>
@@ -1426,7 +1427,7 @@ void capture_actor_cb(CaptureCtx& c, uptr actor) noexcept {
   e.name_hash = fnv1a_str(name.view());
   (void)read_pod(mem(), actor + kActorPos, e.pos);
   (void)read_pod(mem(), actor + kActorRot, e.rot);
-  e.state = static_cast<u8>(state > 255u ? 255u : state);
+  e.state = static_cast<u8>(std::min(state, 255u));
   e.flags = static_cast<u8>((has_life ? kActorFLife : 0) | (state >= 7u ? kActorFDead : 0) |
                             (starts_with(name.view(), "Enemy_") ? kActorFEnemy : 0));
   if (has_life) {
@@ -1553,9 +1554,7 @@ void restore_actor_cb(const MemfileSlot& st, uptr actor, uptr link, uptr cam_act
       t.moved++;
     }
     if ((match.flags & kActorFLife) && actor_life_ptrs(actor, cur_hp, max_hp, true)) {
-      i32 want = match.life;
-      if (want < 0)
-        want = 0;
+      i32 want = std::max(match.life, 0);
       const i32 top = rd<i32>(max_hp);
       if (top > 0 && want > top)
         want = top;
@@ -1647,9 +1646,7 @@ void apply_held_actor_state(uptr target, const MemfileHeld& h) noexcept {
   if (h.flags & kHeldFLife) {
     uptr cur_hp = 0, max_hp = 0;
     if (actor_life_ptrs(target, cur_hp, max_hp, true)) {
-      i32 want = h.life;
-      if (want < 0)
-        want = 0;
+      i32 want = std::max(h.life, 0);
       const i32 top = rd<i32>(max_hp);
       if (top > 0 && want > top)
         want = top;
@@ -1917,7 +1914,7 @@ bool capture_held_actor(MemfileSlot& slot, MemfilePool& pool) noexcept {
   h.valid = true;
   (void)actor_preactor_id(target, h.instance_id);
   h.name_hash = fnv1a_str(name.view());
-  const usize pn = pack_name.size() < (kHeldNameLen - 1) ? pack_name.size() : (kHeldNameLen - 1);
+  const usize pn = std::min(pack_name.size(), kHeldNameLen - 1);
   std::memcpy(h.pack_name.data(), pack_name.data(), pn);
   h.pack_name[pn] = '\0';
   (void)read_pod(mem(), target + kActorPos, h.pos);
