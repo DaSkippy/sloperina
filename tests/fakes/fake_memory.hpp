@@ -26,6 +26,14 @@ class FakeMemory final : public platform::IMemory {
     return find(addr, size, perm.raw()) != nullptr;
   }
 
+  // Changes the permissions of the region that starts at `base`.
+  void set_perm(uptr base, u32 perm) noexcept {
+    for (auto& r : regions_) {
+      if (r.base == base)
+        r.perm = perm;
+    }
+  }
+
   // Makes [addr, addr + size) unreadable and unwritable inside whatever region holds it.
   void add_hole(uptr addr, usize size) { holes_.push_back(Hole{addr, size}); }
   void clear_holes() noexcept { holes_.clear(); }
