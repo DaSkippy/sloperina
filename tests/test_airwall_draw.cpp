@@ -146,7 +146,8 @@ void on_printed(std::string_view line) noexcept {
   const usize walls = line.find(" walls, ");
   if (!line.starts_with("air walls: ") || walls == std::string_view::npos)
     return;
-  const FixedString<32> counts(sv_slice(line, line.rfind(": ", walls) + 2, walls));
+  const usize from = line.rfind(": ", walls) + 2;
+  const FixedString<32> counts(sv_slice(line, from, walls - from));
   if (std::sscanf(counts.c_str(), "%d of %d", &g_built.walls, &g_built.listed) == 2)
     ++g_built.times;
 }
