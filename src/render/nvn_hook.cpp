@@ -144,6 +144,13 @@ constinit std::array<u32, kRunHist> g_run_hist{};
 constinit std::atomic<const NvnTexture*> g_hud_picture{nullptr};
 constinit std::atomic<bool> g_runs_lock{false};
 
+// rtbinds' history of the last 64 presents: those whose overlay was drawn at present time (every one
+// but the held presents', which aren't counted; the world's overlays are never called into the game's
+// own frames, so its calls and ready rows stay 0).
+constexpr usize kPresentHist = 64;
+constinit std::array<bool, kPresentHist> g_present_hist{};
+constinit bool g_presenting_held = false;
+
 constinit std::atomic<uptr> g_hud_test_target{0};
 constinit std::atomic<uptr> g_hud_test_cmd{0};
 constinit std::atomic<int> g_hud_test_bind{0};
@@ -559,6 +566,9 @@ void draw_overlay(NvnQueue* queue, const NvnWindow* window, int tex_index) noexc
       other.fenced = false;
     }
   }
+
+  if (!g_presenting_held)
+    g_present_hist[g_presents.load(std::memory_order_relaxed) % kPresentHist] = true;
 
   if (!gpu_ui_ready() && gpu_ui_can_init()) {
     if (!pixels_give_back())  // their memory first: the GPU's drawing needs some
@@ -1120,7 +1130,9 @@ bool nvn_present_held() noexcept {
     NvnTexture* tex = g_swapchain[static_cast<usize>(index)];
     if (clean_target_matches(g_fn.tex_width(tex), g_fn.tex_height(tex), g_fn.tex_format(tex)))
       clean_copy(queue, tex, false);
+    g_presenting_held = true;
     draw_overlay(queue, window, index);
+    g_presenting_held = false;
   }
   unlock_present();
   g_real_present(queue, window, index);
@@ -1150,9 +1162,23 @@ usize nvn_hud_binds(std::span<uptr> cmds, std::span<int> runs) noexcept {
 }
 
 void nvn_hud_bind_log(StringSink& out) noexcept {
-  out.cat("the HUD's picture 0x");
-  out.cat(Hex{reinterpret_cast<uptr>(g_hud_picture.load(std::memory_order_relaxed)), 0, false});
-  out.cat(", present ", g_presents.load(std::memory_order_relaxed), "\nruns");
+  const uptr picture = reinterpret_cast<uptr>(g_hud_picture.load(std::memory_order_relaxed));
+  const u32 presents = g_presents.load(std::memory_order_relaxed);
+  out.cat("the HUD's picture ");
+  if (picture)
+    out.cat("0x", Hex{picture, 0, false});
+  else
+    out.push_back('0');
+  out.cat("; world called 0 times, last at 0 (now ", presents, ")\ncalls   ");
+  for (usize i = 0; i < kPresentHist; ++i)
+    out.push_back('0');
+  out.cat("\npresent ");
+  for (usize i = 0; i < kPresentHist; ++i)
+    out.push_back(g_present_hist[(presents + 1 + i) % kPresentHist] ? 'P' : '.');
+  out.cat("\nready   ");
+  for (usize i = 0; i < kPresentHist; ++i)
+    out.push_back('0');
+  out.cat("\nruns");
   runs_lock();
   for (usize i = 1; i < kRunHist; ++i) {
     out.cat(' ', i, ':', g_run_hist[i]);
