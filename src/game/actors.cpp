@@ -399,7 +399,7 @@ usize actors_near_point(Vec3 center, f32 radius, std::span<ActorNear> out) noexc
     };
 
     // Insertion-sort by distance into `out`.
-    usize ins = count < out.size() ? count : out.size() - 1;
+    usize ins = std::min(count, out.size() - 1);
     if (count == out.size() && entry.distance >= out[ins].distance)
       return true;
     if (count < out.size())
