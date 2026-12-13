@@ -1,5 +1,7 @@
 #include "app/ui/menu.hpp"
 
+#include <algorithm>
+
 #include "app/binds.hpp"
 #include "app/lang.hpp"
 #include "app/settings.hpp"
@@ -276,8 +278,8 @@ void measure_hint(std::string_view hint, usize wrap_w, usize& rows, usize& width
     return;
   usize longest = 0;
   const usize n = wrap_text(hint, wrap_w, kHintMaxRows, &longest);
-  rows = n > rows ? n : rows;
-  width = longest > width ? longest : width;
+  rows = std::max(rows, n);
+  width = std::max(width, longest);
 }
 
 // The breadcrumb of `path` (root first) in up to kTitleMaxRows lines of at most `width` cells:
@@ -495,7 +497,7 @@ MenuPage* MenuSystem::page(u16 id) noexcept {
 
 usize MenuSystem::effective_visible_rows() const noexcept {
   const usize fit = static_cast<usize>(render::menu_rows_fit());
-  return fit < kMinVisibleRows ? kMinVisibleRows : fit > kMaxVisibleRows ? kMaxVisibleRows : fit;
+  return std::clamp(fit, kMinVisibleRows, kMaxVisibleRows);
 }
 
 void MenuSystem::item_line(const MenuItem& it, StringSink& out) noexcept {
@@ -611,21 +613,21 @@ MenuSystem::Measured MenuSystem::measure(const MenuPage& p) const noexcept {
     if (const auto* ch = std::get_if<ChoiceData>(&it.data)) {  // room for its longest choice
       usize longest = 0;
       for (const auto opt : ch->options)
-        longest = tr(opt).size() > longest ? tr(opt).size() : longest;
+        longest = std::max(longest, tr(opt).size());
       const i32 idx = ch->has_binding() ? ch->read_index() : -1;
       const usize now = idx >= 0 && static_cast<usize>(idx) < ch->options.size()
                             ? tr(ch->options[static_cast<usize>(idx)]).size()
                             : 1;
       w += longest > now ? longest - now : 0;
     }
-    me.items_w = w > me.items_w ? w : me.items_w;
+    me.items_w = std::max(me.items_w, w);
   }
   if (!p.inner_widest.empty()) {
     const usize w = kItemCol + static_cast<usize>(p.inner_indent) * kMenuIndent + p.inner_widest.size();
-    me.items_w = w > me.items_w ? w : me.items_w;
+    me.items_w = std::max(me.items_w, w);
   }
-  usize wrap_w = me.items_w < kItemCol + kHintMinW ? kHintMinW : me.items_w - kItemCol;
-  me.wrap_w = wrap_w > kGfxCols - kItemCol ? kGfxCols - kItemCol : wrap_w;
+  const usize wrap_w = me.items_w < kItemCol + kHintMinW ? kHintMinW : me.items_w - kItemCol;
+  me.wrap_w = std::min(wrap_w, kGfxCols - kItemCol);
   // The rows of the biggest hint any item of the page can show, so the panel keeps one size.
   usize hint_w = 0;
   for (const MenuItem& it : p.items) {
@@ -642,11 +644,7 @@ MenuSystem::Measured MenuSystem::measure(const MenuPage& p) const noexcept {
                  hint_w);
   me.hint_w = hint_w;
   // The breadcrumb, wrapped to the panel's width.
-  usize title_w = me.items_w > kItemCol + hint_w ? me.items_w : kItemCol + hint_w;
-  if (title_w < kItemCol + kHintMinW)
-    title_w = kItemCol + kHintMinW;
-  else if (title_w > kGfxCols)
-    title_w = kGfxCols;
+  const usize title_w = std::clamp(std::max(me.items_w, kItemCol + hint_w), kItemCol + kHintMinW, kGfxCols);
   std::array<std::string_view, kMaxMenuDepth> path{};
   usize depth = 0;
   for (const u16 id : stack_)
@@ -661,16 +659,12 @@ MenuSystem::Measured MenuSystem::measure(const MenuPage& p) const noexcept {
 MenuSystem::OverLayout MenuSystem::over_layout(std::string_view title, usize items_w,
                                                std::span<const std::string_view> hints) const noexcept {
   OverLayout l{};
-  usize wrap_w = items_w < kItemCol + kHintMinW ? kHintMinW : items_w - kItemCol;
-  wrap_w = wrap_w > kGfxCols - kItemCol ? kGfxCols - kItemCol : wrap_w;
+  const usize wrap_w = std::min(items_w < kItemCol + kHintMinW ? kHintMinW : items_w - kItemCol,
+                                kGfxCols - kItemCol);
   usize hint_w = 0;
   for (const std::string_view h : hints)
     measure_hint(expand_tr<256>(h).view(), wrap_w, l.hint_rows, hint_w);
-  usize title_w = items_w > kItemCol + hint_w ? items_w : kItemCol + hint_w;
-  if (title_w < kItemCol + kHintMinW)
-    title_w = kItemCol + kHintMinW;
-  else if (title_w > kGfxCols)
-    title_w = kGfxCols;
+  const usize title_w = std::clamp(std::max(items_w, kItemCol + hint_w), kItemCol + kHintMinW, kGfxCols);
   std::array<std::string_view, kMaxMenuDepth> path{};
   usize depth = 0;
   if (open_)
@@ -680,14 +674,14 @@ MenuSystem::OverLayout MenuSystem::over_layout(std::string_view title, usize ite
   path[depth++] = tr(title);
   std::array<FixedString<kGfxCols + 1>, kTitleMaxRows> lines{};
   l.title_rows = crumb_lines({path.data(), depth}, title_w, lines);
-  usize width = items_w > kItemCol + hint_w ? items_w : kItemCol + hint_w;
+  usize width = std::max(items_w, kItemCol + hint_w);
   for (usize k = 0; k < l.title_rows; ++k) {
     if (k > 0)
       l.crumb.push_back('\n');
     l.crumb.append(lines[k].view());
-    width = lines[k].size() > width ? lines[k].size() : width;
+    width = std::max(width, lines[k].size());
   }
-  l.cols = width < kGfxCols ? width : kGfxCols;
+  l.cols = std::min(width, kGfxCols);
   return l;
 }
 
@@ -992,10 +986,10 @@ void MenuSystem::adjust_item(int delta, bool big) noexcept {
                    const i32 mult = big ? (ir.big_step > 1 ? ir.big_step : kNumberBigStep) : 1;
                    const i32 cur = *ir.ptr;
                    const i32 lo = ir.min_val;
-                   const i32 hi = ir.max_val >= lo ? ir.max_val : lo;
+                   const i32 hi = std::max(lo, ir.max_val);
                    i32 v = stepped_number(cur, delta * step * mult, lo, hi, true);
                    if (!ir.wrap && !big)
-                     v = cur + delta * step < lo ? lo : (cur + delta * step > hi ? hi : cur + delta * step);
+                     v = std::clamp(cur + delta * step, lo, hi);
                    if (v != cur) {
                      *ir.ptr = v;
                      ir.on_change();
@@ -1548,7 +1542,7 @@ void MenuSystem::render_rows(render::TextPanel& out, i32 scale) const noexcept {
     emit_item(i);
     ++shown;
   }
-  out.scroll_visible = static_cast<i32>(scroll_count < visible ? scroll_count : visible);
+  out.scroll_visible = static_cast<i32>(std::min(scroll_count, visible));
   out.scroll_total = static_cast<i32>(scroll_count);
   out.scroll_top = static_cast<i32>(p.scroll);
 
@@ -1585,10 +1579,10 @@ void MenuSystem::render_rows(render::TextPanel& out, i32 scale) const noexcept {
     out.set_hint(hint_text.view());
   // the width in cells: the breadcrumb, the widest item, the widest hint (the game's style keeps
   // the box at least 0.7 of it)
-  usize width = kItemCol + me.hint_w > me.items_w ? kItemCol + me.hint_w : me.items_w;
+  usize width = std::max(me.items_w, kItemCol + me.hint_w);
   for (usize k = 0; k < me.title_rows && k < me.crumb.size(); ++k)
-    width = me.crumb[k].size() > width ? me.crumb[k].size() : width;
-  out.cols = width < kGfxCols ? width : kGfxCols;
+    width = std::max(width, me.crumb[k].size());
+  out.cols = std::min(width, kGfxCols);
 }
 
 }  // namespace gz::app
