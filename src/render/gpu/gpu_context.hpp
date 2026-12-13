@@ -121,9 +121,7 @@ inline f32 dist_seg(f32 px, f32 py, f32 ax, f32 ay, f32 bx, f32 by) noexcept {
 // the visible area (3x at 1080), never more than 3x.
 inline f32 compute_fp_px(i32 scale_units, i32 area_h) noexcept {
   const i32 auto_scale = std::clamp(area_h / 360, 1, 3);
-  i32 units = scale_units > 0 ? scale_units : auto_scale * kScaleOne;
-  if (units > 3 * kScaleOne)
-    units = 3 * kScaleOne;
+  const i32 units = std::min(scale_units > 0 ? scale_units : auto_scale * kScaleOne, 3 * kScaleOne);
   return static_cast<f32>(units) / static_cast<f32>(kScaleOne);
 }
 

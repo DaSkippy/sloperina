@@ -126,10 +126,10 @@ void emit_lines(const View& v, usize budget) noexcept {
   constexpr f32 kGlowW = 9.0f;
   constexpr f32 kGlowAlpha = 0.22f;
   const usize n = v.ov.lines.size();
-  usize n_lines = n < kMaxLinesDrawn ? n : kMaxLinesDrawn;
-  n_lines = n_lines < budget ? n_lines : budget;
-  usize n_glows = n < kMaxGlows ? n : kMaxGlows;
-  n_glows = n_glows < budget - n_lines ? n_glows : budget - n_lines;
+  usize n_lines = std::min(kMaxLinesDrawn, n);
+  n_lines = std::min(budget, n_lines);
+  usize n_glows = std::min(kMaxGlows, n);
+  n_glows = std::min(budget - n_lines, n_glows);
   // Scene depth of a point `ahead` units in front, moved nearer by a margin: a wide one for lines
   // the scenery hides (they lie on surfaces), a narrow one for lines only Link hides.
   const auto& vp = v.ov.view_proj.m;
@@ -240,7 +240,7 @@ f32 drained(const OverlayBar& b, f32 share, u64 now) noexcept {
     t.hit = 0;
     return t.shown = share;
   }
-  k = k < 0.0f ? 0.0f : k;
+  k = std::max(k, 0.0f);
   return t.shown + (share - t.shown) * (1.0f - (1.0f - k) * (1.0f - k));
 }
 
@@ -335,7 +335,7 @@ constexpr f32 kSegBodyFrom = 8.0f, kSegBodyTo = 52.0f;  // a body's even middle
 // part) or tinted.
 void fill_piece(f32 x, f32 y, f32 w, f32 h, f32 s0, f32 s1, f32 lo, f32 hi, GpuColor tint,
                 const GpuColor* map) noexcept {
-  const f32 a = x > lo ? x : lo, b = x + w < hi ? x + w : hi;
+  const f32 a = std::max(lo, x), b = std::min(hi, x + w);
   if (w <= 0.0f || b - a < 0.01f)
     return;
   const f32 crop[4] = {s0 + (s1 - s0) * (a - x) / w, 0.0f, s0 + (s1 - s0) * (b - x) / w, 1.0f};
@@ -357,7 +357,7 @@ void segments(f32 fx, f32 fy, f32 fw, f32 fh, i32 max, f32 lo, f32 hi, GpuColor 
   const f32 k = fh / kFillTexH;
   const f32 cut_lo = fx + fw * lo, cut_hi = fx + fw * hi;
   for (i32 i = 0; i < n; ++i) {
-    const i32 end = (i + 1) * step < max ? (i + 1) * step : max;
+    const i32 end = std::min(max, (i + 1) * step);
     const f32 s0 = fx + fw * static_cast<f32>(i * step) / static_cast<f32>(max);
     const f32 s1 = fx + fw * static_cast<f32>(end) / static_cast<f32>(max);
     const f32 sw = s1 - s0;
@@ -371,12 +371,12 @@ void segments(f32 fx, f32 fy, f32 fw, f32 fh, i32 max, f32 lo, f32 hi, GpuColor 
     }
     if (!pictures) {
       const GpuColor dark{tint.r * 0.45f, tint.g * 0.45f, tint.b * 0.45f, tint.a};
-      const f32 a = s0 > cut_lo ? s0 : cut_lo;
-      const f32 b = s1 - d < cut_hi ? s1 - d : cut_hi;
+      const f32 a = std::max(cut_lo, s0);
+      const f32 b = std::min(cut_hi, s1 - d);
       if (b > a)
         push_rect(a, fy, b - a, fh, tint);
       if (s1 - d < cut_hi)
-        push_rect(s1 - d, fy, (s1 < cut_hi ? s1 : cut_hi) - (s1 - d), fh, dark);
+        push_rect(s1 - d, fy, std::min(cut_hi, s1) - (s1 - d), fh, dark);
       continue;
     }
     const f32 t0 = static_cast<f32>(1 + i % 14) * kSegTex;  // one of the picture's inner segments
@@ -414,7 +414,7 @@ i32 em_for_digits(f32 cap) noexcept {
   i32 em = static_cast<i32>(cap / 0.72f + 0.5f);
   if (const auto* g = game_font_glyph(FontFace::Bold, '0', em); g && g->h > 0)
     em = static_cast<i32>(static_cast<f32>(em) * cap / static_cast<f32>(g->h) + 0.5f);
-  return em > 6 ? em : 6;
+  return std::max(6, em);
 }
 
 // One HP bar at `pb` with opacity `occ` (gz's plain bar, as without the game's gauge pictures):
@@ -469,7 +469,7 @@ void draw_bar(const View& v, const ProjectedBar& pb, f32 occ, f32 low_glow, u64 
   if (pictures)
     push_game_pic(GamePic::GaugeFrame, x, y, bw, bh, kAll, rim);
   else
-    push_rect_outline(x, y, bw, bh, inset * 0.6f > 1.0f ? inset * 0.6f : 1.0f, rim);
+    push_rect_outline(x, y, bw, bh, std::max(1.0f, inset * 0.6f), rim);
 
   // the life over the most, on the counters' plate
   if (bar.label.empty())
@@ -500,7 +500,7 @@ void draw_bar(const View& v, const ProjectedBar& pb, f32 occ, f32 low_glow, u64 
   // push_text puts the em's middle at y + em / 2: the baseline at y + ascent.
   const f32 asc = static_cast<f32>(game_font_ascent(FontFace::Bold, em));
   const f32 baseline = static_cast<f32>(static_cast<i32>(ply + ph * 0.5f - mid + 0.5f));
-  const f32 sh = px > 1.0f ? px : 1.0f;
+  const f32 sh = std::max(1.0f, px);
   f32 tx = static_cast<f32>(static_cast<i32>(cx - tw * 0.5f + 0.5f));
   for (usize i = 0; i < text.size(); ++i) {
     const std::string_view ch = sv_slice(text, i, 1);
@@ -525,7 +525,7 @@ void emit_bars(const View& v) noexcept {
   // The nearest kMaxBarsDrawn (the last of the list), farthest first; short of quads, the farthest
   // are left out.
   usize most = quad_count() < g_quad_end ? (g_quad_end - quad_count()) / kBarQuads : 0;
-  most = most < kMaxBarsDrawn ? most : kMaxBarsDrawn;
+  most = std::min(kMaxBarsDrawn, most);
   for (usize i = n > most ? n - most : 0; i < n; ++i) {
     const auto& bar = v.ov.bars[bars[i].idx];
     const uptr bar_id = bar.id != 0 ? bar.id : static_cast<uptr>(bar.probe_slot + 1);
@@ -548,7 +548,7 @@ void emit_labels(const View& v) noexcept {
     const i32 lpx = static_cast<i32>(18.0f * v.px_scale + 0.5f);
     GpuColor col = rgba_to_gpu(lbl.rgba);
     col.a *= v.ov.fade;
-    push_text(p->x, p->y, lbl.text.view(), FontFace::Regular, lpx > 12 ? lpx : 12, col);
+    push_text(p->x, p->y, lbl.text.view(), FontFace::Regular, std::max(12, lpx), col);
   }
 }
 

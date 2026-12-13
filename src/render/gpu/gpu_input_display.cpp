@@ -165,15 +165,15 @@ struct MiniPaintArg {
 };
 
 f32 mini_box_sdf(f32 px, f32 py, f32 w, f32 h) noexcept {
-  const f32 r = (w < h ? w : h) * 0.5f;
+  const f32 r = std::min(h, w) * 0.5f;
   const f32 ax = px - w * 0.5f;
   const f32 ay = py - h * 0.5f;
   const f32 qx = (ax < 0.0f ? -ax : ax) - (w * 0.5f - r);
   const f32 qy = (ay < 0.0f ? -ay : ay) - (h * 0.5f - r);
-  const f32 ox = qx > 0.0f ? qx : 0.0f;
-  const f32 oy = qy > 0.0f ? qy : 0.0f;
-  const f32 in = qx > qy ? qx : qy;
-  return fast_sqrtf(ox * ox + oy * oy) + (in < 0.0f ? in : 0.0f) - r;
+  const f32 ox = std::max(0.0f, qx);
+  const f32 oy = std::max(0.0f, qy);
+  const f32 in = std::max(qy, qx);
+  return fast_sqrtf(ox * ox + oy * oy) + std::min(0.0f, in) - r;
 }
 
 void paint_mini_shape(u8* base, i32 ax, i32 ay, i32 w, i32 h, const void* arg) noexcept {
@@ -193,9 +193,9 @@ void paint_mini_shape(u8* base, i32 ax, i32 ay, i32 w, i32 h, const void* arg) n
       const f32 down = ady - arm_w * 0.5f;
       const f32 along_x = adx - fw * 0.5f;
       const f32 along_y = ady - fh * 0.5f;
-      const f32 bar_v = across > along_y ? across : along_y;
-      const f32 bar_h = down > along_x ? down : along_x;
-      d = bar_v < bar_h ? bar_v : bar_h;
+      const f32 bar_v = std::max(along_y, across);
+      const f32 bar_h = std::max(along_x, down);
+      d = std::min(bar_h, bar_v);
     } else {
       d = mini_box_sdf(px, py, fw, fh);
     }
@@ -231,9 +231,7 @@ f32 stick_pressed_ease(int s, bool clicked) noexcept {
 
 void draw_mini_shape(int kind, bool filled, f32 ox, f32 oy, f32 x0, f32 y0, f32 x1, f32 y1,
                      f32 sc, GpuColor col, bool shadow) noexcept {
-  i32 line = static_cast<i32>(1.1f * sc + 0.5f);
-  if (line < 1) line = 1;
-  if (line > 15) line = 15;
+  const i32 line = std::clamp(static_cast<i32>(1.1f * sc + 0.5f), 1, 15);
   const i32 w = static_cast<i32>((x1 - x0 + 1.0f) * sc + 0.5f);
   const i32 h = static_cast<i32>((y1 - y0 + 1.0f) * sc + 0.5f);
   if (w < 2 || h < 2)
@@ -290,7 +288,7 @@ f32 input_display_scale(const InputDisplayFrame& pad, f32 fp_px) noexcept {
                           ? 0.50f
                           : (pad.size == InputDisplaySize::Medium ? 0.75f : 1.00f);
   const f32 sc = fp_px * sz_mult;
-  return sc > 1.0f ? sc : 1.0f;  // never below one screen pixel a font pixel
+  return std::max(1.0f, sc);  // never below one screen pixel a font pixel
 }
 
 void measure_input_display_gpu(const InputDisplayFrame& pad, f32 fp_px, f32& out_w, f32& out_h) noexcept {
@@ -314,7 +312,7 @@ void measure_input_display_gpu(const InputDisplayFrame& pad, f32 fp_px, f32& out
       }
       rows = 1;
     }
-    cols = cols > kMinPanelCols ? cols : kMinPanelCols;
+    cols = std::max(kMinPanelCols, cols);
     out_w = static_cast<f32>(((cols + 2) * static_cast<i32>(kInputCellW) * su + kScaleOne - 1) / kScaleOne);
     if (pad.show_background)
       out_w += static_cast<f32>(static_cast<i32>(32.0f * sc + 0.999f));
@@ -387,10 +385,10 @@ struct BandBox {
 constexpr BandBox compute_band_box() noexcept {
   BandBox b{1e9f, 1e9f, -1e9f, -1e9f};
   for (const auto& q : kProLBand) {
-    if (q.x < b.x0) b.x0 = q.x;
-    if (q.x > b.x1) b.x1 = q.x;
-    if (q.y < b.y0) b.y0 = q.y;
-    if (q.y > b.y1) b.y1 = q.y;
+    b.x0 = std::min(b.x0, q.x);
+    b.x1 = std::max(b.x1, q.x);
+    b.y0 = std::min(b.y0, q.y);
+    b.y1 = std::max(b.y1, q.y);
   }
   return b;
 }
@@ -497,7 +495,7 @@ void draw_minimal_readouts(const InputCtx& c, f32 ox, f32 oy, f32 grid_w) noexce
   const f32 gap = static_cast<f32>(em) * 0.45f;
   const f32 lw = measure_text("L", FontFace::Regular, em);
   const f32 rw = measure_text("R", FontFace::Regular, em);
-  const f32 label_w = lw > rw ? lw : rw;
+  const f32 label_w = std::max(rw, lw);
   const f32 total_w = label_w + 2.0f * (gap + slot_w);
   const f32 grid_right = ox + grid_w;
   const bool show_s[2] = {c.pad.show_lstick, c.pad.show_rstick};
@@ -519,7 +517,7 @@ void draw_input_minimal(const InputCtx& c) noexcept {
   const f32 sc = c.sc;
   const f32 grid_w = 19.0f * kInputCellW * sc;
   f32 ox = c.ix + (c.iw - grid_w) * 0.5f;
-  if (ox < c.ix + kInputCellW * sc) ox = c.ix + kInputCellW * sc;
+  ox = std::max(ox, c.ix + kInputCellW * sc);
   const f32 oy = c.iy + kInputTextTop * sc;
   const GpuColor line_col = rgb_to_gpu(kNormalRgb, 0.90f);
   const GpuColor lit_col = rgb_to_gpu(kNormalRgb, 1.00f);
@@ -583,7 +581,7 @@ void draw_pic_sticks(const InputCtx& c, const PicView& v) noexcept {
 
 void light_pic_spot(const PicView& v, CtrlSpot sp) noexcept {
   const f32 r = static_cast<f32>(sp.r) * v.k;
-  draw_disc(v.on_x(static_cast<f32>(sp.x)), v.on_y(static_cast<f32>(sp.y)), r < 1.5f ? 1.5f : r,
+  draw_disc(v.on_x(static_cast<f32>(sp.x)), v.on_y(static_cast<f32>(sp.y)), std::max(r, 1.5f),
             rgb_to_gpu(kNormalRgb, kHeldAlpha));
 }
 
@@ -717,7 +715,7 @@ void draw_input_picture(const InputCtx& c, f32 readouts_top) noexcept {
   const f32 area_h = readouts_top - area_y - sc;
   const f32 cw = static_cast<f32>(geom.crop[2] - geom.crop[0]);
   const f32 ch = static_cast<f32>(geom.crop[3] - geom.crop[1]);
-  const f32 k = (area_w / cw < area_h / ch) ? (area_w / cw) : (area_h / ch);
+  const f32 k = std::min(area_h / ch, area_w / cw);
   const f32 px = area_x + (area_w - cw * k) * 0.5f;
   const f32 py = area_y + (area_h - ch * k) * 0.5f;
   const PicView v{geom, k, px, py, area_x, area_w, shoulder_row};
@@ -829,7 +827,7 @@ void draw_input_display_at_gpu(const InputDisplayFrame& pad, f32 x, f32 y, f32 b
   const f32 in_w = pad.show_background ? static_cast<f32>(static_cast<i32>(32.0f * band_sc + 0.5f)) : 0.0f;
 
   const i32 em_raw = static_cast<i32>(kInputCellHt * kInputTextFill * sc + 0.5f);
-  const i32 em = em_raw > 7 ? em_raw : 7;
+  const i32 em = std::max(7, em_raw);
   const InputCtx c{
       pad,
       sc,

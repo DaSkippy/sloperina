@@ -97,7 +97,7 @@ bool alloc_atlas_slot(i32 w, i32 h, i32& ax, i32& ay) noexcept {
   ay = y;
   g_atlas_cx = x + w + 1;
   g_atlas_cy = y;
-  g_atlas_row_h = h > row_h ? h : row_h;
+  g_atlas_row_h = std::max(row_h, h);
   u8* staging = g_data_mem.data() + g_off_staging;
   for (i32 r = 0; r <= h; ++r)
     std::memset(staging + static_cast<usize>(y + r) * kAtlasStride + static_cast<usize>(x) * 2u, 0,
@@ -241,7 +241,7 @@ const AtlasEntry* atlas_glyph(const RasterGlyph& rg, bool plain) noexcept {
   if (!rg.bitmap || rg.w <= 0 || rg.h <= 0)
     return nullptr;
   const i32 em = static_cast<i32>((rg.key >> 20) & 0xFFu);
-  const f32 dd = static_cast<f32>(em) / 14.0f > 1.0f ? static_cast<f32>(em) / 14.0f : 1.0f;
+  const f32 dd = std::max(1.0f, static_cast<f32>(em) / 14.0f);
   const i32 d = plain ? 0 : static_cast<i32>(dd + 0.5f);
   const i32 pw = rg.w + d;
   const i32 ph = rg.h + d;

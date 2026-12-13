@@ -208,8 +208,7 @@ void set_item(const TextPanel& panel, usize row, GRow& g) noexcept {
   const bool part = rm.selected && start >= 0 && rm.cursor_len > 0 && start < static_cast<int>(n);
   put(g, col, text, part ? static_cast<u8>(kNormal) : style);
   if (part) {  // only part of the line shows the cursor
-    const usize len = static_cast<usize>(rm.cursor_len) < n - static_cast<usize>(start) ? static_cast<usize>(rm.cursor_len)
-                                                                                      : n - static_cast<usize>(start);
+    const usize len = std::min(n - static_cast<usize>(start), static_cast<usize>(rm.cursor_len));
     put(g, col + start, sv_slice(text, static_cast<usize>(start), len), kSelected);
   }
   g.kind = rm.kind == RowKind::Heading                                           ? kHeading
@@ -296,7 +295,7 @@ void build_grid(const TextPanel& panel, Grid& g) noexcept {
     GRow& r = g.rows[static_cast<usize>(g.n++)];
     r.kind = kTitle;
     put(r, 0, line, kTitleStyle);
-    width = static_cast<int>(line.size()) > width ? static_cast<int>(line.size()) : width;
+    width = std::max(width, static_cast<int>(line.size()));
     if (nl == std::string_view::npos)
       break;
     at = nl + 1;
@@ -319,7 +318,7 @@ void build_grid(const TextPanel& panel, Grid& g) noexcept {
   for (int k = 0; k < hint_rows && g.n < kGridRows; ++k)
     g.rows[static_cast<usize>(g.n++)].kind = hints ? kHint : kSkip;
   // gz's width: the menu's own (its widest line and hint), and what's on the grid (a tool's panel)
-  g.cols = panel.is_menu ? static_cast<int>(panel.cols < static_cast<usize>(kCols) ? panel.cols : static_cast<usize>(kCols)) : 0;
+  g.cols = panel.is_menu ? static_cast<int>(std::min(static_cast<usize>(kCols), panel.cols)) : 0;
   for (int row = 0; row < g.n; ++row)
     for (int c = kCols - 1; c >= g.cols; --c)
       if (g.rows[static_cast<usize>(row)].ch[static_cast<usize>(c)] && g.rows[static_cast<usize>(row)].ch[static_cast<usize>(c)] != ' ') {
@@ -455,7 +454,7 @@ u32 button_in(const char* w, int n, int* pre, int* post, u32* other) noexcept {
                               w[n - 1 - *post] == '.'))
     ++*post;
   const int len = n - *pre - *post;
-  const std::string_view word(w + *pre, static_cast<usize>(len > 0 ? len : 0));
+  const std::string_view word(w + *pre, static_cast<usize>(std::max(0, len)));
   for (const ButtonWord& b : kButtons) {
     if (b.word == word) {
       // a single letter in a translation is a button only as "L:" or "(L": "A" or "Y" may be a word there
@@ -587,7 +586,7 @@ void draw_picture(GamePic pic, f32 cx, f32 cy, f32 max_w, f32 max_h) noexcept {
     aspect = 1.0f;
   }
   const f32 bw = (box[2] - box[0]) * aspect, bh = box[3] - box[1];
-  const f32 k_size = max_w / bw < max_h / bh ? max_w / bw : max_h / bh;
+  const f32 k_size = std::min(max_h / bh, max_w / bw);
   const f32 w = bw * k_size, h = bh * k_size;
   const f32 x = static_cast<f32>(static_cast<i32>(cx - w / 2.0f + 0.5f));
   const f32 y = static_cast<f32>(static_cast<i32>(cy - h / 2.0f + 0.5f));
@@ -657,8 +656,8 @@ void menu_icon(const MRow& r, u8 k, f32 left, int cells, int style) noexcept {
 constinit f32 sel_lo = 0.0f, sel_hi = 0.0f;
 void note_selected(int style, f32 x0, f32 x1) noexcept {
   if (style == kSelected) {
-    sel_lo = x0 < sel_lo ? x0 : sel_lo;
-    sel_hi = x1 > sel_hi ? x1 : sel_hi;
+    sel_lo = std::min(sel_lo, x0);
+    sel_hi = std::max(sel_hi, x1);
   }
 }
 
@@ -1079,7 +1078,7 @@ void menu_row(MRow& r) noexcept {
     // right as the row leaves above and below its capitals inside the line
     const f32 line = kCursorLineFp * fp_px;
     f32 room = (r.h - line - cap_height(FontFace::Regular, r.em)) / 2.0f;
-    room = room > fp_px ? room : fp_px;
+    room = std::max(fp_px, room);
     const f32 half = line / 2.0f;
     const f32 x0 = gpu_x + sel_lo - room - half, x1 = gpu_x + (whole ? r.right : sel_hi) + room + half;
     cursor_at(x0, gpu_y, x1, gpu_y + r.h, whole);
@@ -1271,26 +1270,26 @@ void menu_layout(const Grid& g, f32& value_right, f32& content) noexcept {
         const FontFace face = face_at(r, from, kSelected);
         const f32 more = measure_text(std::string_view(r.g->widest.data()), face, r.em) -
                          measure_text(std::string_view(r.g->shown.data()), face, r.em);
-        value += more > 0.0f ? more : 0.0f;
+        value += std::max(0.0f, more);
       }
-      labels = label > labels ? label : labels;
-      values = value > values ? value : values;
+      labels = std::max(labels, label);
+      values = std::max(values, value);
       gap = static_cast<f32>(r.em) * 1.5f;
       continue;
     }
     const f32 end = menu_cells(r, 0, false) + (r.opens_at >= 0 ? static_cast<f32>(r.em) * 1.4f : 0.0f);
-    ends = end > ends ? end : ends;
+    ends = std::max(ends, end);
   }
   if (!g.inner_widest.empty()) {  // a list inside: as wide as its longest line, at its rows' indent
     const int text_h = static_cast<int>(kRowFp[kItem].text * fp_px + 0.5f);
     const i32 em = game_font_em_for_height(FontFace::Regular, text_h);
     const f32 end = static_cast<f32>(cell_x(kItemCol)) + static_cast<f32>(em) * kIndentEm * static_cast<f32>(g.inner_indent) +
                     measure_text(g.inner_widest, FontFace::Bold, em);
-    ends = end > ends ? end : ends;
+    ends = std::max(ends, end);
   }
   style_force = force;
   value_right = values > 0.0f ? labels + gap + values : 0.0f;
-  content = ends > value_right ? ends : value_right;
+  content = std::max(value_right, ends);
 }
 
 // the controls at the menu's foot, from x: select, return and close as they're bound; drawn or only
@@ -1349,12 +1348,12 @@ MenuSize menu_size(const Grid& g) noexcept {
   // hint in the rows the menu keeps for it (the game's type is narrower than gz's cells)
   f32 need = content;
   const f32 least = 0.7f * static_cast<f32>(g.cols - kItemCol) * kCellW * fp_px + static_cast<f32>(cell_x(kItemCol));
-  need = need > least ? need : least;
+  need = std::max(least, need);
   if (shows_controls(g)) {
     MRow r{};
     r.h = kGuideFp * fp_px;
     const f32 controls = draw_controls(g, r, static_cast<f32>(cell_x(kItemCol)), false);
-    need = need > controls ? need : controls;
+    need = std::max(controls, need);
   }
   s.w = static_cast<i32>(need + kCellW * fp_px + 0.999f);  // the grid's right margin after it
   const f32 el = kBoxPadX - kCellW, er = kSelectOver + kBoxPadX - kCellW;
@@ -1412,7 +1411,7 @@ void scroll_bar(f32 bx, f32 y, const f32* row_top, int row, int rows, int items,
   const f32 tw = bw * kThumbW, inset = (bw - tw) / 2.0f;  // the thumb runs inside the track
   const f32 run = bh - 2.0f * inset;
   const f32 share = items > rows ? static_cast<f32>(rows) / static_cast<f32>(items) : 1.0f;
-  const f32 th = run * share > 3.0f * tw ? run * share : 3.0f * tw;
+  const f32 th = std::max(3.0f * tw, run * share);
   const int last = items - rows;
   const f32 ty = by + inset + (run - th) * (last > 0 ? static_cast<f32>(top) / static_cast<f32>(last) : 0.0f);
   static constexpr GpuColor kGold[2] = {{0.62f, 0.48f, 0.22f, 0.0f}, {1.0f, 0.93f, 0.70f, 1.0f}};
@@ -1620,7 +1619,7 @@ i32 menu_rows_for(i32 area_h, f32 fp) noexcept {
   f -= kTitleGapFp - kRowFp[kGap].height;
   f += 2.0f * (kRowUnitFp - kRowFp[kGap].height) - (kRowFp[kTitle].height - kRowUnitFp);
   const i32 fit = f > 0.0f ? static_cast<i32>(f / kRowUnitFp) : 0;
-  return fit < 6 ? 6 : fit > 26 ? 26 : fit;
+  return std::clamp(fit, 6, 26);
 }
 
 // The control guide: its lines of hint words (button names as glyphs) on
@@ -1652,7 +1651,7 @@ void emit_guide_band_gpu(std::string_view text, i32 tex_w, i32 tex_h, f32 fp, f3
       ++e;
     from[lines] = i, to[lines] = e;
     line_w[lines] = hint_words(r, text, i, e, 0.0f, false);
-    text_w = line_w[lines] > text_w ? line_w[lines] : text_w;
+    text_w = std::max(text_w, line_w[lines]);
     ++lines;
     i = e + 1;
   }
@@ -1682,10 +1681,8 @@ void emit_menu_panel_gpu(const TextPanel& panel, i32 tex_w, i32 tex_h) noexcept 
   const i32 margin = 8 * g_scale / kScaleOne;
   const i32 x = tex_w * 35 / 1000, y = tex_h * 345 / 1000;
   i32 w = size.w, h = size.h;
-  if (w > tex_w - x - margin)
-    w = tex_w - x - margin;
-  if (h > tex_h - y - margin)
-    h = tex_h - y - margin;
+  w = std::min(w, tex_w - x - margin);
+  h = std::min(h, tex_h - y - margin);
   if (w <= 0 || h <= 0)
     return;
   f32 bw = static_cast<f32>(w), bh = static_cast<f32>(h);

@@ -16,10 +16,9 @@ using namespace gz::render::theme;  // the UI palette (this file only)
 f32 rounded_box_sd(f32 px, f32 py, f32 box, f32 rad) noexcept {
   const f32 qx = (px < 0 ? -px : px) - (box - rad);
   const f32 qy = (py < 0 ? -py : py) - (box - rad);
-  const f32 ox = qx > 0 ? qx : 0.0f;
-  const f32 oy = qy > 0 ? qy : 0.0f;
-  return fast_sqrtf(ox * ox + oy * oy) + (qx > qy ? (qx < 0 ? qx : 0.0f) : (qy < 0 ? qy : 0.0f)) -
-         rad;
+  const f32 ox = std::max(0.0f, qx);
+  const f32 oy = std::max(0.0f, qy);
+  return fast_sqrtf(ox * ox + oy * oy) + (qx > qy ? std::min(0.0f, qx) : std::min(0.0f, qy)) - rad;
 }
 
 void paint_check_off(u8* base, i32 ax, i32 ay, i32 w, i32 h) noexcept {
@@ -44,7 +43,7 @@ void paint_check_on(u8* base, i32 ax, i32 ay, i32 w, i32 h) noexcept {
     // Dark checkmark tick carved inside the gold box (luminance 0 where tick sits).
     const f32 d1 = dist_seg(fx, fy, s * 0.24f, s * 0.52f, s * 0.43f, s * 0.72f);
     const f32 d2 = dist_seg(fx, fy, s * 0.43f, s * 0.72f, s * 0.76f, s * 0.30f);
-    const f32 dt = d1 < d2 ? d1 : d2;
+    const f32 dt = std::min(d2, d1);
     const f32 tick = std::clamp(0.5f - (dt - tick_r), 0.0f, 1.0f);
     return Rg8{static_cast<u8>((1.0f - tick * 0.92f) * 255.0f + 0.5f),
                cov8(std::clamp(0.5f - sd, 0.0f, 1.0f))};
@@ -111,7 +110,7 @@ void paint_chevron_dir(u8* base, i32 ax, i32 ay, i32 w, i32 h, const void* arg) 
   const bool across = dir == kDirRight || dir == kDirLeft;
   const f32 fw = static_cast<f32>(w), fh = static_cast<f32>(h);
   f32 t = (across ? fw : fh) * 0.34f;
-  t = t < 1.2f ? 1.2f : t;
+  t = std::max(t, 1.2f);
   const f32 pad = t / 2.0f + 0.5f;
   f32 pax = pad, pay = pad, pbx = fw - pad, pby = fh / 2.0f, pcx = pad, pcy = fh - pad;  // right
   if (!across) {  // down: the tip at the bottom
@@ -127,14 +126,14 @@ void paint_chevron_dir(u8* base, i32 ax, i32 ay, i32 w, i32 h, const void* arg) 
       py = fh - py;
     const f32 d1 = dist_seg(px, py, pax, pay, pbx, pby);
     const f32 d2 = dist_seg(px, py, pbx, pby, pcx, pcy);
-    return Rg8{255u, cov8(std::clamp(t / 2.0f + 0.5f - (d1 < d2 ? d1 : d2), 0.0f, 1.0f))};
+    return Rg8{255u, cov8(std::clamp(t / 2.0f + 0.5f - std::min(d2, d1), 0.0f, 1.0f))};
   });
 }
 
 // A thin cross (arg null) or plus (arg set) filling its square.
 void paint_cross(u8* base, i32 ax, i32 ay, i32 w, i32 h, const void* arg) noexcept {
   const f32 s = static_cast<f32>(w);
-  const f32 t = s * 0.16f > 1.2f ? s * 0.16f : 1.2f;
+  const f32 t = std::max(1.2f, s * 0.16f);
   const f32 p = t / 2.0f + 0.5f;
   paint_rg8(base, ax, ay, w, h, [&](f32 px, f32 py) noexcept {
     f32 d1, d2;
@@ -145,25 +144,25 @@ void paint_cross(u8* base, i32 ax, i32 ay, i32 w, i32 h, const void* arg) noexce
       d1 = dist_seg(px, py, p, p, s - p, s - p);
       d2 = dist_seg(px, py, s - p, p, p, s - p);
     }
-    return Rg8{255u, cov8(std::clamp(t / 2.0f + 0.5f - (d1 < d2 ? d1 : d2), 0.0f, 1.0f))};
+    return Rg8{255u, cov8(std::clamp(t / 2.0f + 0.5f - std::min(d2, d1), 0.0f, 1.0f))};
   });
 }
 
 // The tick of a checked box (a badge's here).
 void paint_tick(u8* base, i32 ax, i32 ay, i32 w, i32 h) noexcept {
   const f32 s = static_cast<f32>(w);
-  const f32 t = s * 0.15f > 1.3f ? s * 0.15f : 1.3f;
+  const f32 t = std::max(1.3f, s * 0.15f);
   paint_rg8(base, ax, ay, w, h, [&](f32 ux, f32 uy) noexcept {
     const f32 d1 = dist_seg(ux, uy, s * 0.26f, s * 0.52f, s * 0.43f, s * 0.69f);
     const f32 d2 = dist_seg(ux, uy, s * 0.43f, s * 0.69f, s * 0.75f, s * 0.32f);
-    return Rg8{255u, cov8(std::clamp(t / 2.0f + 0.5f - (d1 < d2 ? d1 : d2), 0.0f, 1.0f))};
+    return Rg8{255u, cov8(std::clamp(t / 2.0f + 0.5f - std::min(d2, d1), 0.0f, 1.0f))};
   });
 }
 
 // gz's folder as an outline: a body with a tab on its top left.
 void paint_folder(u8* base, i32 ax, i32 ay, i32 w, i32 h) noexcept {
   const f32 fw = static_cast<f32>(w), fh = static_cast<f32>(h);
-  const f32 t = fh * 0.12f > 1.2f ? fh * 0.12f : 1.2f;
+  const f32 t = std::max(1.2f, fh * 0.12f);
   const f32 r = fh * 0.14f;
   paint_sampled(base, ax, ay, w, h, [&](f32 x, f32 y) noexcept {
     const bool outer = in_rounded(x, y, 0, fh * 0.22f, fw, fh, r) || in_rounded(x, y, 0, 0, fw * 0.45f, fh * 0.4f, r);
@@ -177,7 +176,7 @@ void paint_folder(u8* base, i32 ax, i32 ay, i32 w, i32 h) noexcept {
 // label (an outline) at the bottom.
 void paint_floppy(u8* base, i32 ax, i32 ay, i32 w, i32 h) noexcept {
   const f32 fw = static_cast<f32>(w), fh = static_cast<f32>(h);
-  const f32 t = fh * 0.12f > 1.2f ? fh * 0.12f : 1.2f;
+  const f32 t = std::max(1.2f, fh * 0.12f);
   const f32 cut = fw * 0.24f;
   paint_sampled(base, ax, ay, w, h, [&](f32 x, f32 y) noexcept {
     const bool outer = in_rounded(x, y, 0, 0, fw, fh, fh * 0.1f) && x - (fw - cut) <= y;
@@ -195,7 +194,7 @@ void paint_floppy(u8* base, i32 ax, i32 ay, i32 w, i32 h) noexcept {
 void paint_lock(u8* base, i32 ax, i32 ay, i32 w, i32 h, const void* arg) noexcept {
   const bool open = arg != nullptr;
   const f32 fw = static_cast<f32>(w), fh = static_cast<f32>(h);
-  const f32 t = fw * 0.15f > 1.2f ? fw * 0.15f : 1.2f;
+  const f32 t = std::max(1.2f, fw * 0.15f);
   const f32 body = fh * 0.5f;
   paint_sampled(base, ax, ay, w, h, [&](f32 x, f32 y) noexcept {
     if (in_rounded(x, y, 0, body, fw, fh, fw * 0.14f))
@@ -330,12 +329,12 @@ f32 box_distance(f32 px, f32 py, f32 s, f32 radius) noexcept {
   const f32 half = s / 2.0f - 0.5f;
   const f32 qx = (px - s / 2.0f < 0 ? s / 2.0f - px : px - s / 2.0f) - (half - radius);
   const f32 qy = (py - s / 2.0f < 0 ? s / 2.0f - py : py - s / 2.0f) - (half - radius);
-  const f32 ox = qx > 0 ? qx : 0.0f, oy = qy > 0 ? qy : 0.0f;
-  return fast_sqrtf(ox * ox + oy * oy) + (qx > qy ? (qx < 0 ? qx : 0.0f) : (qy < 0 ? qy : 0.0f)) - radius;
+  const f32 ox = std::max(0.0f, qx), oy = std::max(0.0f, qy);
+  return fast_sqrtf(ox * ox + oy * oy) + (qx > qy ? std::min(0.0f, qx) : std::min(0.0f, qy)) - radius;
 }
 
 void paint_box(u8* base, i32 ax, i32 ay, i32 w, i32 h, const void* arg) noexcept {
-  const f32 s = static_cast<f32>(w), line = s / 8.0f > 1.2f ? s / 8.0f : 1.2f;
+  const f32 s = static_cast<f32>(w), line = std::max(1.2f, s / 8.0f);
   paint_rg8(base, ax, ay, w, h, [&](f32 px, f32 py) noexcept {
     const f32 d = box_distance(px, py, s, s * 0.24f);
     const f32 edge = d + line / 2.0f < 0 ? -(d + line / 2.0f) : d + line / 2.0f;
@@ -449,7 +448,7 @@ f32 draw_text_icon(u8 k, int cells, f32 left, f32 mid_y, i32 em, GpuColor col, b
 }
 
 void draw_centred_glyph(u32 cp, i32 em, f32 cx, f32 cy, GpuColor col, bool shadow) noexcept {
-  if (em < 6) em = 6;
+  em = std::max(em, 6);
   const RasterGlyph* rg = game_font_glyph(FontFace::Glyphs, cp, em);
   if (!rg || rg->w <= 0 || rg->h <= 0)
     return;

@@ -78,8 +78,8 @@ void measure_watches_gpu(const WatchFrame& watches, f32 fp_px, f32& out_w, f32& 
       key = (key ^ static_cast<u8>(c)) * 16777619u;
     const f32 lw = draw_or_measure_watch_label(0.0f, 0.0f, r.label.data(), row_px, false);
     const f32 vw = measure_text(r.value.data(), FontFace::Regular, row_px);
-    if (lw > max_lbl) max_lbl = lw;
-    if (vw > max_val) max_val = vw;
+    max_lbl = std::max(max_lbl, lw);
+    max_val = std::max(max_val, vw);
   }
   if (key != kept_key) {
     kept_key = key;
@@ -174,16 +174,14 @@ void emit_gz_rows_gpu(const GzRow* rows, int n, int cols, f32 above, i32 tex_w, 
   constexpr int kMinCols = 16, kLogCols = 48, kCellW = 8, kCellH = 10, kTextTop = 4, kYoff = 1;
   const i32 sc = static_cast<i32>(fp_px * static_cast<f32>(kScaleOne) + 0.5f);
   const i32 margin = 8 * sc / kScaleOne;
-  int panel_cols = cols > kMinCols ? cols : kMinCols;
-  panel_cols = panel_cols < kLogCols ? panel_cols : kLogCols;
+  const int panel_cols = std::clamp(cols, kMinCols, kLogCols);
   const i32 w = ((panel_cols + 2) * kCellW * sc + kScaleOne - 1) / kScaleOne;
   const i32 h = ((n * kCellH + kCellW) * sc + kScaleOne - 1) / kScaleOne;
   const i32 x = tex_w - w - margin;
   i32 y = tex_h - h - margin;
   if (above >= 0.0f && static_cast<f32>(y + h) > above)
     y = static_cast<i32>(above) - h;
-  if (y < margin)
-    y = margin;
+  y = std::max(y, margin);
   const auto cell_x = [&](int col) noexcept { return static_cast<f32>((kCellW + col * kCellW) * sc / kScaleOne); };
   for (int row = 0; row < n; ++row) {
     const GzRow& r = rows[row];
@@ -237,7 +235,7 @@ void emit_splash_and_logs_gpu(const SplashState& splash, const LogFrame& logs, f
     int cols = 0;
     for (int i = 0; i < 5; ++i) {
       rows[i] = GzRow{lines[i], rgbs[i], alpha, false};
-      cols = static_cast<int>(lines[i].size()) > cols ? static_cast<int>(lines[i].size()) : cols;
+      cols = std::max(cols, static_cast<int>(lines[i].size()));
     }
     emit_gz_rows_gpu(rows, 5, cols, above, tex_w, tex_h, fp_px);
     return;
@@ -247,15 +245,15 @@ void emit_splash_and_logs_gpu(const SplashState& splash, const LogFrame& logs, f
     const usize len = std::string_view(logs.entries[i].text.data()).size();
     if (len == 0)
       continue;
-    cols = len > cols ? len : cols;
+    cols = std::max(cols, len);
     n = i + 1;
   }
   if (n == 0) {
     kept_cols = kept_rows = 0;
     return;
   }
-  kept_cols = cols > kept_cols ? cols : kept_cols;
-  kept_rows = n > kept_rows ? n : kept_rows;
+  kept_cols = std::max(kept_cols, cols);
+  kept_rows = std::max(kept_rows, n);
   GzRow rows[8]{};
   const usize shown = kept_rows < 8 ? kept_rows : 8;
   for (usize i = 0; i < n && i < shown; ++i) {
@@ -289,7 +287,7 @@ f32 emit_hud_widgets_gpu(const CpuUiFrame& frame, i32 tex_w, i32 tex_h, f32 fp_p
   if (has_w) measure_watches_gpu(frame.watches, fp_px, w_w, w_h);
   if (has_i) measure_input_display_gpu(frame.input_display, fp_px, i_w, i_h);
   if (stacked) {
-    const f32 wider = w_w > i_w ? w_w : i_w;
+    const f32 wider = std::max(i_w, w_w);
     w_w = wider;
     i_w = wider;
   }
@@ -315,7 +313,7 @@ f32 emit_hud_widgets_gpu(const CpuUiFrame& frame, i32 tex_w, i32 tex_h, f32 fp_p
       if (both_bl) {
         ix = wx;
         iy = wy - i_h;
-        if (iy < margin) iy = margin;
+        iy = std::max(iy, margin);
       } else {
         place_corner_rect(frame.input_display.corner, frame.input_display.x, frame.input_display.y,
                           i_w, i_h, tex_w, tex_h, margin, ix, iy, MovedPanel::InputDisplay);
@@ -346,9 +344,9 @@ void paint_pause_bar(u8* base, i32 ax, i32 ay, i32 w, i32 h) noexcept {
   paint_rg8(base, ax, ay, w, h, [&](f32 px, f32 py) noexcept {
     const f32 qx = (px < hw ? hw - px : px - hw) - (hw - r);
     const f32 qy = (py < hh ? hh - py : py - hh) - (hh - r);
-    const f32 ox = qx > 0.0f ? qx : 0.0f;
-    const f32 oy = qy > 0.0f ? qy : 0.0f;
-    const f32 d = fast_sqrtf(ox * ox + oy * oy) + (qx > qy ? (qx < 0.0f ? qx : 0.0f) : (qy < 0.0f ? qy : 0.0f)) - r;
+    const f32 ox = std::max(0.0f, qx);
+    const f32 oy = std::max(0.0f, qy);
+    const f32 d = fast_sqrtf(ox * ox + oy * oy) + (qx > qy ? std::min(0.0f, qx) : std::min(0.0f, qy)) - r;
     return Rg8{255, cov8(std::clamp(0.5f - d, 0.0f, 1.0f))};
   });
 }
@@ -374,7 +372,7 @@ void paint_pause_play(u8* base, i32 ax, i32 ay, i32 w, i32 h) noexcept {
     f32 d = -1e9f;
     for (const auto& e : edges) {
       const f32 out = e[2] - (e[0] * px + e[1] * py);
-      d = out > d ? out : d;
+      d = std::max(d, out);
     }
     return Rg8{255, cov8(std::clamp(0.5f - (d - r), 0.0f, 1.0f))};
   });
