@@ -317,10 +317,10 @@ void init_pipeline_states() noexcept {
     }
   }
 
-  for (int a = 0; a < 2; ++a) {
-    g.attrib_defaults(&g_attribs[a]);
-    g.attrib_format(&g_attribs[a], kFmtRg32f, 0);
-    g.attrib_stream(&g_attribs[a], 0);
+  for (NvnVertexAttribState& attrib : g_attribs) {
+    g.attrib_defaults(&attrib);
+    g.attrib_format(&attrib, kFmtRg32f, 0);
+    g.attrib_stream(&attrib, 0);
   }
   g.stream_defaults(&g_streams[0]);
   g.stream_stride(&g_streams[0], 8);
