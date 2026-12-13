@@ -354,9 +354,9 @@ bool WatchesFeature::add(W w) noexcept {
 
 bool WatchesFeature::add_memory(uptr addr, WatchType type) noexcept {
   ensure_init();
-  for (const auto& e : store().list)
-    if (e.id == kWatchMemory && e.addr == addr)
-      return false;
+  if (std::ranges::any_of(store().list,
+                          [addr](const WatchEntry& e) { return e.id == kWatchMemory && e.addr == addr; }))
+    return false;
   if (store().list.full() || static_cast<usize>(type) >= kWatchTypeCount)
     return false;
   (void)store().list.push_back(
