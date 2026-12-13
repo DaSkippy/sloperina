@@ -138,8 +138,7 @@ struct BindRun {
 };
 constexpr usize kRunCmds = 32;
 constexpr usize kRunHist = 16;
-constinit std::array<BindRun, kRunCmds> g_runs{};
-constinit usize g_n_runs = 0;
+constinit FixedVec<BindRun, kRunCmds> g_runs{};
 constinit u32 g_runs_frame = 0;
 constinit std::array<u32, kRunHist> g_run_hist{};
 constinit std::atomic<const NvnTexture*> g_hud_picture{nullptr};
@@ -170,21 +169,18 @@ void after_set_rt(NvnCommandBuffer* cmd, const NvnTexture* target) noexcept {
   const u32 presents = g_presents.load(std::memory_order_relaxed);
   runs_lock();
   if (g_runs_frame != presents) {
-    for (usize i = 0; i < g_n_runs; ++i)
-      g_runs[i].k = 0;
+    for (BindRun& run : g_runs)
+      run.k = 0;
     g_runs_frame = presents;
   }
-  usize i = 0;
-  while (i < g_n_runs && g_runs[i].cmd != cmd_addr)
-    ++i;
-  if (i == g_n_runs) {
-    if (g_n_runs == kRunCmds) {
-      runs_unlock();
-      return;
-    }
-    g_runs[g_n_runs++] = BindRun{cmd_addr, nullptr, 0, 0};
+  BindRun* found = g_runs.find([&](const BindRun& run) noexcept { return run.cmd == cmd_addr; });
+  if (!found)
+    found = g_runs.emplace_back(BindRun{cmd_addr, nullptr, 0, 0});
+  if (!found) {
+    runs_unlock();
+    return;
   }
-  BindRun& r = g_runs[i];
+  BindRun& r = *found;
   const NvnTexture* before = r.last;
   r.last = target;
   if (is_swapchain(target) && before && !is_swapchain(before))
@@ -1145,7 +1141,7 @@ void nvn_set_hud_test(uptr target, uptr cmd, int bind) noexcept {
 usize nvn_hud_binds(std::span<uptr> cmds, std::span<int> runs) noexcept {
   runs_lock();
   usize n = 0;
-  for (; n < g_n_runs && n < cmds.size() && n < runs.size(); ++n) {
+  for (; n < g_runs.size() && n < cmds.size() && n < runs.size(); ++n) {
     cmds[n] = g_runs[n].cmd;
     runs[n] = g_runs[n].run;
   }
