@@ -14,6 +14,7 @@
 #include "platform/memory.hpp"
 #include "platform/svc.hpp"
 #include "platform/time.hpp"
+#include "render/cpu_overlay.hpp"
 #include "render/cpu_ui.hpp"
 #include "render/gpu/ui_text.hpp"
 #include "render/gpu_ui.hpp"
@@ -68,6 +69,9 @@ struct NvnFns {
   void (*pool_finalize)(NvnMemoryPool*) = nullptr;
   void (*pool_invalidate)(const NvnMemoryPool*, isize, usize) = nullptr;
   void (*cmd_copy_stride)(NvnCommandBuffer*, isize) = nullptr;
+  void (*cmd_targets)(NvnCommandBuffer*, int, NvnTexture* const*, const void* const*, const NvnTexture*,
+                      const void*) = nullptr;
+  usize (*cmd_free)(const NvnCommandBuffer*) = nullptr;
 };
 
 // A slot's command memory, and the CPU panels' pixels, taken the first time they're drawn on the
@@ -107,6 +111,7 @@ constinit int g_swapchain_format = 0;
 constinit bool g_warned_format = false;
 constinit bool g_on_screen = false;
 constinit bool g_pixels_held = false;
+constinit bool g_origin_lower_left = false;  // scissor rectangles count from the bottom
 constinit u64 g_slot_waiting_since = 0;
 constinit NvnRect g_logged_area{};
 constinit std::atomic<u32> g_presents{0};
@@ -271,6 +276,8 @@ bool load_nvn_procs() noexcept {
   load_opt(g_fn.pool_finalize, "nvnMemoryPoolFinalize");
   load_opt(g_fn.pool_invalidate, "nvnMemoryPoolInvalidateMappedRange");
   load_opt(g_fn.cmd_copy_stride, "nvnCommandBufferSetCopyRowStride");
+  load_opt(g_fn.cmd_targets, "nvnCommandBufferSetRenderTargets");
+  load_opt(g_fn.cmd_free, "nvnCommandBufferGetCommandMemoryFree");
   return ok;
 }
 
@@ -319,8 +326,9 @@ bool init_render_slots() noexcept {
   g_ready = true;
   using OriginFn = int (*)(const NvnDevice*);
   const auto origin = reinterpret_cast<OriginFn>(g_real_getproc(g_device, "nvnDeviceGetWindowOriginMode"));
+  g_origin_lower_left = origin && origin(g_device) == 0;
   platform::log_printf("on-screen drawing ready (scale %d, origin %s)", gz_auto_scale(g_fn.tex_height(first)),
-                       origin && origin(g_device) == 0 ? "lower left" : "upper left");
+                       g_origin_lower_left ? "lower left" : "upper left");
   return true;
 }
 
@@ -416,6 +424,55 @@ NvnRect visible_area(const NvnWindow* window, i32 tw, i32 th) noexcept {
                          tw, th);
   }
   return crop;
+}
+
+// gz's menu scale in 16ths: the size chosen, else the screen's, at most what the start-up's allows.
+i32 gz_menu_scale_units(const CpuUiFrame& frame, i32 area_h) noexcept {
+  const i32 most = gz_auto_scale(g_fn.tex_height(g_swapchain[0])) * kScaleOne;
+  const i32 chosen = frame.scale_units >= kScaleOne ? frame.scale_units : gz_auto_scale(area_h) * kScaleOne;
+  return chosen > most ? most : chosen;
+}
+
+// --- the world overlays without the GPU UI: cleared rectangles ------------------------------------
+constexpr int kClearAllChannels = 0xF;  // nvnCommandBufferClearColor's mask: R, G, B and A
+constexpr int kScissorAll = 65535;      // a scissor size that covers any texture
+constexpr usize kCmdCheckEvery = 64;    // rectangles between checks of the command memory left
+constexpr usize kCmdFreeMin = 16384;    // stop well before it runs out
+constinit std::array<CpuRect, kMaxLineRects> g_line_rects{};
+constinit std::array<CpuRect, kMaxBarRects> g_bar_rects{};
+
+// Each rectangle cleared into `tex` with a scissor (no shader); false if there were none.
+bool clear_rects(NvnCommandBuffer* cmd, NvnTexture* tex, NvnRect area, i32 tex_h, std::span<const CpuRect> rects,
+                 i32 dot) noexcept {
+  if (rects.empty())
+    return false;
+  NvnTexture* const targets[1] = {tex};
+  g_fn.cmd_targets(cmd, 1, targets, nullptr, nullptr, nullptr);
+  for (usize i = 0; i < rects.size(); ++i) {
+    if (i % kCmdCheckEvery == 0 && g_fn.cmd_free(cmd) < kCmdFreeMin)
+      break;
+    const CpuRectPx r = cpu_rect_on_screen(rects[i], area.w, area.h, dot);
+    const u32 rgb = rects[i].rgb;
+    const f32 rgba[4] = {static_cast<f32>(rgb >> 16 & 0xFFu) / 255.0f, static_cast<f32>(rgb >> 8 & 0xFFu) / 255.0f,
+                         static_cast<f32>(rgb & 0xFFu) / 255.0f, 1.0f};
+    const i32 y = area.y + r.y;
+    g_fn.cmd_scissor(cmd, area.x + r.x, g_origin_lower_left ? tex_h - y - r.h : y, r.w, r.h);
+    g_fn.cmd_clear_color(cmd, 0, rgba, kClearAllChannels);
+  }
+  g_fn.cmd_scissor(cmd, 0, 0, kScissorAll, kScissorAll);
+  return true;
+}
+
+// The overlay list's lines, then its enemy health bars, as rectangles `dot` pixels thick at least.
+bool draw_world_rects(NvnCommandBuffer* cmd, NvnTexture* tex, NvnRect area, i32 tex_h, const Overlay3DList& ov,
+                      i32 dot) noexcept {
+  if (!g_fn.cmd_targets || !g_fn.cmd_scissor || !g_fn.cmd_clear_color || !g_fn.cmd_free)
+    return false;
+  const usize n_lines = overlay_line_rects(ov, g_line_rects);
+  const usize n_bars = overlay_bar_rects(ov, g_bar_rects);
+  const bool lines = clear_rects(cmd, tex, area, tex_h, std::span(g_line_rects).first(n_lines), dot);
+  const bool bars = clear_rects(cmd, tex, area, tex_h, std::span(g_bar_rects).first(n_bars), dot);
+  return lines || bars;
 }
 
 // Equal-size formats share the buffers; another size isn't drawn on.
@@ -517,12 +574,18 @@ void draw_overlay(NvnQueue* queue, const NvnWindow* window, int tex_index) noexc
   g_fn.cmd_begin(&slot.cmd);
 
   bool drew_any = false;
-  if (gpu_ui_ready()) {
+  const bool gpu = gpu_ui_ready();
+  if (gpu) {
     const GpuTarget target{tex, area, th, g_game_texture_pool.load(std::memory_order_relaxed),
                            g_game_sampler_pool.load(std::memory_order_relaxed)};
     if (gpu_ui_render(&slot.cmd, target, g_cur_slot, frame, ov))
       drew_any = true;
-  } else if (pixels_take()) {
+  } else {
+    // gz's style: the world overlays first, under the panels
+    const i32 dot = std::max(gz_menu_scale_units(frame, area.h) / kScaleOne, kMinDotPx);
+    drew_any = draw_world_rects(&slot.cmd, tex, area, th, ov, dot);
+  }
+  if (!gpu && pixels_take()) {
     // gz's style: each panel rasterised in gz's font into the slot's pixels and copied in, the menu
     // last (over the rest); the pause icon as solid rectangles.
     const usize bpp = nvn_format_bpp(fmt);
@@ -658,11 +721,7 @@ void draw_overlay(NvnQueue* queue, const NvnWindow* window, int tex_index) noexc
     if (!g_on_screen) {
       g_on_screen = true;
       set_drawn_on_screen();
-      // gz's menu scale in 16ths: the size chosen, else the screen's, at most what the start-up's allows
-      const i32 most = gz_auto_scale(g_fn.tex_height(g_swapchain[0])) * 16;
-      i32 menu_scale = frame.scale_units >= 16 ? frame.scale_units : gz_auto_scale(area.h) * 16;
-      menu_scale = menu_scale > most ? most : menu_scale;
-      platform::log_printf("drawing on screen: scale %d/16 on %dx%d", menu_scale, tw, th);
+      platform::log_printf("drawing on screen: scale %d/16 on %dx%d", gz_menu_scale_units(frame, area.h), tw, th);
     }
   }
 }
