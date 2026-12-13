@@ -38,7 +38,7 @@ class RectSink {
  private:
   static u16 to_unit(f32 v, f32 size) noexcept {
     v = v / size * static_cast<f32>(kCpuRectMax);
-    return static_cast<u16>(v < 0.0f ? 0.0f : v > static_cast<f32>(kCpuRectMax) ? static_cast<f32>(kCpuRectMax) : v);
+    return static_cast<u16>(std::clamp(v, 0.0f, static_cast<f32>(kCpuRectMax)));
   }
 
   std::span<CpuRect> out_;

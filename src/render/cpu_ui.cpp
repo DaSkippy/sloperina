@@ -5,6 +5,8 @@
 #include <cstdio>
 
 #include <algorithm>
+#include <array>
+#include <bit>
 #include <utility>
 
 #include "core/string.hpp"
@@ -25,7 +27,7 @@ u16 f32_to_f16(f32 v) noexcept {
     return 0;
   if (v >= 1.0f)
     return 0x3C00u;
-  const u32 bits = __builtin_bit_cast(u32, v);
+  const u32 bits = std::bit_cast<u32>(v);
   const i32 exp = static_cast<i32>((bits >> 23) & 0xFFu) - 127 + 15;
   if (exp <= 0)
     return 0;
@@ -136,7 +138,7 @@ RasterSize rasterize_panel(const TextPanel& panel, int nvn_format, u8* dst, usiz
   // The panel's scale (in sixteenths: 32, 40, 48 as the menu's sizes, else whole), as large as
   // the buffer holds, never below 1x.
   i32 s = panel.scale >= kScaleOne ? panel.scale / kScaleOne : panel.scale;
-  s = s < 1 ? 1 : (s > 4 ? 4 : s);
+  s = std::clamp(s, 1, 4);
   // gz's panel: its cells 8 font pixels wide and its rows 10
   // high (the glyph and 2 of spacing), a cell of margin left and right, half a cell above and below (and
   // the HUD's panels' yoff more above their text), scaled; no border
@@ -270,11 +272,11 @@ void gz_input_panel(const InputDisplayFrame& input, i32 scale, TextPanel& out) n
   constexpr usize kStickSlotW = 10;  // each stick's "xxxx yyyy" and a space
   constexpr i32 kStickMax = 32767;
   usize col = 0;
-  char stick[16];
+  std::array<char, 16> stick{};
   auto put_stick = [&](i32 x, i32 y) noexcept {
-    const int n = std::snprintf(stick, sizeof(stick), "%4d %4d", static_cast<int>(x * 100 / kStickMax),
+    const int n = std::snprintf(stick.data(), stick.size(), "%4d %4d", static_cast<int>(x * 100 / kStickMax),
                                 static_cast<int>(y * 100 / kStickMax));
-    out.put_text(col, 0, std::string_view(stick, n > 0 ? static_cast<usize>(n) : 0), kGzLogRgb);
+    out.put_text(col, 0, std::string_view(stick.data(), n > 0 ? static_cast<usize>(n) : 0), kGzLogRgb);
     col += kStickSlotW;
   };
   if (input.show_lstick)
@@ -309,8 +311,7 @@ void fill_pixels(u8* dst, i32 count, int nvn_format, u32 rgb) noexcept {
 }
 
 i32 gz_auto_scale(i32 height) noexcept {
-  const i32 s = height / 360;
-  return s < 1 ? 1 : s > 3 ? 3 : s;
+  return std::clamp(height / 360, 1, 3);
 }
 
 PanelPos gz_place(PanelCorner corner, i32 x_permille, i32 y_permille, i32 w, i32 h, i32 area_w, i32 area_h,
@@ -380,21 +381,18 @@ void post_noticef(const char* fmt, ...) noexcept {
   if (!fmt)
     return;
   const char* shown = g_notice_tr.fmt ? g_notice_tr.fmt(fmt).data() : fmt;
-  char buf[96]{};
+  std::array<char, 96> buf{};
   va_list va;
   va_start(va, fmt);
-  const int n = std::vsnprintf(buf, sizeof(buf), shown, va);
+  const int n = std::vsnprintf(buf.data(), buf.size(), shown, va);
   va_end(va);
-  if (n > 0) {
-    const usize len = static_cast<usize>(n) < sizeof(buf) - 1 ? static_cast<usize>(n) : sizeof(buf) - 1;
-    post_notice({buf, len});
-  }
+  if (n > 0)
+    post_notice({buf.data(), std::min(static_cast<usize>(n), buf.size() - 1)});
 }
 
 void tick_notices(LogFrame& out) noexcept {
   out.count = 0;
-  for (usize i = 0; i < kMaxLogNotices; ++i) {
-    auto& e = g_notices[i];
+  for (auto& e : g_notices) {
     if (e.text[0] == '\0')
       continue;
     if (++e.age_frames > e.max_frames) {
