@@ -5,6 +5,8 @@
 #   ./docker-make test       the layer check, the host syntax check and the host tests (gcc:13: the devkitA64
 #                            image's host GCC is too old for them)
 #   ./docker-make test-asan  the host tests under AddressSanitizer and UndefinedBehaviorSanitizer (gcc:13)
+#   ./docker-make check-lang whether lang/template.json is what tools/lang_template.py makes (gcc:13)
+#   ./docker-make clean      on its own, not with another goal
 set -e
 cd "$(dirname "$0")"
 DEVKIT_IMAGE="devkitpro/devkita64@sha256:1fc388c3a0d34bd2045a6dadcb1020e069d5f876a187fd705de14b4440c00282"
@@ -12,16 +14,25 @@ HOST_IMAGE="gcc:13@sha256:923dc680fad02d5dd652b722bd0db26a616aa017d6674389bcaa61
 IMAGE=$DEVKIT_IMAGE
 host=0
 module=0
+clean=0
+goals=0
 for a in "$@"; do
   case $a in
-    test|test-run|test-asan|syntax-check) host=1 ;;
-    check-layers|clean|-*|*=*|[0-9]*) ;;
+    -*|*=*|[0-9]*) continue ;;
+    test|test-run|test-asan|syntax-check|check-lang) host=1 ;;
+    clean) clean=1 ;;
+    check-layers) ;;
     *) module=1 ;;
   esac
+  goals=$((goals + 1))
 done
+if [ $clean = 1 ] && [ $goals -gt 1 ]; then
+  echo "docker-make: run clean on its own: make -j would remove obj/ while the other goals build in it" >&2
+  exit 2
+fi
 if [ $host = 1 ]; then
   if [ $module = 1 ]; then
-    echo "docker-make: run test, test-asan and syntax-check on their own: they use another image" >&2
+    echo "docker-make: run test, test-asan, syntax-check and check-lang on their own: they use another image" >&2
     exit 2
   fi
   IMAGE=$HOST_IMAGE

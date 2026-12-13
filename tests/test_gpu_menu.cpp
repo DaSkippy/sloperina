@@ -1,7 +1,8 @@
 // The GPU menu's layout (src/render/gpu/gpu_menu.cpp, linked on its own): the rows that fit, and every
 // draw call the menu and the control guide make for a real menu panel, against tests/golden/gpu_menu.txt.
 // The drawing primitives below only record their calls; with no game font loaded, text has the host
-// font's metrics. GZ_GOLDEN_WRITE=1 writes the golden file from this build instead of comparing.
+// font's metrics. GZ_GOLDEN_WRITE=1 writes the golden file from this build instead of comparing, and the
+// suite then fails, so that a write run is never taken for a pass.
 #include <algorithm>
 #include <cassert>
 #include <cstdarg>
@@ -104,8 +105,8 @@ void check_golden(const std::string& got) {
   const char* path = "tests/golden/gpu_menu.txt";
   if (const char* w = std::getenv("GZ_GOLDEN_WRITE"); w && w[0] == '1') {
     std::ofstream(path) << got;
-    std::printf("test_gpu_menu: wrote %s\n", path);
-    return;
+    std::printf("test_gpu_menu: GZ_GOLDEN_WRITE is set: wrote %s, compared nothing; failing\n", path);
+    std::exit(1);
   }
   std::ifstream in(path);
   assert(in && "tests/golden/gpu_menu.txt missing (run from the repository's top)");

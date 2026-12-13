@@ -17,8 +17,8 @@ generated C; literals next to each other are one string, as the compiler joins t
     post_noticef's format) and the GPU menu's words (ui_tr);
   - into an object's field (a menu item's label or hint, which the menu looks up when it draws it), or
     out through a pointer: kept, so listed;
-  - into a function of the tree: followed into it, through its parameter (a text one: std::string_view,
-    const char*, a pack);
+  - into a function of the tree: followed into it, through its parameter (one that can hold a text:
+    std::string_view, const char*, FixedString, auto, a pack);
   - into a variable or a table (a local, a member, a file's or a header's constant), or returned:
     followed to where it's read; a range-for follows its loop variable;
   - into a call this can't follow (a function pointer, a library type's method): kept, so listed.
@@ -33,6 +33,12 @@ it's an identifier (an '_', a capital: the game's names), a path, a mount ("sd:"
 format alone. Placeholders such as {bind_select} are text.
 
 --why prints each literal left out, with where it is and why, to stderr.
+
+A file this can't parse (a bracket that doesn't pair up, a literal or comment that doesn't end, a raw
+literal's delimiter it can't read) ends the run with the file and line and exit status 1; no template is
+written. So does a text in a file or function left out by its name (SKIP_FILES, a file named remote*, a
+function named remote_*) that is passed to a lookup, or to a function of the tree that looks it up: such a
+text would be looked up but not listed.
 """
 import json
 import re
@@ -55,6 +61,7 @@ LOOKUPS = {"tr": 0, "trf": 1, "translate": 0, "translate_fmt": 0, "post_notice":
 ASSIGNING = ("store", "exchange")  # std::atomic's: an assignment to the object they're called on
 NOT_A_CALL = {"string_view", "data", "c_str", "view", "to_array"}  # a conversion: the value goes on past it
 LOG = {"log", "log_raw", "log_printf"}  # the log (platform/log.hpp, and a test seam's ops->log): read by no lookup
+PAIRS = {"(": ")", "[": "]", "{": "}"}
 ASM = {"static_assert", "__asm__", "asm", "volatile"}
 KEYWORDS = {"if", "for", "while", "switch", "return", "sizeof", "alignof", "decltype", "noexcept", "catch",
             "static_assert", "co_return", "case", "else", "do", "new", "delete", "throw", "operator"}
@@ -64,8 +71,21 @@ PLACEHOLDER = re.compile(r"\{[a-z0-9_]+\}")  # {bind_select}: expanded when show
 IDENT = re.compile(r"[A-Za-z_]\w*")
 # between a parameter list's ')' and a body's '{'
 QUALIFIERS = re.compile(r"(?:\s|noexcept|const|override|final|mutable|constexpr|&|->\s*[\w:<>,\s*&]+)*")
+PREFIXES = ("L", "u", "U", "u8")  # a string literal's encoding
+RAW_PREFIXES = tuple(p + "R" for p in ("",) + PREFIXES)
 ESCAPES = {"n": "\n", "t": "\t", "r": "\r", "0": "\0", "\\": "\\", '"': '"', "'": "'", "?": "?",
            "a": "\a", "b": "\b", "f": "\f", "v": "\v"}
+
+
+class ParseError(Exception):
+    """A place in a file this can't follow: the run ends there."""
+
+    def __init__(self, path, line, message):
+        super().__init__(f"{path}:{line}: {message}")
+
+
+def line_of(code, pos):
+    return code.count("\n", 0, pos) + 1
 
 
 def is_text(text):
@@ -122,9 +142,11 @@ def decode(body):
     return "".join(out)
 
 
-def blank_code(code):
+def blank_code(code, path="<code>"):
     """The code with comments, preprocessor lines and the insides of string and character literals blanked
-    (its length and lines kept), and each string literal's (start, end)."""
+    (its length and lines kept; a literal's encoding prefix too), and each string literal's (start, end,
+    decoded text), start at its opening quote. A raw literal (R"delim(...)delim") is read as written. A
+    comment or literal that doesn't end, or a raw literal's delimiter that isn't one, raises ParseError."""
     out = list(code)
     literals = []
     i, n, line_start = 0, len(code), True
@@ -144,7 +166,9 @@ def blank_code(code):
             continue
         if code.startswith("/*", i):
             j = code.find("*/", i + 2)
-            j = n if j < 0 else j + 2
+            if j < 0:
+                raise ParseError(path, line_of(code, i), "a comment that doesn't end")
+            j += 2
             blank(i, j)
             i = j
             continue
@@ -155,19 +179,43 @@ def blank_code(code):
             blank(i, j)
             i = j
             continue
-        if c == '"' and (i == 0 or code[i - 1] != "R"):
+        if c == '"':
+            k = i
+            while k and (code[k - 1].isalnum() or code[k - 1] == "_"):
+                k -= 1
+            prefix = code[k:i]
+            if prefix in RAW_PREFIXES:
+                m = re.match(r'"([^()\\\s"]{0,16})\(', code[i:i + 19])
+                if not m:
+                    raise ParseError(path, line_of(code, i), "a raw string literal whose delimiter can't be read")
+                close = code.find(")" + m.group(1) + '"', i + m.end())
+                if close < 0:
+                    raise ParseError(path, line_of(code, i), "a raw string literal that doesn't end")
+                j = close + len(m.group(1)) + 1
+                literals.append((i, j + 1, code[i + m.end():close]))
+                blank(k, i)
+                blank(i + 1, j, "s")
+                i = j + 1
+                line_start = False
+                continue
+            if prefix in PREFIXES:
+                blank(k, i)
             j = i + 1
-            while j < n and code[j] != '"':
+            while j < n and code[j] != '"' and code[j] != "\n":
                 j += 2 if code[j] == "\\" else 1
-            literals.append((i, j + 1))
+            if j >= n or code[j] != '"':
+                raise ParseError(path, line_of(code, i), "a string literal that doesn't end on its line")
+            literals.append((i, j + 1, decode(code[i + 1:j])))
             blank(i + 1, j, "s")
             i = j + 1
             line_start = False
             continue
         if c == "'" and not (i and code[i - 1].isalnum()):  # a character (not a digit separator)
             j = i + 1
-            while j < n and code[j] != "'":
+            while j < n and code[j] != "'" and code[j] != "\n":
                 j += 2 if code[j] == "\\" else 1
+            if j >= n or code[j] != "'":
+                raise ParseError(path, line_of(code, i), "a character literal that doesn't end on its line")
             blank(i, j + 1, "0")
             i = j + 1
             line_start = False
@@ -206,7 +254,7 @@ def next_token(code, i):
 
 
 def closing(code, i):
-    """The bracket that closes the one at code[i]."""
+    """The bracket that closes the one at code[i] (Source._scan has checked that every bracket pairs up)."""
     depth = 0
     for j in range(i, len(code)):
         if code[j] in "([{":
@@ -215,7 +263,7 @@ def closing(code, i):
             depth -= 1
             if depth == 0:
                 return j
-    return len(code) - 1
+    raise ValueError(f"no bracket closes the one at {i}")
 
 
 class Bracket:
@@ -247,15 +295,15 @@ class Source:
     def __init__(self, path):
         self.path = path
         self.code = path.read_text(encoding="utf-8", errors="replace")
-        self.blank, literals = blank_code(self.code)
-        self.listed = not (path.name in SKIP_FILES or path.name.startswith(REMOTE_PREFIX)
-                           or SKIP_DIRS.intersection(path.relative_to(SRC).parts))
+        self.blank, literals = blank_code(self.code, path.relative_to(ROOT))
+        self.by_name = path.name in SKIP_FILES or path.name.startswith(REMOTE_PREFIX)  # left out by its name
+        self.listed = not (self.by_name or SKIP_DIRS.intersection(path.relative_to(SRC).parts))
         self.funcs = {}
         self.events = []
-        self._scan(dict(literals))
+        self._scan({start: (end, text) for start, end, text in literals})
 
     def line(self, pos):
-        return self.code.count("\n", 0, pos) + 1
+        return line_of(self.code, pos)
 
     def _scan(self, literal_end):
         code = self.blank
@@ -275,8 +323,9 @@ class Source:
             if i in literal_end:  # a literal, joined with those right after it
                 parts, j, end = [], i, i
                 while j in literal_end:
-                    parts.append(decode(self.code[j + 1:literal_end[j] - 1]))
-                    end = k = literal_end[j]
+                    end, text = literal_end[j]
+                    parts.append(text)
+                    k = end
                     while k < n and code[k].isspace():
                         k += 1
                     j = k
@@ -322,19 +371,24 @@ class Source:
                 i += 1
                 continue
             if c in ")]}":
-                if stack:
-                    b = stack.pop()
-                    if c == ")":
-                        last_close = (b, i + 1)
-                    elif b.start in open_bodies:
-                        open_bodies.pop(b.start)[2] = i
+                if not stack:
+                    raise ParseError(self.path.relative_to(ROOT), self.line(i), f"a '{c}' that closes nothing")
+                b = stack.pop()
+                if PAIRS[b.open] != c:
+                    raise ParseError(self.path.relative_to(ROOT), self.line(i),
+                                     f"a '{c}' that closes the '{b.open}' of line {self.line(b.start)}")
+                if c == ")":
+                    last_close = (b, i + 1)
+                elif b.start in open_bodies:
+                    open_bodies.pop(b.start)[2] = i
                 i += 1
                 continue
             if c == "," and stack:
                 stack[-1].arg += 1
             i += 1
         if stack:
-            print(f"{self.path}: brackets don't pair up; its texts may be wrong", file=sys.stderr)
+            raise ParseError(self.path.relative_to(ROOT), self.line(stack[-1].start),
+                             f"a '{stack[-1].open}' that nothing closes")
 
     def _params(self, start, end):
         """A parameter list: each one's name (None for one that can't hold a text), whether it's a pack, and
@@ -349,7 +403,7 @@ class Source:
                 decl = cur.split("=")[0]
                 names = IDENT.findall(decl)
                 pack = "..." in decl
-                text = pack or re.search(r"string_view|\bchar\s*(?:const\s*)?\*", decl) is not None
+                text = pack or re.search(r"string_view|\bFixedString\b|\bauto\b|\bchar\s*(?:const\s*)?\*", decl) is not None
                 kind = "&" if re.search(r"&\s*[A-Za-z_]\w*\s*$", decl) else "*" if "*" in decl else ""
                 params.append((names[-1] if names and text else None, pack, kind))
                 cur = ""
@@ -654,6 +708,15 @@ class Tree:
             self.fields[field] = not types or not all(scalar.search(t) for t in types)
         return self.fields[field]
 
+    def looked_up_unlisted(self, src, ev):
+        """The call that looks up a text literal left out by its file's or function's name, else None."""
+        if not (src.by_name or ev.func.startswith(REMOTE_PREFIX + "_")):
+            return None
+        if not any(is_text(t) for t in ev.text.split("\0")) or any(b.open == "(" and b.name in ASM for b in ev.chain):
+            return None
+        call = call_of(ev.chain)
+        return call[0] if call and not call[2] and self.reaches(call[0], call[1]) else None
+
     def verdict(self, src, ev):
         """"" for a literal that's listed, else why it isn't."""
         first = src.code.rfind("\n", 0, ev.pos) + 1
@@ -689,9 +752,18 @@ class Tree:
 def main():
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
     why = "--why" in sys.argv[1:]
-    sources = [Source(p) for p in sorted({p for g in SOURCE_GLOBS for p in SRC.glob(g)})]
+    try:
+        sources = [Source(p) for p in sorted({p for g in SOURCE_GLOBS for p in SRC.glob(g)})]
+    except ParseError as e:
+        sys.exit(f"lang_template: {e}; no template written")
     tree = Tree(sources)
     found = {}  # text -> the file it was first found in
+    unlisted = [f"{src.path.relative_to(ROOT)}:{src.line(ev.pos)}: {ev.text!r} is passed to {call}() and looked up, "
+                f"but its {'file' if src.by_name else 'function'} is left out of the template"
+                for src in sources for ev in src.events if ev.kind == "lit"
+                for call in [tree.looked_up_unlisted(src, ev)] if call]
+    if unlisted:
+        sys.exit("\n".join(f"lang_template: {u}" for u in unlisted) + "\nlang_template: no template written")
     for src in sources:
         if not src.listed:
             continue
@@ -712,7 +784,7 @@ def main():
     out = Path(args[0]) if args else OUT
     out.parent.mkdir(exist_ok=True)
     out.write_text(json.dumps(template, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    print(f"{out}: {len(found)} strings", file=sys.stderr)
+    print(f"{out}: {len(found)} strings")
 
 
 if __name__ == "__main__":
