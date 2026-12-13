@@ -82,10 +82,12 @@ flowchart TD
 ```text
 src/
 ├── core/                         # Layer 0: Pure freestanding C++23 utilities (host + Switch)
-│   ├── types.hpp                 # u8..u64, i8..i64, f32, f64, usize, Result<T, E>, Err, to_optional, GZ_TRY, NonCopyable
+│   ├── types.hpp                 # u8..u64, i8..i64, f32, f64, usize, Result<T, E>, Err, to_optional, GZ_TRY, NonCopyable,
+│   │                             # GZ_OUTLINE (one out-of-line copy of a helper large enough to cost at every call)
 │   ├── math.hpp                  # Vec2, Vec3, Vec4, Mat34, Mat44, kPi/kTwoPi/kDegToRad/kRadToDeg, is_bounded, fast_sqrtf
 │   ├── string.hpp                # StringSink (cat with Hex/Fixed/Pad), FixedString<N>, sv_slice, copy_to_array, cstr_view, trim/iequals/istarts_with/icontains, parse_u64/i64
-│   ├── containers.hpp            # FixedVec<T, N> (remove_at/erase_if/find/insert_evict_front/assign_active), RingBuf<T, N>, BitFlags<E>
+│   ├── containers.hpp            # FixedVec<T, N> (data/resize/remove_at/erase_if/find/insert_evict_front/assign_active), RingBuf<T, N>,
+│   │                             # BitFlags<E>
 │   ├── alloc.hpp                 # ScopeExit, ScopedHandle, GameBuf, ScratchArena (array<T>), game_scratch(), FixedPool<N>, PoolBuf<N>
 │   ├── binary.hpp                # BinaryReader / BinaryWriter (bounds-checked LE/BE ser/de via std::byteswap), load_le<T> / store_le, bytes_of
 │   ├── text_formats.hpp          # LineTokenizer, IniEntry, parse_ini_line
@@ -165,6 +167,7 @@ src/
 │   │   ├── gpu_overlay3d.cpp     # Depth-tested 3D lines, triangles, floating HP bars & world labels
 │   │   └── ui_text.hpp / .cpp    # The words the GPU UI draws itself, translated on the game thread into the frame
 │   ├── cpu_ui.hpp / .cpp         # CpuUiFrame / TextPanel snapshot model, 8x8 fallback rasterizer & notice queue
+│   ├── cpu_overlay.hpp / .cpp    # Without the GPU UI: the overlay list's lines and health bars as rectangles to clear
 │   ├── font_bitmap.hpp           # Header-only constexpr Press Start 2P 8x8 glyph table
 │   ├── game_font.hpp / .cpp      # RomFS Clarimo UD PE / button glyph rasterizer (stb_truetype)
 │   ├── game_image.hpp / .cpp     # Controller & item icon loader (RomFS -> ASTC -> GPU texture)
@@ -251,29 +254,37 @@ src/
 │
 └── host/                         # Layer 6: Host build/preview utilities
     ├── mkips.cpp                 # IPS32 patch generator (reads game/builds.hpp directly; no awk script!)
-    ├── native_ui.hpp / .cpp      # IUiCanvas & CPU-rendered panel preview (host nativepreview & test_render_format)
+    ├── native_ui.hpp / .cpp      # IUiCanvas & CPU-rendered panel preview (host nativepreview)
     └── nativepreview.cpp         # PC preview of host/native_ui (defines CpuCanvas inline)
 
-tests/                            # Real C++23 host unit tests (34 suites linking core/ + game/ + app/ + features/)
+tests/                            # Real C++23 host unit tests (54 suites linking core/ + game/ + app/ + features/)
 ├── fakes/                        # FakeMemory, FakeFileSystem, FakeInput, fake_svc.hpp, fake_got.hpp, host stubs
-├── golden/                       # expected output of test_gpu_menu and test_remote_replies (GZ_GOLDEN_WRITE=1 rewrites)
+├── golden/                       # expected output: test_gpu_menu's and test_remote_replies' text (GZ_GOLDEN_WRITE=1
+│                                 # rewrites), test_memfile_szm_golden's .szm files (GZ_WRITE_GOLDEN=1)
 ├── known_diff.hpp                # KNOWN_DIFF: an expectation the code doesn't meet yet, reported, not fatal
 ├── test_actors.cpp
+├── test_app_limits.cpp
 ├── test_binds.cpp
 ├── test_cct.cpp
 ├── test_core.cpp
+├── test_cpu_overlay.cpp
+├── test_debug_actors.cpp
+├── test_debug_log.cpp
+├── test_debug_memview.cpp
 ├── test_frame_order.cpp
 ├── test_fs_adapter.cpp
 ├── test_game_actors_near.cpp
 ├── test_game_astc.cpp
 ├── test_game_events_skip.cpp
 ├── test_game_nav.cpp
+├── test_game_pack_name.cpp
 ├── test_game_patch_frame.cpp
 ├── test_game_pause.cpp
 ├── test_game_pouch.cpp
 ├── test_gamedata.cpp
 ├── test_gamepatch.cpp
 ├── test_gpu_menu.cpp
+├── test_lang.cpp
 ├── test_levitate.cpp
 ├── test_link_age.cpp
 ├── test_link_lank.cpp
@@ -281,16 +292,29 @@ tests/                            # Real C++23 host unit tests (34 suites linkin
 ├── test_memfile.cpp
 ├── test_memfile_actors.cpp
 ├── test_memfile_core.cpp
+├── test_memfile_szm_golden.cpp
 ├── test_memory.cpp
 ├── test_remote.cpp
 ├── test_remote_replies.cpp
 ├── test_render_format.cpp
+├── test_render_notices.cpp
+├── test_render_overlay3d.cpp
 ├── test_safety.cpp
 ├── test_save_caption_reload.cpp
 ├── test_sd_ipc.cpp
 ├── test_sdfs.cpp
 ├── test_settings.cpp
+├── test_uisb_menu.cpp
+├── test_uisb_savebackup.cpp
+├── test_uisb_scene.cpp
 ├── test_views.cpp
+├── test_viewsa_airwall.cpp
+├── test_viewsa_trail.cpp
+├── test_viewsa_voidmap.cpp
+├── test_viewsa_watches.cpp
+├── test_viewsb_actors.cpp
+├── test_viewsb_markers.cpp
+├── test_viewsb_overlay.cpp
 └── test_watches.cpp
 ```
 
@@ -300,6 +324,8 @@ tests/                            # Real C++23 host unit tests (34 suites linkin
 
 ### 3.1 Layer 0 (`core/`) — Freestanding Foundation
 - **`Result<T, E>` (`core/types.hpp`):** Thin alias over `std::expected<T, E>` with non-throwing helpers (`Err(...)`, `to_optional()`, `GZ_TRY(var, expr)`), alongside C++23 monadic `.and_then()` / `.transform()`.
+- **Fixed-capacity containers (`core/containers.hpp`):** `FixedVec<T, N>` is the tree's array with a count: `push_back` / `emplace_back` report a full vector (`false` / `nullptr`) instead of growing, `resize(n)` refuses more than `N` and sets the elements it adds to `T{}`, `data()` gives the elements to an index loop or an offset, and `find(pred)` returns the element or `nullptr`. `clear()` and `pop_back()` leave the elements past `size()` as they were.
+- **`GZ_OUTLINE` (`core/types.hpp`):** `[[gnu::noinline, gnu::noipa]]` on a helper inlined at many call sites, so the module keeps one copy (StringSink's number and text formatting, MenuBuilder's row functions). Not for small accessors or the per-frame hot path (`IMemory::read`, `game::read_opt`).
 - **Compile-time & runtime field hashing (`core/hash.hpp`):** `constexpr u32 murmur3(std::string_view)` computes GameData field hashes at compile time (and supports runtime hashing for remote/user input) — replacing magic hex constants with self-documenting `GdField<T>("...")` / `murmur3("...")`.
 - **Explicit allocators & RAII guards (`core/alloc.hpp`):**
   - `ScopeExit` and `ScopedHandle<H, CloseFn, Invalid>` provide zero-overhead deterministic cleanup under `-fno-exceptions`.
@@ -340,7 +366,8 @@ tests/                            # Real C++23 host unit tests (34 suites linkin
   - `gpu_input_display.cpp` — input display (minimal/picture)
   - `gpu_overlay3d.cpp` — depth-tested 3D lines, triangles, HP bars & labels (using `scene_depth`)
 - **Unified `Overlay3D` (`render/overlay3d.hpp`):** Every visualization feature emits typed primitives (`line()`, `tri()`, `ring()`, `beam()`, `box()`, `bar()`, `label()`) into one shared `TripleBuffer<Overlay3DList>` with depth-test flags, which `gpu_overlay3d.cpp` renders in a single unified pass.
-- **Host preview (`host/native_ui.hpp`, `host/nativepreview.cpp`):** `native_ui` renders against `IUiCanvas` (implemented by `CpuCanvas` in `host/nativepreview.cpp` for PC panel previews and `test_render_format`). It lives in Layer 6: Switch 2 GPU rendering calls `src/render/gpu/*` directly.
+- **Without the GPU UI (`render/cpu_ui.cpp`, `render/cpu_overlay.cpp`):** when the GPU drawing can't start, `nvn_hook.cpp` draws the panels in the 8x8 pixel font on the CPU, and the overlay list's lines and enemy health bars as rectangles cleared into the picture with a scissor each (`overlay_line_rects`, `overlay_bar_rects`); faces and labels aren't drawn that way.
+- **Host preview (`host/native_ui.hpp`, `host/nativepreview.cpp`):** `native_ui` renders against `IUiCanvas` (implemented by `CpuCanvas` in `host/nativepreview.cpp` for PC panel previews). It lives in Layer 6: Switch 2 GPU rendering calls `src/render/gpu/*` directly.
 
 ### 3.5 Layer 4 (`app/`) — Extensible Bolt-On Shell & Declarative UI
 This is the core of making features cleanly "bolt on":
@@ -372,7 +399,7 @@ This is the core of making features cleanly "bolt on":
 
 ### 3.6 Layer 6 (`host/` & `tests/`) — Host Tools & Real Unit Testing
 - **`host/mkips.cpp`:** Includes `game/builds.hpp` and `game/patch_abi.hpp` directly. Because `builds.hpp` validates offsets with `consteval`, `mkips` needs no external `awk` step.
-- **Host Unit Tests (`tests/`):** 34 C++23 test suites compiled with host `g++ -std=c++23 -Wall -Wextra -Werror` and linked against `obj/host_lib/libhost.a` (built from all non-Switch-only units derived via `filter-out $(NSO_ONLY_SRCS)` plus `host/native_ui.cpp` and `tests/fakes/*.cpp`; `platform/fs.cpp` and `render/gpu/gpu_menu.cpp` are built for the host and linked only into `test_fs_adapter` and `test_gpu_menu`). `make test` also runs `check-layers` and host `-fsyntax-only` checks of every Switch-only unit; `make test-asan` runs the suites again under AddressSanitizer and UndefinedBehaviorSanitizer.
+- **Host Unit Tests (`tests/`):** 54 C++23 test suites compiled with host `g++ -std=c++23 -Wall -Wextra -Werror` and linked against `obj/host_lib/libhost.a` (built from all non-Switch-only units derived via `filter-out $(NSO_ONLY_SRCS)` plus `host/native_ui.cpp` and `tests/fakes/*.cpp`; `platform/fs.cpp` and `render/gpu/gpu_menu.cpp` are built for the host and linked only into `test_fs_adapter` and `test_gpu_menu`). `make test` also runs `check-layers`, `check-lang` (`lang/template.json` must be what `tools/lang_template.py` makes of the sources) and host `-fsyntax-only` checks of every Switch-only unit; `make test-asan` runs the suites again under AddressSanitizer and UndefinedBehaviorSanitizer.
 
 ---
 
@@ -414,7 +441,7 @@ Concrete freestanding, NVN, and architectural notes to keep in mind for ongoing 
   - `platform::IFileSystem` path joining with Horizon mount prefixes (e.g. `"save:"`) must always insert `'/'` (`"save:/child"`, not `"save:child"`).
   - Each practice/debug capability is a single-responsibility bolt-on `Feature` (39 total registered in `src/features/registry.cpp`), with `SmallFn<Sig, 24>` / `SmallAction<24>` powering zero-heap menu callbacks, `ChoiceData` enum overloads, and dynamic `on_enter` pages; `memfile` is split into 5 files (`memfile`, `memfile_szm`, `memfile_actors`, `memfile_camera`, `memfile_browser`).
 - **Dual remote protocol support:** `src/app/remote.cpp` supports both `tools/remote.py`'s `sd:/sloperinaGZ/remote/cmd.txt` -> `out.txt` (`id <tag>`, `<frame> <tag> <line> ok|err ...`, `<frame> <tag> end`) and direct `sd:/sloperinaGZ/remote_cmd.txt` -> `remote_out.txt`.
-- **Generated tables & host test caching:** Generated C11 tables live in `src/game/generated/` with C++23 `std::span` adapters (`gz::game::data::*`), `tools/gendata.py` and `tools/actornames.py` emit there directly, and `GD_STR_*` constants live in `data.h` to avoid circular header dependencies. `Makefile` tracks header dependencies via `-MMD -MP`, caches shared host library objects (`.SECONDARY: $(HOST_LIB_OBJS)`) into `obj/host_lib/libhost.a`, and links each of the 34 unit test binaries against the archive.
+- **Generated tables & host test caching:** Generated C11 tables live in `src/game/generated/` with C++23 `std::span` adapters (`gz::game::data::*`), `tools/gendata.py` and `tools/actornames.py` emit there directly, and `GD_STR_*` constants live in `data.h` to avoid circular header dependencies. `Makefile` tracks header dependencies via `-MMD -MP`, caches shared host library objects (`.SECONDARY: $(HOST_LIB_OBJS)`) into `obj/host_lib/libhost.a`, and links each of the 54 unit test binaries against the archive.
 
 ### 4.4 Known Architectural Gaps & Tracked Divergences
 The following deviations between the current implementation and the target architecture above are tracked for cleanup:

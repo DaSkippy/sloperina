@@ -215,7 +215,7 @@ font (`1`) were removed from the menu in 0.0.6.1: a saved `1` loads as the game'
   loading, or not found) a bar is plain, in their colours. The game thread (features/views/airwall.cpp, features/views/enemyhp.cpp) reads
   the walls and enemies and projects them with the game's camera. Each frame's lines and bars go to the render
   thread in a triple buffer (`render/overlay3d.hpp`'s list, as the panels' frame goes): the render thread takes the
-  latest once a present. Without the GPU UI they aren't drawn.
+  latest once a present. Without the GPU UI the lines and bars are drawn as cleared rectangles (below).
 - Hidden behind Link and the scenery (`render/scene_depth.cpp`; FINDINGS.md 9.6 has the depth): each gameplay frame the
   game copies its scene depth (Depth32F at the render resolution) right after its depth pre-pass, and our
   `nvnCommandBufferCopyTextureToTexture` adds to its command buffer, right after that copy (on the console
@@ -241,7 +241,13 @@ font (`1`) were removed from the menu in 0.0.6.1: a saved `1` loads as the game'
     this first used (15 MiB at 2560x1440) and an RGBA8 layer were more than the game's heap gave.
   Settings: scene > through walls (bars) and collision > through Link (lines) turn it off.
 - Without the GPU drawing (it couldn't start), the panels are drawn on the CPU in the 8x8 pixel font
-  (`render/cpu_ui.cpp`), on the cell grid.
+  (`render/cpu_ui.cpp`), on the cell grid, and copied over the picture on their own opaque background: the
+  menu opacity setting and the game's type, glyphs and pictures are the GPU's alone. The world overlays are
+  drawn there too, as rectangles cleared into the picture with a scissor each (`render/cpu_overlay.cpp`, no
+  shader): a line within about 19 degrees of level or upright as a staircase of a few long rectangles, a
+  steeper one as a row of dots, at least 2 texture pixels thick; an enemy's health bar as a dark back with
+  the life left in green (red under a quarter) and its life/max in seven-segment digits over it. Faces, labels,
+  glows and the hiding behind Link and the scenery need the GPU and aren't drawn that way.
 
 `make nativepreview` builds and runs a PC preview (`src/host/nativepreview.cpp`) that writes a fixed sample frame (a
 menu, two watches, the input display, a guide) to `obj/host/nativepreview.ppm`, 1280x720, or to the file given as its
