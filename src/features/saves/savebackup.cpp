@@ -105,7 +105,7 @@ using Path = FixedString<kPathLen>;
 alignas(8) constinit std::array<u8, kCopyChunk> g_chunk{};
 alignas(8) constinit std::array<u8, 4096> g_compare_chunk{};
 // One directory entry per depth, raw so they stay in .bss (DirEntry's defaults aren't all zero).
-alignas(8) constinit u8 g_entries[kMaxDepth + 1][sizeof(platform::DirEntry)]{};
+alignas(8) constinit std::array<std::array<u8, sizeof(platform::DirEntry)>, kMaxDepth + 1> g_entries{};
 constinit i32 g_files_copied = 0;
 constinit i64 g_bytes_copied = 0;
 constinit FixedString<320> g_error{};
@@ -244,7 +244,7 @@ void copy_tree(platform::IFileSystem& fs, std::string_view from, std::string_vie
     fail_code("couldn't list", from, fs.last_result());  // not menu text
     return;
   }
-  auto* entry = ::new (static_cast<void*>(g_entries[depth])) platform::DirEntry{};
+  auto* entry = ::new (static_cast<void*>(g_entries[depth].data())) platform::DirEntry{};
   Path child_from{};
   Path child_to{};
   while (true) {
