@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <optional>
 #include <string_view>
 
@@ -149,10 +150,10 @@ class LevitateFeature final : public app::Feature {
   f64 wall_x_ = 0.0;
   f64 wall_z_ = 0.0;
   f64 wall_until_ = 0.0;
-  f64 past_headings_[2][2]{};
+  std::array<std::array<f64, 2>, 2> past_headings_{};
   f64 next_heading_sample_ = 0.0;
   f64 float_clock_ = 0.0;
-  f64 last_written_[3]{};
+  std::array<f64, 3> last_written_{};
   Vec3 last_drawn_{};
   i32 frozen_frames_ = 0;
   i32 float_trace_ = 0;  // frames of this float logged
