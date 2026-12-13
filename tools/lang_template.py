@@ -33,6 +33,9 @@ it's an identifier (an '_', a capital: the game's names), a path, a mount ("sd:"
 format alone. Placeholders such as {bind_select} are text.
 
 --why prints each literal left out, with where it is and why, to stderr.
+
+A file this can't parse (a bracket that doesn't pair up, a literal or comment that doesn't end) ends the run
+with the file and line and exit status 1; no template is written.
 """
 import json
 import re
@@ -55,6 +58,7 @@ LOOKUPS = {"tr": 0, "trf": 1, "translate": 0, "translate_fmt": 0, "post_notice":
 ASSIGNING = ("store", "exchange")  # std::atomic's: an assignment to the object they're called on
 NOT_A_CALL = {"string_view", "data", "c_str", "view", "to_array"}  # a conversion: the value goes on past it
 LOG = {"log", "log_raw", "log_printf"}  # the log (platform/log.hpp, and a test seam's ops->log): read by no lookup
+PAIRS = {"(": ")", "[": "]", "{": "}"}
 ASM = {"static_assert", "__asm__", "asm", "volatile"}
 KEYWORDS = {"if", "for", "while", "switch", "return", "sizeof", "alignof", "decltype", "noexcept", "catch",
             "static_assert", "co_return", "case", "else", "do", "new", "delete", "throw", "operator"}
@@ -66,6 +70,17 @@ IDENT = re.compile(r"[A-Za-z_]\w*")
 QUALIFIERS = re.compile(r"(?:\s|noexcept|const|override|final|mutable|constexpr|&|->\s*[\w:<>,\s*&]+)*")
 ESCAPES = {"n": "\n", "t": "\t", "r": "\r", "0": "\0", "\\": "\\", '"': '"', "'": "'", "?": "?",
            "a": "\a", "b": "\b", "f": "\f", "v": "\v"}
+
+
+class ParseError(Exception):
+    """A place in a file this can't follow: the run ends there."""
+
+    def __init__(self, path, line, message):
+        super().__init__(f"{path}:{line}: {message}")
+
+
+def line_of(code, pos):
+    return code.count("\n", 0, pos) + 1
 
 
 def is_text(text):
@@ -122,9 +137,10 @@ def decode(body):
     return "".join(out)
 
 
-def blank_code(code):
+def blank_code(code, path="<code>"):
     """The code with comments, preprocessor lines and the insides of string and character literals blanked
-    (its length and lines kept), and each string literal's (start, end)."""
+    (its length and lines kept), and each string literal's (start, end). A comment or literal that doesn't
+    end raises ParseError."""
     out = list(code)
     literals = []
     i, n, line_start = 0, len(code), True
@@ -144,7 +160,9 @@ def blank_code(code):
             continue
         if code.startswith("/*", i):
             j = code.find("*/", i + 2)
-            j = n if j < 0 else j + 2
+            if j < 0:
+                raise ParseError(path, line_of(code, i), "a comment that doesn't end")
+            j += 2
             blank(i, j)
             i = j
             continue
@@ -157,8 +175,10 @@ def blank_code(code):
             continue
         if c == '"' and (i == 0 or code[i - 1] != "R"):
             j = i + 1
-            while j < n and code[j] != '"':
+            while j < n and code[j] != '"' and code[j] != "\n":
                 j += 2 if code[j] == "\\" else 1
+            if j >= n or code[j] != '"':
+                raise ParseError(path, line_of(code, i), "a string literal that doesn't end on its line")
             literals.append((i, j + 1))
             blank(i + 1, j, "s")
             i = j + 1
@@ -166,8 +186,10 @@ def blank_code(code):
             continue
         if c == "'" and not (i and code[i - 1].isalnum()):  # a character (not a digit separator)
             j = i + 1
-            while j < n and code[j] != "'":
+            while j < n and code[j] != "'" and code[j] != "\n":
                 j += 2 if code[j] == "\\" else 1
+            if j >= n or code[j] != "'":
+                raise ParseError(path, line_of(code, i), "a character literal that doesn't end on its line")
             blank(i, j + 1, "0")
             i = j + 1
             line_start = False
@@ -206,7 +228,7 @@ def next_token(code, i):
 
 
 def closing(code, i):
-    """The bracket that closes the one at code[i]."""
+    """The bracket that closes the one at code[i] (Source._scan has checked that every bracket pairs up)."""
     depth = 0
     for j in range(i, len(code)):
         if code[j] in "([{":
@@ -215,7 +237,7 @@ def closing(code, i):
             depth -= 1
             if depth == 0:
                 return j
-    return len(code) - 1
+    raise ValueError(f"no bracket closes the one at {i}")
 
 
 class Bracket:
@@ -247,7 +269,7 @@ class Source:
     def __init__(self, path):
         self.path = path
         self.code = path.read_text(encoding="utf-8", errors="replace")
-        self.blank, literals = blank_code(self.code)
+        self.blank, literals = blank_code(self.code, path.relative_to(ROOT))
         self.listed = not (path.name in SKIP_FILES or path.name.startswith(REMOTE_PREFIX)
                            or SKIP_DIRS.intersection(path.relative_to(SRC).parts))
         self.funcs = {}
@@ -255,7 +277,7 @@ class Source:
         self._scan(dict(literals))
 
     def line(self, pos):
-        return self.code.count("\n", 0, pos) + 1
+        return line_of(self.code, pos)
 
     def _scan(self, literal_end):
         code = self.blank
@@ -322,19 +344,24 @@ class Source:
                 i += 1
                 continue
             if c in ")]}":
-                if stack:
-                    b = stack.pop()
-                    if c == ")":
-                        last_close = (b, i + 1)
-                    elif b.start in open_bodies:
-                        open_bodies.pop(b.start)[2] = i
+                if not stack:
+                    raise ParseError(self.path.relative_to(ROOT), self.line(i), f"a '{c}' that closes nothing")
+                b = stack.pop()
+                if PAIRS[b.open] != c:
+                    raise ParseError(self.path.relative_to(ROOT), self.line(i),
+                                     f"a '{c}' that closes the '{b.open}' of line {self.line(b.start)}")
+                if c == ")":
+                    last_close = (b, i + 1)
+                elif b.start in open_bodies:
+                    open_bodies.pop(b.start)[2] = i
                 i += 1
                 continue
             if c == "," and stack:
                 stack[-1].arg += 1
             i += 1
         if stack:
-            print(f"{self.path}: brackets don't pair up; its texts may be wrong", file=sys.stderr)
+            raise ParseError(self.path.relative_to(ROOT), self.line(stack[-1].start),
+                             f"a '{stack[-1].open}' that nothing closes")
 
     def _params(self, start, end):
         """A parameter list: each one's name (None for one that can't hold a text), whether it's a pack, and
@@ -689,7 +716,10 @@ class Tree:
 def main():
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
     why = "--why" in sys.argv[1:]
-    sources = [Source(p) for p in sorted({p for g in SOURCE_GLOBS for p in SRC.glob(g)})]
+    try:
+        sources = [Source(p) for p in sorted({p for g in SOURCE_GLOBS for p in SRC.glob(g)})]
+    except ParseError as e:
+        sys.exit(f"lang_template: {e}; no template written")
     tree = Tree(sources)
     found = {}  # text -> the file it was first found in
     for src in sources:
@@ -712,7 +742,7 @@ def main():
     out = Path(args[0]) if args else OUT
     out.parent.mkdir(exist_ok=True)
     out.write_text(json.dumps(template, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    print(f"{out}: {len(found)} strings", file=sys.stderr)
+    print(f"{out}: {len(found)} strings")
 
 
 if __name__ == "__main__":

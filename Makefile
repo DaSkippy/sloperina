@@ -224,7 +224,7 @@ check-layers:
 # removed without regenerating it fails here.
 check-lang:
 	@mkdir -p $(OBJDIR)/lang
-	@python3 tools/lang_template.py $(OBJDIR)/lang/template.json 2>/dev/null
+	@python3 tools/lang_template.py $(OBJDIR)/lang/template.json >/dev/null
 	@cmp -s $(OBJDIR)/lang/template.json lang/template.json || { \
 	  echo "lang/template.json differs from what the sources make: run python3 tools/lang_template.py"; \
 	  diff lang/template.json $(OBJDIR)/lang/template.json | head -40; exit 1; }
