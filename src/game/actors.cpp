@@ -458,9 +458,11 @@ void actor_combat(uptr actor, bool& invincible, bool& killable) noexcept {
 bool actor_pack_name(uptr actor, FixedString<64>& out) noexcept {
   out.clear();
   const auto& env = active_env();
-  const auto name_p = env && actor ? env.ptr(actor).follow(kActorPackName) : platform::GamePtr<void>{};
+  if (!env || !actor)
+    return false;
+  const auto name_p = env.ptr(actor).follow(kActorPackName);
   std::array<u8, 64> raw{};
-  if (!name_p || !env.mem->read_bytes(name_p->addr(), raw).has_value())
+  if (!name_p ||!env.mem->read_bytes(name_p->addr(), raw).has_value())
     return false;
   // A pack name is [A-Za-z0-9_]+, ended within its 64 bytes.
   for (usize i = 0; i < raw.size(); ++i) {
