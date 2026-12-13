@@ -263,12 +263,12 @@ f32 reach_of(const interact_client_t& c, const Model& m) noexcept {
     f32 r = a.shape == kBox ? 0.0f : a.radius + a.margin;
     if (a.shape == kBox) {
       for (int k = 0; k < 3; k += 2) {
-        r = r > -a.lo[k] + a.margin ? r : -a.lo[k] + a.margin;
-        r = r > a.hi[k] + a.margin ? r : a.hi[k] + a.margin;
+        r = std::max(-a.lo[k] + a.margin, r);
+        r = std::max(a.hi[k] + a.margin, r);
       }
       r *= 1.42f;
     }
-    reach = reach < r ? reach : r;
+    reach = std::min(r, reach);
   }
   return reach;
 }
@@ -282,7 +282,7 @@ void make_region(const interact_client_t& c, const Model& m, Region& r, bool hel
     for (f32 d = kStep / 2; d <= reach + kStep; d += kStep) {
       if (in_client(c, m, sx * d, cz * d, held)) {
         if (r.outer[k] < 0.0f)
-          r.inner[k] = d - kStep / 2 < 0.0f ? 0.0f : d - kStep / 2;
+          r.inner[k] = std::max(d - kStep / 2, 0.0f);
         r.outer[k] = d;
       } else if (r.outer[k] >= 0.0f) {
         break;
@@ -839,7 +839,7 @@ Vec3 door_point(const Shown& s, int k) noexcept { return ray_point(s, kRays / 2 
 
 // What its panel sweeps shutting: a half disc as wide as the door.
 void push_lines(render::BudgetedOverlay& e, const Shown& s) noexcept {
-  const f32 w = std::abs(s.model.lo.x) > std::abs(s.model.hi.x) ? std::abs(s.model.lo.x) : std::abs(s.model.hi.x);
+  const f32 w = std::max(std::abs(s.model.hi.x), std::abs(s.model.lo.x));
   if (!(w > 0.2f && w < 4.0f))
     return;
   Vec3 a{};
