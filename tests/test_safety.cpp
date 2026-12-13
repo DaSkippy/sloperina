@@ -7,7 +7,6 @@
 #include "game/builds.hpp"
 #include "game/env.hpp"
 #include "game/safety_mgr.hpp"
-#include "known_diff.hpp"
 
 using namespace gz;
 using namespace gz::game;
@@ -82,8 +81,7 @@ constexpr uptr kBase = 0x10000000;
 constexpr usize kMemSize = 0x8000;
 constexpr u32 kSceneMgrSlot = 0x100;  // main+: the scene manager's pointer
 constexpr uptr kSceneMgr = kBase + 0x3000;
-constexpr uptr kSceneA = kBase + 0x3400;
-constexpr uptr kSceneB = kBase + 0x3600;
+constexpr uptr kScenes = kBase + 0x1000;  // each World's two scenes, 0x100 each
 constexpr uptr kComponents = kBase + 0x3800;  // 64 pointers
 constexpr uptr kObjects = kBase + 0x4000;     // a component each 0x80
 constexpr usize kObjectSize = 0x80;
@@ -93,11 +91,18 @@ constexpr u32 kVtPlain = 0x6400;
 
 constexpr uptr object(u32 i) { return kObjects + i * kObjectSize; }
 
+// The manager found is kept while the current scene stays (looked for again only when it is gone),
+// so each World's scenes are at addresses no other World used.
 struct World {
   test::FakeMemory mem;
   BuildOffsets build = kBuilds[1];
+  inline static u32 made = 0;
+  uptr scene_a = kScenes + made * 0x200;
+  uptr scene_b = scene_a + 0x100;
 
   World() {
+    assert(scene_b + 0x100 <= kSceneMgr);
+    ++made;
     mem.add_region(kBase, kMemSize);
     build.scene_mgr_ptr = ReqOff(kSceneMgrSlot);
     build.vt_safety_mgr = ReqOff(kVtSafety);
@@ -130,7 +135,7 @@ struct World {
 
 void test_find() {
   World w;
-  uptr mgr = w.put_scene(kSceneA, 41, 28);
+  uptr mgr = w.put_scene(w.scene_a, 41, 28);
   w.put32(mgr + 0x50, 0xBEEF14C8u);  // only the low 16 bits are the flags
   w.put32(mgr + 0x54, 0xFAE899F0u);
   auto st = w.state();
@@ -143,14 +148,14 @@ void test_find() {
   w.mem.reads = 0;
   st = w.state();
   assert(st && st->flags.raw() == 0x14C8);
-  KNOWN_DIFF(w.mem.reads <= 6, "the manager is looked for again on every read; it is not kept while the scene stays");
+  assert(w.mem.reads <= 6);  // the manager kept: the scene, its vtable, the two values
 
   w.put32(mgr + 0x50, 0x0048), w.put32(mgr + 0x54, 0x3408E01Bu);  // a live change shows at once
   st = w.state();
   assert(st && st->flags.raw() == 0x0048 && st->name_hash == 0x3408E01Bu);
 
   // another scene, the manager at another entry
-  mgr = w.put_scene(kSceneB, 20, 5);
+  mgr = w.put_scene(w.scene_b, 20, 5);
   w.put32(mgr + 0x50, 0x0008), w.put32(mgr + 0x54, 0x48DB8265u);
   st = w.state();
   assert(st && st->manager == mgr && st->flags.raw() == 0x0008 && st->name_hash == 0x48DB8265u);
@@ -165,10 +170,10 @@ void test_find() {
 void test_absent() {
   {
     World w;
-    w.put_scene(kSceneA, 41, -1);
+    w.put_scene(w.scene_a, 41, -1);
     assert(!w.state());
     assert(!w.state());
-    const uptr mgr = w.put_scene(kSceneA, 41, 30);  // it turns up later in the same scene
+    const uptr mgr = w.put_scene(w.scene_a, 41, 30);  // it turns up later in the same scene
     w.put32(mgr + 0x50, 0x0080), w.put32(mgr + 0x54, 0xEDB12E71u);
     std::optional<SafetyState> st;
     for (int call = 0; call < 40 && !st; ++call)
@@ -177,44 +182,44 @@ void test_absent() {
   }
   {
     World w;
-    w.put_scene(kSceneB, 41, -1);
+    w.put_scene(w.scene_b, 41, -1);
     w.put64(object(28), kBase + kVtOther);  // a different component at entry 28
     assert(!w.state());
   }
   {
     World w;
-    w.put_scene(kSceneA, 41, 28);
+    w.put_scene(w.scene_a, 41, 28);
     w.put64(kSceneMgr + 0x1F0, 0);  // no current scene
     assert(!w.state());
   }
   {
     World w;
-    w.put_scene(kSceneA, 41, 28);
+    w.put_scene(w.scene_a, 41, 28);
     w.put64(kBase + kSceneMgrSlot, 0);  // no scene manager
     assert(!w.state());
   }
   {
     World w;
-    w.put_scene(kSceneA, 65, 28);  // a count that can't be right
+    w.put_scene(w.scene_a, 65, 28);  // a count that can't be right
     assert(!w.state());
-    w.put32(kSceneA + 0x50, 64);  // the most there can be
+    w.put_scene(w.scene_b, 64, 28);  // the most there can be
     assert(w.state());
   }
   {
     World w;
-    w.put_scene(kSceneB, 41, 28);
-    w.put64(kSceneB + 0x58, 0xDEAD0000);  // the components aren't mapped
+    w.put_scene(w.scene_b, 41, 28);
+    w.put64(w.scene_b + 0x58, 0xDEAD0000);  // the components aren't mapped
     assert(!w.state());
   }
   {
     World w;
-    w.put_scene(kSceneA, 41, 28);
+    w.put_scene(w.scene_a, 41, 28);
     w.mem.add_hole(object(28), kObjectSize);  // the component isn't readable
     assert(!w.state());
   }
   {
     World w;
-    const uptr mgr = w.put_scene(kSceneA, 41, 28);
+    const uptr mgr = w.put_scene(w.scene_a, 41, 28);
     w.put32(mgr + 0x50, 0x0008);
     w.mem.add_hole(mgr + 0x54, 4);  // the name hash isn't readable
     assert(!w.state());
