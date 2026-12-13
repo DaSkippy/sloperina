@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <cassert>
 #include <cstdio>
 #include <string>
@@ -738,8 +739,10 @@ int main() {
     assert(!g_fs.fs.exists(kRemoteCmdPath) && g_fs.fs.read_text(kRemoteOutPath) == "1 ok late\n");
   }
 
-  // A direct answer longer than the reply buffer: every line, in order, then "end" as it was written
-  // in parts; the next answer replaces it, a one-part answer without "end".
+  // A direct answer longer than 7712 bytes (the size a first part can be written at) ends with a
+  // line "end", in one part or several; a shorter one is written whole without it. The next answer
+  // replaces it.
+  static_assert(RemoteController::kDirectShortMax == 7712);  // the number docs/MANUAL.md gives
   const auto direct_run = [&](std::string_view script, u32 frames) {
     (void)g_fs.fs.delete_file(kRemoteOutPath);
     assert(g_fs.fs.write_file(kRemoteCmdPath, {reinterpret_cast<const u8*>(script.data()), script.size()}));
@@ -747,6 +750,38 @@ int main() {
       frame();
     return g_fs.fs.read_text(kRemoteOutPath);
   };
+  // A script of echo lines, all run in one frame, whose answer is `bytes` long: lines of 118
+  // characters, the last one taking what's left.
+  const auto echoes_of = [](usize bytes, std::string& script, std::string& want) {
+    script.clear();
+    want.clear();
+    for (int i = 1; want.size() < bytes; ++i) {
+      const std::string head = std::to_string(i) + " ok ";
+      const usize left = bytes - want.size();
+      const std::string text(left > 250 ? 118 : left - head.size() - 1, 'r');
+      script += "echo " + text + "\n";
+      want += head + text + "\n";
+    }
+    assert(want.size() == bytes);
+    assert(static_cast<usize>(std::ranges::count(script, '\n')) <= RemoteController::kLinesPerTick);
+  };
+  {
+    std::string script, want;
+    echoes_of(RemoteController::kDirectShortMax, script, want);
+    assert(direct_run(script, 0) == want && !rc.running());
+    echoes_of(RemoteController::kDirectShortMax + 1, script, want);
+    assert(direct_run(script, 0) == want + "end\n" && !rc.running());
+  }
+  {
+    // 63 lines of 7866 bytes, all run and ended in one frame: one part, with "end"
+    std::string script, want;
+    for (int i = 1; i <= 63; ++i) {
+      script += "echo " + std::string(118, 'q') + "\n";
+      want += std::to_string(i) + " ok " + std::string(118, 'q') + "\n";
+    }
+    assert(want.size() == 7866);
+    assert(direct_run(script, 0) == want + "end\n" && !rc.running());
+  }
   {
     // 64 lines (one frame's) of 7991 bytes: written as a first part at the end of that frame; the
     // comments after them say nothing, and the end is written on its own

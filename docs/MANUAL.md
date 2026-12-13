@@ -951,10 +951,11 @@ At most 65,535 bytes a script, and 64 of its lines a frame. Blank lines and line
 When there's no `remote/cmd.txt`, sloperinaGZ also takes `sloperinaGZ/remote_cmd.txt` (next to `settings.ini`), looking
 for it once a second: it reads it, deletes it and runs its lines the same way, but writes nothing until the script
 has ended, then replaces `sloperinaGZ/remote_out.txt` with its answers, `<line number> ok <what happened>` or `...
-err <why not>`, with no frame and no id. An answer over about 8 KB is written in parts as it comes, the first part
-replacing the file and the others added to it, and then ends with a line `end`: a reader that finds a long answer
-without it is reading it before it's whole. A shorter answer is written in one go when the script ends, with no `end`
-line. Write the script to a file of another name next to it and rename that to `remote_cmd.txt`, so that it is never
+err <why not>`, with no frame and no id. An answer of more than 7,712 bytes ends with a line `end`, whether it was
+written in one go when the script ended or in parts as it came (the first part replacing the file and the others
+added to it; only an answer that long is written in parts): a reader that finds a file over 7,712 bytes without that
+line is reading it before it's whole. An answer of 7,712 bytes or less is written in one go when the script ends,
+with no `end` line. Write the script to a file of another name next to it and rename that to `remote_cmd.txt`, so that it is never
 seen half written. An empty `remote_cmd.txt` is left where it is, as its sender may not have written it yet.
 One that can't be read or is over 65,535 bytes is deleted without being run, and `remote_out.txt` says why: `0 err
 remote_cmd.txt can't be read: not run` or `0 err remote_cmd.txt is over 65535 bytes: not run`.

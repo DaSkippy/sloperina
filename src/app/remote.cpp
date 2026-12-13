@@ -41,6 +41,7 @@ constexpr i32 kTalkQuiet = 10;  // ... frames with no event and no window before
 constexpr i32 kFireHoldMax = 60000;
 constexpr usize kResultMax = 512;   // a result's "<line> ok|err <text>"
 constexpr usize kOutLineMax = 480;  // a line of out.txt, its frame and tag included
+static_assert(RemoteController::kDirectShortMax == RemoteController::kOutMax - kOutLineMax);
 constexpr usize kActorsMax = 24;
 constexpr usize kTagHeadMax = 1024;  // the start of a cmd.txt that isn't run, read for its id line
 
@@ -1151,7 +1152,7 @@ void RemoteController::flush(platform::IFileSystem& fs) noexcept {
   }
   // Written once the script is done, or in parts when the next line might not fit: the first part
   // replaces remote_out.txt, any later part is appended.
-  if (running_ && out_.size() <= out_.capacity() - kOutLineMax)
+  if (running_ && out_.size() <= kDirectShortMax)
     return;
   const auto write = [&](std::string_view text) noexcept {
     if (direct_spilled_) {
@@ -1162,11 +1163,12 @@ void RemoteController::flush(platform::IFileSystem& fs) noexcept {
       direct_spilled_ = true;
     }
   };
-  // An answer written in more than one part ends with a line "end", so a reader can tell it's whole.
-  const bool in_parts = direct_spilled_;
+  // An answer longer than kDirectShortMax, in one part or several (only such an answer is written in
+  // parts), ends with a line "end", so a reader can tell it's whole.
+  const bool long_answer = direct_spilled_ || out_.size() > kDirectShortMax;
   if (!out_.empty())
     write(out_.view());
-  if (!running_ && in_parts)
+  if (!running_ && long_answer)
     write("end\n");
   direct_spilled_ = running_;
   out_.clear();

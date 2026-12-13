@@ -18,7 +18,8 @@ namespace gz::app {
 
 // Direct protocol: every line of remote_cmd.txt runs, its results ("<line> ok|err <text>")
 // overwrite remote_out.txt once the script is done (an answer longer than the reply buffer is written
-// as it fills, the first part replacing remote_out.txt and the rest appended).
+// as it fills, the first part replacing remote_out.txt and the rest appended). An answer longer than
+// RemoteController::kDirectShortMax bytes ends with a line "end".
 inline constexpr std::string_view kRemoteCmdPath = platform::sd_path<"remote_cmd.txt">();
 inline constexpr std::string_view kRemoteOutPath = platform::sd_path<"remote_out.txt">();
 // tools/remote.py protocol: "id <tag>" then lines; results are appended to out.txt as
@@ -73,6 +74,10 @@ class RemoteController {
   // remote_cmd.txt is looked for on every this many looks that find no cmd.txt (once a second idle),
   // so the direct protocol adds one file open a second to cmd.txt's ten.
   static constexpr u32 kDirectPollEvery = 10;
+  static constexpr usize kOutMax = 8192;  // the reply buffer
+  // The longest direct answer written whole, with no line "end": a first part of a longer one is
+  // written once the buffer holds more than this (the reply buffer less the longest line).
+  static constexpr usize kDirectShortMax = 7712;
 
   constexpr RemoteController() noexcept = default;
 
@@ -208,7 +213,7 @@ class RemoteController {
   platform::InputArbitrator* arb_ = nullptr;
   platform::IFileSystem* fs_ = nullptr;
 
-  FixedString<8192> out_{};
+  FixedString<kOutMax> out_{};
 };
 
 RemoteController& remote_controller() noexcept;
