@@ -966,6 +966,41 @@ int main() {
         frame();
       assert(traced_answer(g_fs.fs.read_text(kRemoteOutPath), {}, 100 - before));
     }
+    // A cmd.txt taken during a direct script's trace: the lines that were waiting go to
+    // remote_out.txt, behind the answer and its line "end"; the later ones to out.txt, under the
+    // cmd.txt's tag and line number.
+    {
+      (void)g_fs.fs.delete_file(kRemoteOutPath);
+      const std::string_view trace = "trace 100\n";
+      assert(g_fs.fs.write_file(kRemoteCmdPath, {reinterpret_cast<const u8*>(trace.data()), trace.size()}));
+      while (g_fs.fs.exists(kRemoteCmdPath))
+        frame();
+      clear_out();
+      send("id c\necho x\n");
+      usize before = 0;
+      for (; cmd_there(); ++before)
+        frame();
+      for (int i = 0; i < 110; ++i)
+        frame();
+      assert(before > 0 && traced_answer(g_fs.fs.read_text(kRemoteOutPath), {"1 ok trace 100"}, before));
+      out_has("0 c 2 ok x\n0 c end\n");
+      assert(count(" c 2 t y=") == 100 - before && count(" t y=") == 100 - before);
+    }
+    // ... and a remote_cmd.txt run during a cmd.txt script's trace: the lines that were waiting go to
+    // out.txt, the later ones to remote_out.txt behind the answer and a line "end".
+    {
+      run_script("id tr\ntrace 100\n");
+      (void)g_fs.fs.delete_file(kRemoteOutPath);
+      const std::string_view echo = "echo d\n";
+      assert(g_fs.fs.write_file(kRemoteCmdPath, {reinterpret_cast<const u8*>(echo.data()), echo.size()}));
+      usize before = 0;
+      for (; g_fs.fs.exists(kRemoteCmdPath); ++before)
+        frame();
+      for (int i = 0; i < 110; ++i)
+        frame();
+      assert(before > 0 && count(" tr 2 t y=") == before && count(" t y=") == before);
+      assert(traced_answer(g_fs.fs.read_text(kRemoteOutPath), {"1 ok d"}, 100 - before));
+    }
   }
   {
     std::string script, want;
