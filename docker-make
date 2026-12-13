@@ -4,6 +4,7 @@
 #   ./docker-make dist       build and stage install trees in dist/  (devkitpro/devkita64)
 #   ./docker-make test       the layer check, the host syntax check and the host tests (gcc:13: the devkitA64
 #                            image's host GCC is too old for them)
+#   ./docker-make test-asan  the host tests under AddressSanitizer and UndefinedBehaviorSanitizer (gcc:13)
 set -e
 cd "$(dirname "$0")"
 DEVKIT_IMAGE="devkitpro/devkita64@sha256:1fc388c3a0d34bd2045a6dadcb1020e069d5f876a187fd705de14b4440c00282"
@@ -13,14 +14,14 @@ host=0
 module=0
 for a in "$@"; do
   case $a in
-    test|syntax-check) host=1 ;;
+    test|test-run|test-asan|syntax-check) host=1 ;;
     check-layers|clean|-*|*=*|[0-9]*) ;;
     *) module=1 ;;
   esac
 done
 if [ $host = 1 ]; then
   if [ $module = 1 ]; then
-    echo "docker-make: run test and syntax-check on their own: they use another image" >&2
+    echo "docker-make: run test, test-asan and syntax-check on their own: they use another image" >&2
     exit 2
   fi
   IMAGE=$HOST_IMAGE

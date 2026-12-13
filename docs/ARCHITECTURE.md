@@ -254,28 +254,42 @@ src/
     ├── native_ui.hpp / .cpp      # IUiCanvas & CPU-rendered panel preview (host nativepreview & test_render_format)
     └── nativepreview.cpp         # PC preview of host/native_ui (defines CpuCanvas inline)
 
-tests/                            # Real C++23 host unit tests (22 suites linking core/ + game/ + app/ + features/)
-├── fakes/                        # FakeMemory, FakeFileSystem, FakeInput, fake_svc.hpp, host_stubs.cpp
-├── test_core.cpp                 # BinaryReader/Writer, FixedString, FixedPool, TripleBuffer, MurmurHash3
-├── test_memory.cpp
-├── test_binds.cpp
-├── test_sdfs.cpp
-├── test_sd_ipc.cpp
-├── test_settings.cpp
-├── test_gamedata.cpp
-├── test_remote.cpp
-├── test_render_format.cpp
-├── test_cct.cpp
-├── test_levitate.cpp
+tests/                            # Real C++23 host unit tests (34 suites linking core/ + game/ + app/ + features/)
+├── fakes/                        # FakeMemory, FakeFileSystem, FakeInput, fake_svc.hpp, fake_got.hpp, host stubs
+├── golden/                       # expected output of test_gpu_menu and test_remote_replies (GZ_GOLDEN_WRITE=1 rewrites)
+├── known_diff.hpp                # KNOWN_DIFF: an expectation the code doesn't meet yet, reported, not fatal
 ├── test_actors.cpp
+├── test_binds.cpp
+├── test_cct.cpp
+├── test_core.cpp
 ├── test_frame_order.cpp
-├── test_memfile.cpp
-├── test_memfile_core.cpp
-├── test_memfile_actors.cpp
-├── test_save_caption_reload.cpp
-├── test_safety.cpp
+├── test_fs_adapter.cpp
+├── test_game_actors_near.cpp
+├── test_game_astc.cpp
+├── test_game_events_skip.cpp
+├── test_game_nav.cpp
+├── test_game_patch_frame.cpp
+├── test_game_pause.cpp
+├── test_game_pouch.cpp
+├── test_gamedata.cpp
 ├── test_gamepatch.cpp
+├── test_gpu_menu.cpp
+├── test_levitate.cpp
+├── test_link_age.cpp
+├── test_link_lank.cpp
 ├── test_markers.cpp
+├── test_memfile.cpp
+├── test_memfile_actors.cpp
+├── test_memfile_core.cpp
+├── test_memory.cpp
+├── test_remote.cpp
+├── test_remote_replies.cpp
+├── test_render_format.cpp
+├── test_safety.cpp
+├── test_save_caption_reload.cpp
+├── test_sd_ipc.cpp
+├── test_sdfs.cpp
+├── test_settings.cpp
 ├── test_views.cpp
 └── test_watches.cpp
 ```
@@ -358,7 +372,7 @@ This is the core of making features cleanly "bolt on":
 
 ### 3.6 Layer 6 (`host/` & `tests/`) — Host Tools & Real Unit Testing
 - **`host/mkips.cpp`:** Includes `game/builds.hpp` and `game/patch_abi.hpp` directly. Because `builds.hpp` validates offsets with `consteval`, `mkips` needs no external `awk` step.
-- **Host Unit Tests (`tests/`):** 22 C++23 test suites compiled with host `g++ -std=c++23 -Wall -Wextra -Werror` and linked against `obj/host_lib/libhost.a` (built from all non-Switch-only units derived via `filter-out $(NSO_ONLY_SRCS)` plus `host/native_ui.cpp` and `tests/fakes/host_stubs.cpp`). `make test` also runs `check-layers` and host `-fsyntax-only` checks of every Switch-only unit.
+- **Host Unit Tests (`tests/`):** 34 C++23 test suites compiled with host `g++ -std=c++23 -Wall -Wextra -Werror` and linked against `obj/host_lib/libhost.a` (built from all non-Switch-only units derived via `filter-out $(NSO_ONLY_SRCS)` plus `host/native_ui.cpp` and `tests/fakes/*.cpp`; `platform/fs.cpp` and `render/gpu/gpu_menu.cpp` are built for the host and linked only into `test_fs_adapter` and `test_gpu_menu`). `make test` also runs `check-layers` and host `-fsyntax-only` checks of every Switch-only unit; `make test-asan` runs the suites again under AddressSanitizer and UndefinedBehaviorSanitizer.
 
 ---
 
@@ -400,7 +414,7 @@ Concrete freestanding, NVN, and architectural notes to keep in mind for ongoing 
   - `platform::IFileSystem` path joining with Horizon mount prefixes (e.g. `"save:"`) must always insert `'/'` (`"save:/child"`, not `"save:child"`).
   - Each practice/debug capability is a single-responsibility bolt-on `Feature` (39 total registered in `src/features/registry.cpp`), with `SmallFn<Sig, 24>` / `SmallAction<24>` powering zero-heap menu callbacks, `ChoiceData` enum overloads, and dynamic `on_enter` pages; `memfile` is split into 5 files (`memfile`, `memfile_szm`, `memfile_actors`, `memfile_camera`, `memfile_browser`).
 - **Dual remote protocol support:** `src/app/remote.cpp` supports both `tools/remote.py`'s `sd:/sloperinaGZ/remote/cmd.txt` -> `out.txt` (`id <tag>`, `<frame> <tag> <line> ok|err ...`, `<frame> <tag> end`) and direct `sd:/sloperinaGZ/remote_cmd.txt` -> `remote_out.txt`.
-- **Generated tables & host test caching:** Generated C11 tables live in `src/game/generated/` with C++23 `std::span` adapters (`gz::game::data::*`), `tools/gendata.py` and `tools/actornames.py` emit there directly, and `GD_STR_*` constants live in `data.h` to avoid circular header dependencies. `Makefile` tracks header dependencies via `-MMD -MP`, caches shared host library objects (`.SECONDARY: $(HOST_LIB_OBJS)`) into `obj/host_lib/libhost.a`, and links each of the 22 unit test binaries against the archive.
+- **Generated tables & host test caching:** Generated C11 tables live in `src/game/generated/` with C++23 `std::span` adapters (`gz::game::data::*`), `tools/gendata.py` and `tools/actornames.py` emit there directly, and `GD_STR_*` constants live in `data.h` to avoid circular header dependencies. `Makefile` tracks header dependencies via `-MMD -MP`, caches shared host library objects (`.SECONDARY: $(HOST_LIB_OBJS)`) into `obj/host_lib/libhost.a`, and links each of the 34 unit test binaries against the archive.
 
 ### 4.4 Known Architectural Gaps & Tracked Divergences
 The following deviations between the current implementation and the target architecture above are tracked for cleanup:

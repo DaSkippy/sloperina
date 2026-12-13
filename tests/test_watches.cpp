@@ -10,6 +10,7 @@
 #include "app/settings.hpp"
 #include "fakes/fake_fs.hpp"
 #include "fakes/fake_memory.hpp"
+#include "features/link/levitate.hpp"
 #include "features/views/watches.hpp"
 #include "game/builds.hpp"
 #include "game/env.hpp"
@@ -231,6 +232,253 @@ void test_lock() {
   game::set_active_env({});
 }
 
+
+// --- the jump height with Link in memory ---------------------------------------------------------
+
+// Link as the game has him: main's slot -> holder -> actor (Link's vtable); actor +0x270 -> components,
+// +0x358 -> the player component, +0x18E8 -> the jump height. Two players, A and B, to move him between.
+struct LinkWorld {
+  static constexpr uptr kMain = 0x10000000, kHolder = 0x20000000, kActor = 0x23000000, kComps = 0x23001000;
+  static constexpr uptr kPlayerA = 0x23010000, kPlayerB = 0x23020000;
+  static constexpr u32 kJs = 0x18E8;
+  test::FakeMemory mem;
+  const game::BuildOffsets& build = game::kBuilds[1];
+
+  LinkWorld() {
+    const auto& lp = build.link_paths[0];
+    mem.add_region(kMain + lp.global, 0x100);
+    mem.add_region(kHolder, lp.member + 0x100);
+    mem.add_region(kActor, 0x400);
+    mem.add_region(kComps, 0x400);
+    mem.add_region(kPlayerA, 0x2000);
+    mem.add_region(kPlayerB, 0x2000);
+    assert(mem.write<uptr>(kMain + lp.global, kHolder).has_value());
+    assert(mem.write<uptr>(kHolder + lp.member, kActor).has_value());
+    assert(mem.write<uptr>(kActor, kMain + build.vt_linkobj).has_value());
+    assert(mem.write<uptr>(kActor + 0x270, kComps).has_value());
+    point_at(kPlayerA);
+    for (const uptr p : {kPlayerA, kPlayerB}) {  // the floats around it, to see that only it is written
+      put(p + kJs - 4, p == kPlayerA ? 123.0f : 321.0f);
+      put(p + kJs + 4, p == kPlayerA ? -123.0f : -321.0f);
+    }
+    game::set_active_env({&mem, kMain, &build});
+  }
+  ~LinkWorld() { game::set_active_env({}); }
+  void point_at(uptr player) { assert(mem.write<uptr>(kComps + 0x358, player).has_value()); }
+  void put(uptr a, f32 v) { assert(mem.write<f32>(a, v).has_value()); }
+  f32 get(uptr a) { return mem.read<f32>(a).value_or(-1.0f); }
+  f32 js(uptr player = kPlayerA) { return get(player + kJs); }
+};
+
+usize js_index() {
+  auto& w = watches_feature();
+  for (usize i = 0; i < w.count(); ++i)
+    if (w.entry(i)->id == static_cast<i16>(W::JsHeight))
+      return i;
+  assert(false);
+  return 0;
+}
+
+std::string watch_text(usize i) {
+  std::array<char, 48> buf{};
+  StringSink out(buf);
+  watches_feature().entry_text(*watches_feature().entry(i), out);
+  return std::string(out.view());
+}
+
+// The watch's text through the live chain: each link null, past the end of memory, unmapped,
+// misaligned; a link unreadable for a moment and read again at once; the text cut to fit.
+void test_js_chain_text() {
+  auto& w = watches_feature();
+  w.set_list({});
+  LinkWorld g;
+  const usize i = js_index();
+  g.put(LinkWorld::kPlayerA + LinkWorld::kJs, FLT_MAX);
+  assert(watch_text(i) == "Max");
+  g.put(LinkWorld::kPlayerA + LinkWorld::kJs, 1.0f);
+  assert(watch_text(i) == "1");
+  const uptr slots[] = {LinkWorld::kHolder + g.build.link_paths[0].member, LinkWorld::kActor + 0x270,
+                        LinkWorld::kComps + 0x358};
+  const uptr good[] = {LinkWorld::kActor, LinkWorld::kComps, LinkWorld::kPlayerA};
+  for (usize k = 0; k < 3; ++k) {
+    for (const uptr bad : {uptr{0}, ~uptr{0} - 7, uptr{0xDEAD0000}, good[k] + 1}) {
+      assert(g.mem.write<uptr>(slots[k], bad).has_value());
+      assert(watch_text(i) == "N/A");
+    }
+    assert(g.mem.write<uptr>(slots[k], good[k]).has_value());
+    assert(watch_text(i) == "1");
+  }
+  for (const uptr hole : {LinkWorld::kActor + 0x270, LinkWorld::kComps + 0x358, LinkWorld::kPlayerA + LinkWorld::kJs}) {
+    g.mem.add_hole(hole, 8);
+    assert(watch_text(i) == "N/A");
+    g.mem.clear_holes();
+    assert(watch_text(i) == "1");  // back on the very next read
+  }
+  // Moved: both pointers followed afresh.
+  g.put(LinkWorld::kPlayerB + LinkWorld::kJs, -12.125f);
+  g.point_at(LinkWorld::kPlayerB);
+  assert(watch_text(i) == "-12.125");
+  g.point_at(LinkWorld::kPlayerA);
+  g.put(LinkWorld::kPlayerA + LinkWorld::kJs, FLT_MAX);
+  char small[4] = {'x', 'x', 'x', 'x'};
+  StringSink cut(std::span(small, 3));
+  w.entry_text(*w.entry(i), cut);
+  assert(small[2] == 0 && small[3] == 'x');
+}
+
+// On screen with a real value; the padlock when locked; hidden one by one or all together.
+void test_js_hud() {
+  auto& w = watches_feature();
+  w.set_list({});
+  LinkWorld g;
+  g.put(LinkWorld::kPlayerA + LinkWorld::kJs, FLT_MAX);
+  w.show_hud = true;
+  render::CpuUiFrame ui{};
+  w.on_ui_frame(ui);
+  assert(ui.watches.visible && ui.watches.count == 1);
+  assert(std::string(ui.watches.rows[0].label.data()) == "jump height");
+  assert(std::string(ui.watches.rows[0].value.data()) == "Max");
+  assert(w.toggle_lock(0) && w.entry_is_locked(*w.entry(0)));
+  ui = {};
+  w.on_ui_frame(ui);
+  assert(std::string(ui.watches.rows[0].label.data()) == "jump height\x80");
+  assert(std::string(ui.watches.rows[0].value.data()) == "Max");
+  std::array<char, 32> lbuf{};
+  StringSink label(lbuf);
+  w.entry_label(*w.entry(0), label);
+  assert(label.view() == "jump height");  // the padlock is not part of the name
+  assert(w.toggle_lock(0) && !w.entry_is_locked(*w.entry(0)));
+  ui = {};
+  w.on_ui_frame(ui);
+  assert(std::string(ui.watches.rows[0].label.data()) == "jump height");
+  w.set_hidden(0, true);
+  ui = {};
+  w.on_ui_frame(ui);
+  assert(!ui.watches.visible);
+  w.set_hidden(0, false);
+  w.show_hud = false;
+  ui = {};
+  w.on_ui_frame(ui);
+  assert(!ui.watches.visible);
+  w.show_hud = true;
+}
+
+// Reset and lock: exactly four bytes written; held with the box hidden, the menu open and the watch
+// hidden; never through a read-only mapping or a broken chain; only the target found now is written;
+// unlocking, locking again and removing the watch.
+void test_js_reset_lock() {
+  auto& w = watches_feature();
+  w.set_list({});
+  LinkWorld g;
+  const usize i = js_index();
+  const uptr a = LinkWorld::kPlayerA + LinkWorld::kJs, b = LinkWorld::kPlayerB + LinkWorld::kJs;
+  assert(!w.entry_is_locked(*w.entry(i)));  // off by default
+  g.put(a, 42.5f);
+  g.put(b, 321.0f);
+  assert(watch_text(i) == "42.5" && g.get(a) == 42.5f);  // viewing a watch never writes
+  assert(WatchesFeature::reset_js_height(LinkWorld::kActor, g.mem));
+  assert(g.get(a) == FLT_MAX && g.get(a - 4) == 123.0f && g.get(a + 4) == -123.0f);
+  g.put(a, 43.2f);  // the game changes it after a one-shot reset
+  w.on_frame(false);
+  assert(g.get(a) == 43.2f);
+
+  assert(WatchesFeature::reset_js_height(LinkWorld::kActor, g.mem) && w.toggle_lock(i));  // holds Max
+  assert(w.entry_is_locked(*w.entry(i)));
+  w.show_hud = false;
+  w.on_frame(false);
+  assert(g.get(a) == FLT_MAX);  // held with the box hidden
+  g.put(a, 44.0f);
+  w.on_frame(true);
+  assert(g.get(a) == FLT_MAX);  // with the menu open
+  w.set_hidden(i, true);
+  g.put(a, 45.0f);
+  w.on_frame(false);
+  assert(g.get(a) == FLT_MAX);  // with the watch itself hidden
+
+  g.put(a, 47.0f);
+  g.mem.set_perm(LinkWorld::kPlayerA, static_cast<u32>(platform::MemPerm::Read));
+  assert(!WatchesFeature::reset_js_height(LinkWorld::kActor, g.mem));
+  w.on_frame(false);
+  assert(g.get(a) == 47.0f);  // a read-only mapping is never written
+  g.mem.set_perm(LinkWorld::kPlayerA, static_cast<u32>(platform::MemPerm::ReadWrite));
+  for (const uptr hole : {LinkWorld::kActor + 0x270, LinkWorld::kComps + 0x358}) {
+    g.mem.add_hole(hole, 8);
+    assert(!WatchesFeature::reset_js_height(LinkWorld::kActor, g.mem));
+    w.on_frame(false);
+    assert(g.get(a) == 47.0f);
+    g.mem.clear_holes();
+  }
+  for (const uptr bad : {uptr{0}, ~uptr{0} - 7, LinkWorld::kPlayerA + 1}) {
+    g.point_at(bad);
+    assert(!WatchesFeature::reset_js_height(LinkWorld::kActor, g.mem));
+    w.on_frame(false);
+    assert(g.get(a) == 47.0f);
+  }
+
+  // Link's player component replaced: only the target found now is written.
+  g.point_at(LinkWorld::kPlayerB);
+  w.on_frame(false);
+  assert(g.get(b) == FLT_MAX && g.get(a) == 47.0f);
+  assert(g.get(a - 4) == 123.0f && g.get(a + 4) == -123.0f && g.get(b - 4) == 321.0f && g.get(b + 4) == -321.0f);
+  assert(w.toggle_lock(i) && !w.entry_is_locked(*w.entry(i)));
+  g.put(b, 12.2f);
+  w.on_frame(false);
+  assert(g.get(b) == 12.2f);  // unlocked: no more writes
+  assert(w.toggle_lock(i));   // a lock holds whatever value it finds
+  g.put(b, 13.0f);
+  w.on_frame(false);
+  assert(g.get(b) == 12.2f);
+  w.remove(i);
+  g.put(b, 14.0f);
+  w.on_frame(false);
+  assert(g.get(b) == 14.0f);  // the lock is the watch's: removing the watch ends it
+  w.show_hud = true;
+  w.set_list({});
+}
+
+// settings.ini: saved at most every 2 s and not while the menu is open; levitate_speed 0 kept, -1
+// refused; without an SD card the jump height stays in the list.
+void test_settings_timing() {
+  auto& w = watches_feature();
+  test::FakeFileSystem fs;
+  (void)fs.mount();
+  load(fs, "watch_list=0:0:0\n");
+  (void)saved(fs);
+  const std::string before = fs.read_text(app::kSettingsPath);
+  w.set_label(0, "east");
+  for (int f = 0; f < 200; ++f)
+    app::settings_frame(fs, true);  // the menu open: not yet
+  assert(fs.read_text(app::kSettingsPath) == before);
+  int frames = 0;
+  while (fs.read_text(app::kSettingsPath) == before && frames < 1000) {
+    app::settings_frame(fs, false);
+    ++frames;
+  }
+  assert(fs.read_text(app::kSettingsPath).find("watch_label_0=east\n") != std::string::npos);
+  w.set_label(0, "west");
+  for (int f = 0; f < 119; ++f)
+    app::settings_frame(fs, false);
+  assert(fs.read_text(app::kSettingsPath).find("watch_label_0=east\n") != std::string::npos);
+  app::settings_frame(fs, false);  // 2 s after the last save
+  assert(fs.read_text(app::kSettingsPath).find("watch_label_0=west\n") != std::string::npos);
+
+  auto& lev = levitate_feature();
+  lev.speed = 4;
+  load(fs, "levitate_speed=0\n");
+  assert(lev.speed == 0);
+  assert(saved(fs).find("levitate_speed=0\n") != std::string::npos);
+  load(fs, "levitate_speed=-1\n");
+  assert(lev.speed == 0);  // a negative speed is ignored
+  load(fs, "levitate_speed=4\n");
+  assert(lev.speed == 4);
+
+  w.set_list({});
+  test::FakeFileSystem no_sd;
+  no_sd.no_card = true;
+  assert(!app::load_settings(no_sd).has_value());
+  assert(w.has(W::JsHeight));
+}
+
 }  // namespace
 
 int main() {
@@ -239,6 +487,10 @@ int main() {
   test_settings();
   test_hud();
   test_lock();
+  test_js_chain_text();
+  test_js_hud();
+  test_js_reset_lock();
+  test_settings_timing();
   std::printf("test_watches: all checks passed\n");
   return 0;
 }

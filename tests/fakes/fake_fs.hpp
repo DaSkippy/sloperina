@@ -14,9 +14,10 @@ namespace gz::test {
 class FakeFileSystem final : public platform::IFileSystem {
  public:
   bool mount() noexcept override {
-    mounted_ = true;
-    return true;
+    mounted_ = !no_card;
+    return mounted_;
   }
+  bool no_card = false;  // no SD card: mount() fails
 
   bool is_mounted() const noexcept override { return mounted_; }
   void unmount_for_test() noexcept { mounted_ = false; }

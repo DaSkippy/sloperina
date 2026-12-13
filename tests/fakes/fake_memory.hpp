@@ -26,7 +26,20 @@ class FakeMemory final : public platform::IMemory {
     return find(addr, size, perm.raw()) != nullptr;
   }
 
+  // Changes the permissions of the region that starts at `base`.
+  void set_perm(uptr base, u32 perm) noexcept {
+    for (auto& r : regions_) {
+      if (r.base == base)
+        r.perm = perm;
+    }
+  }
+
+  // Makes [addr, addr + size) unreadable and unwritable inside whatever region holds it.
+  void add_hole(uptr addr, usize size) { holes_.push_back(Hole{addr, size}); }
+  void clear_holes() noexcept { holes_.clear(); }
+
   Result<void, platform::MemError> read_bytes(uptr addr, std::span<u8> out) noexcept override {
+    ++reads;
     if (addr < 0x1000u)
       return Err(platform::MemError::NullOrLow);
     auto* r = find(addr, out.size(), static_cast<u32>(platform::MemPerm::Read));
@@ -49,11 +62,21 @@ class FakeMemory final : public platform::IMemory {
   }
 
   u32 frame_count = 0;
+  u32 reads = 0;  // read_bytes calls, failed ones included
 
  private:
+  struct Hole {
+    uptr base;
+    usize size;
+  };
+
   Region* find(uptr addr, usize size, u32 perm) noexcept {
     if (addr < 0x1000u || addr + size < addr)
       return nullptr;
+    for (const auto& h : holes_) {
+      if (addr < h.base + h.size && addr + size > h.base)
+        return nullptr;
+    }
     for (auto& r : regions_) {
       if (addr >= r.base && addr + size <= r.base + r.bytes.size() && (r.perm & perm) == perm)
         return &r;
@@ -62,6 +85,7 @@ class FakeMemory final : public platform::IMemory {
   }
 
   std::vector<Region> regions_;
+  std::vector<Hole> holes_;
 };
 
 }  // namespace gz::test
