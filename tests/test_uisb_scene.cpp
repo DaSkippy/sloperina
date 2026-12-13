@@ -1,5 +1,5 @@
 // Host test for the scene verbs' replies with no game: quest's index and stage checks at the edges
-// of the quest table, and warp's status before any warp.
+// of the quest table, and warp's status before any warp and its refusal of a map it doesn't list.
 #include <array>
 #include <cassert>
 #include <cstdio>
@@ -19,7 +19,8 @@ namespace {
 std::string quest(std::string_view args) {
   std::array<char, 256> buf{};
   StringSink out(buf);
-  assert(quests_feature().remote_quest(args, out));
+  const bool ok = quests_feature().remote_quest(args, out);
+  assert(ok || out.view().starts_with("err: "));
   return std::string(out.view());
 }
 
@@ -40,8 +41,13 @@ int main() {
   assert(quest("0 ") == "err: bad quest index or stage\n");
   assert(quest("0   ") == "err: bad quest index or stage\n");
   // in the table: no game here, so the stage can't be set
-  assert(quest(line(0, "Step1")) == "quest failed\n");
-  assert(quest(line(n - 1, "Step1")) == "quest failed\n");
+  assert(quest(line(0, "Step1")) == "err: quest failed\n");
+  assert(quest(line(n - 1, "Step1")) == "err: quest failed\n");
+  {  // which the verb returns as its failure
+    std::array<char, 64> buf{};
+    StringSink out(buf);
+    assert(!quests_feature().remote_quest(line(0, "Step1"), out));
+  }
   // past its end
   assert(quest(line(n, "Step1")) == "err: bad quest index or stage\n");
   assert(quest(line(n + 1, "Step1")) == "err: bad quest index or stage\n");
@@ -51,6 +57,10 @@ int main() {
 
   std::array<char, 64> buf{};
   StringSink out(buf);
+  assert(warp_feature().remote_warp("status", out) && out.view() == "none\n");
+  out.clear();  // a map the warp list doesn't have is refused before anything is started
+  assert(!warp_feature().remote_warp("zz 1 2", out) && out.view() == "err: warp: zz isn't a map of the warp list\n");
+  out.clear();
   assert(warp_feature().remote_warp("status", out) && out.view() == "none\n");
   std::puts("test_uisb_scene: ok");
   return 0;

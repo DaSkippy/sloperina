@@ -31,7 +31,9 @@ class AgeFeature final : public app::Feature {
   void prepare_warp() noexcept;
 
   void set_child(bool child) noexcept;
-  void reload_scene() noexcept;
+  // Reloads the current map at the age wanted; false when it can't (the notice says why) or the warp
+  // wasn't started.
+  bool reload_scene() noexcept;
   // The menus' "reload map": says so, reloads the map and closes the menu so it can be watched.
   void reload_map() noexcept;
   bool reload_map_as(int age) noexcept;

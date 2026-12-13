@@ -8,6 +8,7 @@
 
 #include "app/binds.hpp"
 #include "app/lang.hpp"
+#include "app/remote_args.hpp"
 #include "app/settings.hpp"
 #include "app/ui/builder.hpp"
 #include "core/string.hpp"
@@ -926,6 +927,8 @@ bool LevitateFeature::remote_levitate(std::string_view args, StringSink& out) no
     active = true;
   } else if (iequals(args, "off")) {
     drop();
+  } else if (!args.empty()) {
+    return app::reply_err(out, "levitate [on|off]");
   } else {
     enabled = true;
     if (active)

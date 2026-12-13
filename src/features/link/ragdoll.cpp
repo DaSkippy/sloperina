@@ -4,6 +4,7 @@
 #include <cstdio>
 
 #include "app/binds.hpp"
+#include "app/remote_args.hpp"
 #include "app/ui/builder.hpp"
 #include "core/string.hpp"
 #include "features/debug/freecam.hpp"
@@ -375,7 +376,9 @@ void RagdollFeature::on_menu(app::MenuBuilder& root) noexcept {
   });
 }
 
-bool RagdollFeature::remote_ragdoll(std::string_view /*args*/, StringSink& out) noexcept {
+bool RagdollFeature::remote_ragdoll(std::string_view args, StringSink& out) noexcept {
+  if (!args.empty())
+    return app::reply_err(out, "ragdoll takes no arguments");
   out.cat(set(true) ? "ragdoll=ok\n" : "err: ragdoll not started\n");
   return true;
 }

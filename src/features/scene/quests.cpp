@@ -2,6 +2,7 @@
 
 #include <array>
 
+#include "app/remote_args.hpp"
 #include "app/ui/builder.hpp"
 #include "core/hash.hpp"
 #include "core/string.hpp"
@@ -180,8 +181,9 @@ bool QuestsFeature::remote_quest(std::string_view args, StringSink& out) noexcep
     out.cat("err: bad quest index or stage\n");
     return true;
   }
-  const bool ok = set_stage(quests[*qi], murmur3(stage));
-  out.cat(ok ? "quest ok\n" : "quest failed\n");
+  if (!set_stage(quests[*qi], murmur3(stage)))
+    return app::reply_err(out, "quest failed");
+  out.cat("quest ok\n");
   return true;
 }
 

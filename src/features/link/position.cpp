@@ -443,7 +443,9 @@ bool PositionFeature::remote_pos(std::string_view args, StringSink& out) noexcep
     return true;
   }
   if (iequals(args, "load")) {
-    out.cat(load_now() ? "pos loaded\n" : "pos load failed\n");
+    if (!load_now())
+      return app::reply_err(out, "pos load failed");
+    out.cat("pos loaded\n");
     return true;
   }
   out.cat("err: pos <save|load>\n");

@@ -12,6 +12,7 @@
 #include "app/binds.hpp"
 #include "app/lang.hpp"
 #include "app/remote.hpp"
+#include "app/remote_args.hpp"
 #include "app/settings.hpp"
 #include "app/ui/builder.hpp"
 #include "app/ui/osk.hpp"
@@ -2009,8 +2010,9 @@ bool WatchesFeature::remote_watches(std::string_view args, StringSink& out) noex
 }
 
 bool WatchesFeature::remote_timer(std::string_view args, StringSink& out) noexcept {
-  if ((args == "start" && !timer_running_) || (args == "stop" && timer_running_) ||
-      (args != "start" && args != "stop" && args != "reset"))
+  if (!args.empty() && args != "start" && args != "stop" && args != "reset")
+    return app::reply_err(out, "timer [start|stop|reset]");
+  if (args.empty() || (args == "start" && !timer_running_) || (args == "stop" && timer_running_))
     toggle_timer();
   else if (args == "reset")
     reset_timer();

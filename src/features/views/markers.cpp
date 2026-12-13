@@ -9,6 +9,7 @@
 #include <span>
 
 #include "app/lang.hpp"
+#include "app/remote_args.hpp"
 #include "app/settings.hpp"
 #include "app/ui/builder.hpp"
 #include "app/ui/menu.hpp"
@@ -784,15 +785,18 @@ bool MarkersFeature::remote_markers(std::string_view args, StringSink& out) noex
     return true;
   }
   if (args == "save") {
-    out.cat(save_file(platform::sd_fs()) ? "ok" : "err");
+    if (!save_file(platform::sd_fs()))
+      return app::reply_err(out, "markers save failed");
+    out.cat("ok");
     return true;
   }
   if (args == "load") {
-    out.cat(load_file(platform::sd_fs()) ? "ok" : "err");
+    if (!load_file(platform::sd_fs()))
+      return app::reply_err(out, "markers load failed");
+    out.cat("ok");
     return true;
   }
-  out.cat("usage: markers <count|clear|save|load>");
-  return true;
+  return app::reply_err(out, "markers <count|clear|save|load>");
 }
 
 std::span<const app::FeatureVerb> MarkersFeature::remote_verbs() const noexcept {

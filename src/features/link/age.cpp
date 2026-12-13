@@ -4,6 +4,7 @@
 
 #include "app/binds.hpp"
 #include "app/lang.hpp"
+#include "app/remote_args.hpp"
 #include "app/ui/builder.hpp"
 #include "app/ui/menu.hpp"
 #include "core/hash.hpp"
@@ -141,7 +142,7 @@ constinit AgeFeature g_age{};
 
 void AgeFeature::reload_map() noexcept {
   render::post_noticef("reload map (%s)", wanted() == kAgeAdult ? "adult" : "child");
-  reload_scene();
+  (void)reload_scene();
   app::menu_system().set_open(false);  // so the reload can be watched
 }
 
@@ -264,20 +265,20 @@ void AgeFeature::prepare_warp() noexcept {
   force_age(override_age_, cur);
 }
 
-void AgeFeature::reload_scene() noexcept {
+bool AgeFeature::reload_scene() noexcept {
   auto gd = game::active_gamedata();
   const auto cur_map = gd ? gd->get_str(game::field::kCurrentMap) : std::nullopt;
   const int cur_age = current();
   if (!cur_map.has_value() || cur_map->empty() || cur_age < 0) {
     render::post_notice("can't reload: game data not found");
-    return;
+    return false;
   }
   const int target_age = wanted();
   FixedString<64> target_map{};
   if (!resolve_age_version(cur_map->view(), target_age, target_map)) {
     render::post_notice(target_age == kAgeChild ? "this map has no child version"
                                                 : "this map has no adult version");
-    return;
+    return false;
   }
 
   const auto last_start = gd->get_str(game::field::kReservedSpawn).value_or(FixedString<64>{});
@@ -288,7 +289,7 @@ void AgeFeature::reload_scene() noexcept {
   ReloadTarget target{};
   if (!pick_reload_target(target_map.view(), last_start.view(), false, target)) {
     render::post_notice("can't reload: no start point known for this map");
-    return;
+    return false;
   }
 
   if (target_age != cur_age) {
@@ -299,7 +300,7 @@ void AgeFeature::reload_scene() noexcept {
     apply_age(target_age);
   }
   wanted_age_ = kAgeNone;
-  (void)warp_feature().start_warp(target.map, target.spawn, target.has_starter, target.event, false);
+  return warp_feature().start_warp(target.map, target.spawn, target.has_starter, target.event, false);
 }
 
 bool AgeFeature::reload_map_as(int age) noexcept {
@@ -442,7 +443,8 @@ bool AgeFeature::remote_age(std::string_view args, StringSink& out) noexcept {
 }
 
 bool AgeFeature::remote_reload(std::string_view /*args*/, StringSink& out) noexcept {
-  reload_scene();
+  if (!reload_scene())
+    return app::reply_err(out, "reload failed");
   out.cat("reload ok\n");
   return true;
 }

@@ -72,13 +72,13 @@ watch zz 1 2 => ok: map=-
 watches => ok: watches=off|
 watches zz 1 2 => err: err: watches [on|off]|
 timer => ok: running
-timer zz 1 2 => ok: stopped
+timer zz 1 2 => err: err: timer [start|stop|reset]|
 warp => err: err: warp <map> <spawn>|
-warp zz 1 2 => ok: warp zz 1 2|
+warp zz 1 2 => err: err: warp: zz isn't a map of the warp list|
 eventskip => ok: eventskip: no event|
-eventskip zz 1 2 => ok: eventskip: no event|
+eventskip zz 1 2 => err: err: eventskip takes no arguments|
 skip => ok: eventskip: no event|
-skip zz 1 2 => ok: eventskip: no event|
+skip zz 1 2 => err: err: eventskip takes no arguments|
 time => err: err: time <seconds 0..86399|freeze>|
 time zz 1 2 => err: err: time <seconds 0..86399|freeze>|
 placer => ok: off
@@ -90,17 +90,17 @@ pos zz 1 2 => err: err: pos <save|load>|
 place => err: err: place: x y z, then the way to face in degrees (0 = +z) if not as now|
 place zz 1 2 => err: err: place: x y z, then the way to face in degrees (0 = +z) if not as now|
 levitate => ok: levitate=on|
-levitate zz 1 2 => ok: levitate=off|
+levitate zz 1 2 => err: err: levitate [on|off]|
 ragdoll => err: err: ragdoll not started|
-ragdoll zz 1 2 => err: err: ragdoll not started|
+ragdoll zz 1 2 => err: err: ragdoll takes no arguments|
 tpose => ok: tpose=on|
 tpose zz 1 2 => err: err: tpose [on|off]|
 hsstore => ok: hsstore=N/A|
 hsstore zz 1 2 => ok: hsstore=N/A|
 age => err: err: age <child|adult|override off|child|adult>|
 age zz 1 2 => err: err: age <child|adult|override off|child|adult>|
-reload => ok: reload ok|
-reload zz 1 2 => ok: reload ok|
+reload => err: err: reload failed|
+reload zz 1 2 => err: err: reload failed|
 lank => err: err: lank <off|lank|lonk>|
 lank zz 1 2 => err: err: lank <off|lank|lonk>|
 memfile => err: err: usage: memfile <save|load|slot|clear|status|fast|session|actors> [1-5]|
@@ -133,8 +133,8 @@ freecam => ok: freecam=on|
 freecam zz 1 2 => err: err: freecam [on|off]|
 spawn => err: err: spawn: an actor's name (as debug > actors lists it), then metres in front of Link (2 unless said)|
 spawn zz 1 2 => err: err: spawn: zz isn't one of the 1856 actors the game has|
-markers => ok: usage: markers <count|clear|save|load>
-markers zz 1 2 => ok: usage: markers <count|clear|save|load>
+markers => err: err: markers <count|clear|save|load>|
+markers zz 1 2 => err: err: markers <count|clear|save|load>|
 memview => ok: 0x0000000000000000
 memview zz 1 2 => ok: 0x0000000000000000
 flaglog => ok: flaglog=on|

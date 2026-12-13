@@ -5,6 +5,7 @@
 #include <optional>
 
 #include "app/binds.hpp"
+#include "app/remote_args.hpp"
 #include "app/ui/builder.hpp"
 #include "core/string.hpp"
 #include "game/world.hpp"
@@ -158,8 +159,10 @@ bool TimeOfDayFeature::remote_time(std::string_view args, StringSink& out) noexc
     out.cat(frozen ? "time frozen\n" : "time unfrozen\n");
     return true;
   }
-  if (auto secs = parse_u64(args, 10); secs.has_value()) {
-    out.cat(set_seconds(static_cast<f32>(*secs % 86400u)) ? "time ok\n" : "time failed\n");
+  if (auto secs = parse_u64(args, 10); secs.has_value() && *secs < 86400u) {
+    if (!set_seconds(static_cast<f32>(*secs)))
+      return app::reply_err(out, "time failed");
+    out.cat("time ok\n");
     return true;
   }
   out.cat("err: time <seconds 0..86399|freeze>\n");

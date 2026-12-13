@@ -3,6 +3,7 @@
 #include <array>
 
 #include "app/binds.hpp"
+#include "app/remote_args.hpp"
 #include "app/ui/builder.hpp"
 #include "app/ui/menu.hpp"
 #include "core/string.hpp"
@@ -90,7 +91,9 @@ void EventSkipFeature::on_menu(app::MenuBuilder& root) noexcept {
   });
 }
 
-bool EventSkipFeature::remote_eventskip(std::string_view /*args*/, StringSink& out) noexcept {
+bool EventSkipFeature::remote_eventskip(std::string_view args, StringSink& out) noexcept {
+  if (!args.empty())
+    return app::reply_err(out, "eventskip takes no arguments");
   out.cat(skip_now() ? "eventskip ok\n" : "eventskip: no event\n");
   return true;
 }
