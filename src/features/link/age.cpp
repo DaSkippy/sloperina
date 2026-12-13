@@ -442,10 +442,14 @@ bool AgeFeature::remote_age(std::string_view args, StringSink& out) noexcept {
   return true;
 }
 
-bool AgeFeature::remote_reload(std::string_view /*args*/, StringSink& out) noexcept {
+bool AgeFeature::remote_reload(std::string_view args, StringSink& out) noexcept {
+  if (!args.empty())
+    return app::reply_err(out, "reload takes no arguments");
   if (!reload_scene())
     return app::reply_err(out, "reload failed");
-  out.cat("reload ok\n");
+  // The game refused the reload's event: the warp waits for an exit instead.
+  out.cat(warp_feature().requested() ? "reload ok\n"
+                                     : "reload armed: the next exit Link takes reloads the map\n");
   return true;
 }
 

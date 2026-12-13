@@ -74,7 +74,7 @@ watches zz 1 2 => err: err: watches [on|off]|
 timer => ok: running
 timer zz 1 2 => err: err: timer [start|stop|reset]|
 warp => err: err: warp <map> <spawn>|
-warp zz 1 2 => ok: warp zz 1 2|
+warp zz 1 2 => err: err: warp zz 1 2: not started (game data not found)|
 eventskip => ok: eventskip: no event|
 eventskip zz 1 2 => err: err: eventskip takes no arguments|
 skip => ok: eventskip: no event|
@@ -100,7 +100,7 @@ hsstore zz 1 2 => ok: hsstore=N/A|
 age => err: err: age <child|adult|override off|child|adult>|
 age zz 1 2 => err: err: age <child|adult|override off|child|adult>|
 reload => err: err: reload failed|
-reload zz 1 2 => err: err: reload failed|
+reload zz 1 2 => err: err: reload takes no arguments|
 lank => err: err: lank <off|lank|lonk>|
 lank zz 1 2 => err: err: lank <off|lank|lonk>|
 memfile => err: err: usage: memfile <save|load|slot|clear|status|fast|session|actors> [1-5]|

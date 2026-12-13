@@ -58,8 +58,10 @@ int main() {
   std::array<char, 64> buf{};
   StringSink out(buf);
   assert(warp_feature().remote_warp("status", out) && out.view() == "none\n");
-  out.clear();  // a map the warp list doesn't have is passed on (houses, shops): no game here, so nothing starts
-  assert(warp_feature().remote_warp("zz 1 2", out) && out.view() == "warp zz 1 2\n");
+  out.clear();  // a map the warp list doesn't have is passed on (houses, shops); with no game here,
+                // neither the event nor the fallback can start, and the reply says so
+  assert(!warp_feature().remote_warp("zz 1 2", out) &&
+         out.view() == "err: warp zz 1 2: not started (game data not found)\n");
   out.clear();
   assert(warp_feature().remote_warp("status", out) && out.view() == "none\n");
   std::puts("test_scene_verbs: ok");

@@ -2,6 +2,7 @@
 
 #include <array>
 
+#include "app/remote_args.hpp"
 #include "app/settings.hpp"
 #include "app/ui/builder.hpp"
 #include "app/ui/menu.hpp"
@@ -286,8 +287,10 @@ bool WarpFeature::remote_warp(std::string_view args, StringSink& out) noexcept {
   const std::string_view map = sv_slice(args, 0, sp);
   const std::string_view spawn = trim_ascii(sv_slice(args, sp + 1));
   age_feature().prepare_warp();
-  (void)start_warp(map, spawn, true, {}, false);
-  out.cat("warp ", map, " ", spawn, "\n");
+  if (!start_warp(map, spawn, true, {}, false))
+    return app::reply_err(out, "warp ", map, " ", spawn, ": not started (game data not found)");
+  // The game refused the warp's event: it waits for an exit instead.
+  out.cat("warp ", map, " ", spawn, requested() ? "\n" : " armed: the next exit Link takes leads there\n");
   return true;
 }
 
