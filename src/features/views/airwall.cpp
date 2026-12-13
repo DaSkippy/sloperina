@@ -512,8 +512,8 @@ void AirwallFeature::on_overlay(render::Overlay3D& ov) noexcept {
     const bool area = w.kind == kKindVoids, scene = area && !area_xray;
     const WallGeo& geo = g.walls[i];
     ov.begin_group();
-    for (usize e = geo.first_edge; e < static_cast<usize>(geo.first_edge) + geo.n_edges; ++e)
-      ov.line(g.points[g.edges[e][0]], g.points[g.edges[e][1]], col, scene, kLineW);
+    for (const auto& [from, to] : std::span(g.edges).subspan(geo.first_edge, geo.n_edges))
+      ov.line(g.points[from], g.points[to], col, scene, kLineW);
     if (area)
       add_wall_faces(ov, i, render::palette::with_alpha(col, render::palette::kFaceAlpha), scene);
   }
