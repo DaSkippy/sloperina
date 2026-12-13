@@ -100,8 +100,7 @@ struct Info {
   u32 at = 0;
   DrownKind kind = kDrownNone;
   uptr ctrl = 0, unit = 0, back_unit = 0;  // a horse's counters are its return unit's
-  std::array<Counter, kNodesMax> counters{};
-  usize n_counters = 0;
+  FixedVec<Counter, kNodesMax> counters{};
 
   uptr counting_unit() const noexcept { return kind == kDrownHorse ? back_unit : unit; }
 };
@@ -229,14 +228,13 @@ void find_counters(const game::GameEnv& env, Info& in, uptr unit) noexcept {
   if (!env.mem->read_bytes(unit, bytes))
     return;
   const usize words = span / 8;
-  for (usize w = 0; w < words && in.n_counters < kNodesMax; ++w) {
+  for (usize w = 0; w < words && !in.counters.full(); ++w) {
     if (g_scan[w] != frames && g_scan[w] != generic)
       continue;
     const uptr node = unit + w * 8;
     if (!mapped(env, node, 0x58) || env.read_ptr(node + kNodeUnit) != unit)
       continue;
-    Counter& c = in.counters[in.n_counters++];
-    c = Counter{.last = -1.0f, .quiet = 1000};
+    Counter& c = *in.counters.emplace_back(Counter{.last = -1.0f, .quiet = 1000});
     c.node = node;
     c.index = env.mem->read<u16>(node + kNodeIndex).value_or(0);
     c.frames = g_scan[w] == frames;
@@ -332,7 +330,7 @@ void reset_watch_history(uptr actor) noexcept {
   for (auto& i : g.infos)
     if (actor && i.actor == actor) {
       i.at = 0;
-      for (usize c = 0; c < i.n_counters; ++c)
+      for (usize c = 0; c < i.counters.size(); ++c)
         i.counters[c].last = -1, i.counters[c].quiet = 1000;
     }
 }
@@ -375,7 +373,7 @@ void watch_step(const game::GameEnv& env) noexcept {
   const uptr unit = in->counting_unit();
   int locked_slot = -1;
   if (g.locked && g.lock_index >= 0) {
-    for (usize i = 0; i < in->n_counters; ++i) {
+    for (usize i = 0; i < in->counters.size(); ++i) {
       Counter& c = in->counters[i];
       if (c.index == g.lock_index && counter_ok(env, c, unit) &&
           env.mem->write<f32>(c.node + kCountNow, g.lock_value)) {
@@ -387,7 +385,7 @@ void watch_step(const game::GameEnv& env) noexcept {
     }
   }
   int best = -1;
-  for (usize i = 0; i < in->n_counters; ++i) {
+  for (usize i = 0; i < in->counters.size(); ++i) {
     Counter& c = in->counters[i];
     if (static_cast<int>(i) == locked_slot) {
       best = static_cast<int>(i);
@@ -411,7 +409,7 @@ void watch_step(const game::GameEnv& env) noexcept {
   }
   // A jump's air time runs inside the jump: the jump it is.
   if (locked_slot < 0 && best >= 0 && in->kind == kDrownCucco && in->counters[best].index == kCuccoJumpAir)
-    for (usize i = 0; i < in->n_counters; ++i)
+    for (usize i = 0; i < in->counters.size(); ++i)
       if (in->counters[i].index == kCuccoJump && in->counters[i].quiet <= 1)
         best = static_cast<int>(i);
   if (g.locked && g.lock_index < 0 && best >= 0) {
@@ -433,7 +431,7 @@ void watch_step(const game::GameEnv& env) noexcept {
 
 // A counter's frames left by its node index (whole: its length instead), or fallback.
 f32 left_of(const game::GameEnv& env, const Info& in, int index, f32 fallback, bool whole) noexcept {
-  for (usize i = 0; i < in.n_counters; ++i)
+  for (usize i = 0; i < in.counters.size(); ++i)
     if (in.counters[i].index == index) {
       f32 left = 0, len = 0;
       if (!counter_read(env, in, in.counters[i], left, len))
@@ -660,7 +658,7 @@ bool DrownViewFeature::lock_set(bool on) noexcept {
     return false;
   g.locked = true;
   g.lock_index = -1;
-  if (g.active >= 0 && static_cast<usize>(g.active) < in->n_counters &&
+  if (g.active >= 0 && static_cast<usize>(g.active) < in->counters.size() &&
       counter_ok(env, in->counters[g.active], in->counting_unit())) {
     const Counter& c = in->counters[g.active];
     g.lock_index = c.index;
@@ -765,17 +763,17 @@ bool DrownViewFeature::address(uptr& addr, bool& is_f32) noexcept {
     return false;
   const uptr unit = in->counting_unit();
   is_f32 = true;
-  if (g.active >= 0 && static_cast<usize>(g.active) < in->n_counters &&
+  if (g.active >= 0 && static_cast<usize>(g.active) < in->counters.size() &&
       counter_ok(env, in->counters[g.active], unit)) {
     addr = in->counters[g.active].node + kCountNow;
     return true;
   }
-  for (usize i = 0; i < in->n_counters; ++i)
+  for (usize i = 0; i < in->counters.size(); ++i)
     if (g.last_index >= 0 && in->counters[i].index == g.last_index && counter_ok(env, in->counters[i], unit)) {
       addr = in->counters[i].node + kCountNow;
       return true;
     }
-  for (usize i = 0; i < in->n_counters; ++i)
+  for (usize i = 0; i < in->counters.size(); ++i)
     if (counter_ok(env, in->counters[i], unit)) {
       addr = in->counters[i].node + kCountNow;
       return true;
@@ -953,14 +951,14 @@ void DrownViewFeature::dump(uptr actor) noexcept {
       "%.2f %.2f %.2f, respawn %d at %.2f %.2f %.2f",
       static_cast<unsigned long>(actor), in ? static_cast<int>(in->kind) : -1,
       static_cast<unsigned long>(in ? in->ctrl : 0), static_cast<unsigned long>(in ? in->unit : 0),
-      static_cast<unsigned long>(in ? in->back_unit : 0), in ? static_cast<int>(in->n_counters) : 0,
+      static_cast<unsigned long>(in ? in->back_unit : 0), in ? static_cast<int>(in->counters.size()) : 0,
       static_cast<double>(home.x), static_cast<double>(home.y), static_cast<double>(home.z),
       has_warp ? "yes" : "no", static_cast<double>(warp.x), static_cast<double>(warp.y),
       static_cast<double>(warp.z), static_cast<int>(at), static_cast<double>(p.x), static_cast<double>(p.y),
       static_cast<double>(p.z));
   if (!in || in->kind == kDrownNone)
     return;
-  for (usize i = 0; i < in->n_counters; ++i) {
+  for (usize i = 0; i < in->counters.size(); ++i) {
     f32 left = -1, len = -1;
     (void)counter_read(env, *in, in->counters[i], left, len);
     platform::log_printf("aidump:  counter node %u (%s) %#lx: %.1f left of %.1f",
