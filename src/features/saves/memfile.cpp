@@ -211,10 +211,7 @@ bool mapped(uptr addr, usize n, bool write = false) noexcept {
 bool bytes_equal(const void* a, const void* b, usize n) noexcept { return std::memcmp(a, b, n) == 0; }
 
 bool finite_vec3(const std::array<f32, 3>& v) noexcept {
-  for (const f32 f : v)
-    if (!(f == f) || f > 1e30f || f < -1e30f)
-      return false;
-  return true;
+  return std::ranges::all_of(v, [](f32 f) { return f == f && f <= 1e30f && f >= -1e30f; });
 }
 
 uptr link_actor() noexcept { return g_hooks && g_hooks->link_actor ? g_hooks->link_actor() : game::link_actor(); }
