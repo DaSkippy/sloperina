@@ -704,7 +704,7 @@ void MenuSystem::ensure_valid_cursor(MenuPage& p) noexcept {
   if (p.cursor >= list_end)
     p.cursor = list_end - 1;
   if (!is_selectable(p.items[p.cursor])) {
-    // Master menu_refresh: search down from previous cursor, then fall back up.
+    // A row that can't be chosen: the next one down that can, else the nearest one up.
     const usize from = p.cursor;
     bool found = false;
     for (usize i = from; i < list_end && !found; ++i) {

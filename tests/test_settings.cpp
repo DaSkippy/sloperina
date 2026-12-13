@@ -349,7 +349,7 @@ void test_full_0018_file() {
   core_settings().menu_opacity = 80;
   run_frames(fs, 120, false);
   assert(fs.read_text(kSettingsPath) == kFull0018Ini);
-  // gz's pixel font (menu_style=1) is no longer offered: read as the game's style, written as 0.
+  // menu_style=1 (gz's pixel font) isn't offered: it is read as the game's style and written as 0.
   std::string style1(kFull0018Ini);
   style1.replace(style1.find("menu_style=0\n"), 13, "menu_style=1\n");
   put(fs, kSettingsPath, style1);
