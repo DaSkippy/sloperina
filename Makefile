@@ -78,13 +78,21 @@ all: $(BINDIR)/$(SUBSDK) $(PATCHES)
 
 patches: $(PATCHES)
 
-$(OBJDIR)/build_info.hpp: VERSION FORCE
+# Each is rewritten only when its text changes, so a unit is rebuilt only when what it includes changed: a new
+# PACKAGE_VERSION rebuilds the units that include build_version.hpp (core/version.hpp), not the whole tree.
+$(OBJDIR)/build_version.hpp: VERSION FORCE
+	@mkdir -p $(@D)
+	@{ printf '#pragma once\n'; \
+	  printf 'inline constexpr const char kBuildVersion[] = "%s";\n' "$(PACKAGE_VERSION)"; } > $@.tmp
+	@cmp -s $@.tmp $@ || mv $@.tmp $@; rm -f $@.tmp
+
+$(OBJDIR)/build_info.hpp: FORCE | $(OBJDIR)/build_version.hpp
 	@mkdir -p $(@D)
 	@d=$$(LC_ALL=C date +%-d); \
 	case $$d in 11|12|13) o=th;; *1) o=st;; *2) o=nd;; *3) o=rd;; *) o=th;; esac; \
 	{ printf '#pragma once\n'; \
-	  printf 'inline constexpr const char* kBuildWhen = "%s%s %s";\n' "$$d" "$$o" "$$(LC_ALL=C date +'%B, %Y')"; \
-	  printf 'inline constexpr const char* kBuildVersion = "%s";\n' "$(PACKAGE_VERSION)"; } > $@.tmp
+	  printf '#include "core/version.hpp"\n'; \
+	  printf 'inline constexpr const char* kBuildWhen = "%s%s %s";\n' "$$d" "$$o" "$$(LC_ALL=C date +'%B, %Y')"; } > $@.tmp
 	@cmp -s $@.tmp $@ || mv $@.tmp $@; rm -f $@.tmp
 FORCE:
 

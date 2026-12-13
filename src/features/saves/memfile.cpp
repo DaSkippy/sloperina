@@ -18,6 +18,7 @@
 #include "app/runtime.hpp"
 #include "core/math.hpp"
 #include "core/string.hpp"
+#include "core/version.hpp"
 #include "features/link/age.hpp"
 #include "features/saves/memfile_actors.hpp"
 #include "features/scene/eventskip.hpp"
@@ -38,10 +39,6 @@
 
 #include "game/generated/flagnames.h"
 #include "game/generated/memfilefields.h"
-
-#ifndef PACKAGE_VERSION
-#define PACKAGE_VERSION "unknown"
-#endif
 
 namespace gz::features {
 
@@ -1846,7 +1843,7 @@ bool MemfileFeature::export_slot(usize idx, platform::IFileSystem& fs, std::stri
     render::post_noticef("%s is already a memfile on the SD card", nbuf.c_str());
     return false;
   }
-  auto buf = encode_szm_alloc(store().slots[idx], name, active_game_version(), PACKAGE_VERSION, g_memfile_pool);
+  auto buf = encode_szm_alloc(store().slots[idx], name, active_game_version(), kBuildVersion, g_memfile_pool);
   if (!buf) {
     render::post_notice("not enough memory to export that memfile");
     return false;

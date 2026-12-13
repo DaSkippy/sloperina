@@ -12,6 +12,7 @@
 #include "app/runtime.hpp"
 #include "app/settings.hpp"
 #include "core/alloc.hpp"
+#include "core/version.hpp"
 #include "app/ui/builder.hpp"
 #include "features/views/savepos.hpp"
 #include "game/env.hpp"
@@ -24,10 +25,6 @@
 #include "render/cpu_ui.hpp"
 
 #include "game/generated/flagnames.h"
-
-#ifndef PACKAGE_VERSION
-#define PACKAGE_VERSION "dev"
-#endif
 
 namespace gz::features {
 
@@ -389,7 +386,7 @@ void add_start_row(Sink& out) noexcept {
   std::snprintf(note.data(), note.size(),
                 "sloperinaGZ %s on game %.*s: watching %d fields (Bool %d; Int %d; Enum %d; Float %d; "
                 "String %d)",
-                PACKAGE_VERSION, static_cast<int>(version.size()), version.data(),
+                kBuildVersion, static_cast<int>(version.size()), version.data(),
                 static_cast<int>(g.fields.size() + g.strings.size()),
                 g.n_by_kind[kind_index(game::GdKind::Bool)], g.n_by_kind[kind_index(game::GdKind::Int)],
                 g.n_by_kind[kind_index(game::GdKind::Enum)], g.n_by_kind[kind_index(game::GdKind::Float)],
