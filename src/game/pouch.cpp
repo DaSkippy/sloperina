@@ -23,7 +23,7 @@ struct PouchName {
   char buf[0x80];
 
   void set(std::string_view item) noexcept {
-    const usize n = item.size() < sizeof(buf) - 1 ? item.size() : sizeof(buf) - 1;
+    const usize n = std::min(item.size(), sizeof(buf) - 1);
     if (n > 0)
       memcpy(buf, item.data(), n);
     buf[n] = '\0';
