@@ -188,11 +188,9 @@ class RemoteController {
   bool direct_stuck_ = false;  // the same for remote_cmd.txt
   u32 poll_calls_ = 0;
   u32 polls_ = 0;  // looks without cmd.txt since remote_cmd.txt was last looked for
-  // The direct answer: remote_out.txt holds its start (what follows is added), its script is still
-  // to be written out, and remote_out.txt has its line "end".
-  bool direct_written_ = false;
-  bool direct_open_ = false;
-  bool direct_ended_ = false;
+  bool direct_written_ = false;  // remote_out.txt has the direct answer's start: the rest is added
+  bool direct_open_ = false;     // the direct script isn't done and written out yet
+  bool direct_ended_ = false;    // remote_out.txt has the direct answer's line "end"
   FixedString<24> tag_{};
   std::array<RepeatFrame, kRepeatDepth> repeats_{};
   std::array<remote::Condition, kRepeatDepth> repeat_conds_{};
