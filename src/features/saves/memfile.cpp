@@ -981,7 +981,7 @@ bool pool_would_fit_reclaiming(usize n, const MemfileSlot& reclaim) noexcept {
       reclaim.save_buf.data(), reclaim.s_scalars.data(), reclaim.s_strs.data(),       reclaim.actors.data(),
       reclaim.actor_bb.data(), reclaim.cuccos.data(),    reclaim.held.actor_bb.data(), reclaim.held.ai_bb.data()};
   return g_memfile_pool.would_fit(n, [&](const void* p) noexcept {
-    return std::find(bufs.begin(), bufs.end(), p) != bufs.end();
+    return std::ranges::contains(bufs, p);
   });
 }
 
