@@ -929,6 +929,26 @@ int main() {
     // until the trace ends or fills the buffer)
     assert(direct_run("trace 100\n", 50) == "1 ok trace 100\n");
     assert(direct_run("trace off\n", 0) == "1 ok trace 0\n");
+    // ... a refused one starts a new file too: the trace's lines that were waiting are left out, and
+    // those that come after it follow it and a line "end"
+    {
+      (void)g_fs.fs.delete_file(kRemoteOutPath);
+      const std::string_view trace = "trace 300\n";
+      assert(g_fs.fs.write_file(kRemoteCmdPath, {reinterpret_cast<const u8*>(trace.data()), trace.size()}));
+      while (g_fs.fs.exists(kRemoteCmdPath))
+        frame();
+      assert(g_fs.fs.read_text(kRemoteOutPath) == "1 ok trace 300\n");
+      const std::string big(RemoteController::kScriptMax + 10, 'x');
+      assert(g_fs.fs.write_file(kRemoteCmdPath, {reinterpret_cast<const u8*>(big.data()), big.size()}));
+      usize before = 0;  // the trace's lines up to the frame it's refused in, that one's included
+      for (; g_fs.fs.exists(kRemoteCmdPath); ++before)
+        frame();
+      for (int i = 0; i < 310; ++i)
+        frame();
+      assert(before > 0 && traced_answer(g_fs.fs.read_text(kRemoteOutPath),
+                                         {"0 err remote_cmd.txt is over 65535 bytes: not run"},
+                                         300 - before));
+    }
   }
   {
     std::string script, want;

@@ -988,7 +988,8 @@ void RemoteController::start_script(usize len) noexcept {
 // Takes remote_cmd.txt if there is one (the direct protocol). An empty one is left alone: its sender
 // may not have written it yet. One too long to run, that can't be read or that can't be deleted isn't
 // run, and is answered with why. One that can't be deleted is answered once, not again while it stays;
-// each look tries the delete again, and once it works the file is taken as any other.
+// each look tries the delete again, and once it works the file is taken as any other. Returns whether
+// it took a file, run or answered.
 bool RemoteController::load_direct(platform::IFileSystem& fs) noexcept {
   auto n = fs.read_file(kRemoteCmdPath, bytes_of(script_.data(), script_.size() - 1));
   if (!n.has_value() && n.error() == platform::FsError::NotFound) {
@@ -1001,6 +1002,7 @@ bool RemoteController::load_direct(platform::IFileSystem& fs) noexcept {
   if (!deleted && direct_stuck_)
     return false;
   direct_stuck_ = !deleted;
+  flush(fs);  // what the last script left (a trace's lines) goes where that script's answer went
   if (!deleted || !n.has_value()) {
     FixedString<64> text;
     if (!deleted)
@@ -1010,9 +1012,8 @@ bool RemoteController::load_direct(platform::IFileSystem& fs) noexcept {
     else
       text.cat("remote_cmd.txt can't be read: not run");
     refuse_direct(fs, text.view());
-    return false;
+    return true;
   }
-  flush(fs);  // what the last script left (a trace's lines) goes where that script's answer went
   direct_ = true;
   direct_written_ = false;
   direct_open_ = true;
@@ -1025,7 +1026,7 @@ bool RemoteController::load_direct(platform::IFileSystem& fs) noexcept {
 
 // Written to remote_out.txt at once, not through out_: what a cmd.txt script has written or still
 // writes (a trace's lines) goes on to out.txt, under its own line number and tag. Lines of a direct
-// script's trace that come later are added behind it.
+// script's trace that come later are added behind it and a line "end".
 void RemoteController::refuse_direct(platform::IFileSystem& fs, std::string_view text) noexcept {
   FixedString<96> line;
   line.cat("0 err ", text);
