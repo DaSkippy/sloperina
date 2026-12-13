@@ -156,8 +156,10 @@ HOST_LIB_OBJS         = $(patsubst %.cpp,$(HOST_OBJDIR)/host_lib/%.o,$(HOST_LIB_
 HOST_LIB_ARCHIVE      = $(HOST_OBJDIR)/host_lib/libhost.a
 # Switch-only units whose logic a suite tests on the host against fakes of what they call (the SDK,
 # the IPC transport, the GOT): built like the host library, linked only into the suite named here.
-HOST_SEAM_OBJS        = $(HOST_OBJDIR)/host_lib/$(SRCDIR)/platform/fs.o
+HOST_SEAM_OBJS        = $(HOST_OBJDIR)/host_lib/$(SRCDIR)/platform/fs.o \
+                        $(HOST_OBJDIR)/host_lib/$(SRCDIR)/render/gpu/gpu_menu.o
 $(HOST_OBJDIR)/tests/test_fs_adapter: $(HOST_OBJDIR)/host_lib/$(SRCDIR)/platform/fs.o
+$(HOST_OBJDIR)/tests/test_gpu_menu: $(HOST_OBJDIR)/host_lib/$(SRCDIR)/render/gpu/gpu_menu.o
 .SECONDARY: $(HOST_LIB_OBJS) $(HOST_SEAM_OBJS)
 
 $(HOST_OBJDIR)/host_lib/%.o: %.c
@@ -207,8 +209,11 @@ test-run: $(TEST_BINS)
 	@for t in $(TEST_BINS); do echo "=== $$t ==="; $$t || exit 1; done
 
 # The suites built in their own object tree with AddressSanitizer and UndefinedBehaviorSanitizer; any
-# finding stops the suite with an error.
-ASAN_FLAGS            = -O1 -g -fno-omit-frame-pointer -fsanitize=address,undefined -fno-sanitize-recover=all
+# finding stops the suite with an error. GCC's null, nonnull-attribute and returns-nonnull-attribute
+# checks make a global's address non-constant (builds.hpp's static_asserts fail), so they are left out;
+# ASan still stops on a null access.
+ASAN_FLAGS            = -O1 -g -fno-omit-frame-pointer -fsanitize=address,undefined \
+                        -fno-sanitize=null,nonnull-attribute,returns-nonnull-attribute -fno-sanitize-recover=all
 test-asan:
 	@ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=print_stacktrace=1 \
 	  $(MAKE) --no-print-directory test-run HOST_OBJDIR=$(OBJDIR)/asan HOST_SANFLAGS="$(ASAN_FLAGS)"
