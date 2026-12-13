@@ -42,6 +42,7 @@ constexpr i32 kFireHoldMax = 60000;
 constexpr usize kResultMax = 512;   // a result's "<line> ok|err <text>"
 constexpr usize kOutLineMax = 480;  // a line of out.txt, its frame and tag included
 constexpr usize kActorsMax = 24;
+constexpr usize kTagHeadMax = 1024;  // the start of a cmd.txt that isn't run, read for its id line
 
 constexpr bool is_space(char c) noexcept { return c == ' ' || c == '\t' || c == '\r'; }
 
@@ -1030,14 +1031,17 @@ void RemoteController::poll(platform::IFileSystem& fs) noexcept {
     read = n.has_value();
     got = n.value_or(0);
   }
-  // The tag a script that can't run is answered under, from its start if the whole can't be read.
-  std::array<char, 128> head{};
+  // The tag a script that can't run is answered under: if the whole can't be read, from the whole
+  // lines of its first kTagHeadMax bytes (read into script_, as it won't be run).
   FixedString<24> tag;
   if (fits && read) {
     tag.assign(script_tag(std::string_view(script_.data(), got)));
   } else {
-    const auto n = fs.read_at(*file, 0, bytes_of(head.data(), head.size()));
-    tag.assign(script_tag(std::string_view(head.data(), n.value_or(0))));
+    const usize n = fs.read_at(*file, 0, bytes_of(script_.data(), kTagHeadMax)).value_or(0);
+    std::string_view head(script_.data(), n);
+    if (n == kTagHeadMax)
+      head = sv_slice(head, 0, head.rfind('\n'));
+    tag.assign(script_tag(head));
   }
   fs.close_file(*file);
   if (stuck_)

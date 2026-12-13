@@ -611,6 +611,21 @@ int main() {
   assert(!cmd_there() && !rc.running());
   out_has(" big 0 err cmd.txt is over 65535 bytes: not run\n");
   out_has(" big end\n");
+  // ... its id line found after comments, within its first 1024 bytes
+  clear_out();
+  send("# " + std::string(300, 'c') + "\n\n# " + std::string(500, 'c') + "\nid far\n" +
+       std::string(RemoteController::kScriptMax, 'x'));
+  for (u32 i = 0; i < 2 * RemoteController::kPollCalls; ++i)
+    frame();
+  out_has(" far 0 err cmd.txt is over 65535 bytes: not run\n");
+  out_has(" far end\n");
+  // ... and not from a line cut at its 1024th byte
+  clear_out();
+  send(std::string(1018, '\n') + "id cutoff\n" + std::string(RemoteController::kScriptMax, 'x'));
+  for (u32 i = 0; i < 2 * RemoteController::kPollCalls; ++i)
+    frame();
+  out_has(" - 0 err cmd.txt is over 65535 bytes: not run\n");
+  out_has(" - end\n");
   clear_out();
   g_fs.cmd_locked = true;
   send("echo twice\n");
