@@ -991,11 +991,13 @@ bool RemoteController::load_direct(platform::IFileSystem& fs) noexcept {
   if (n.has_value() ? *n == 0 : n.error() == platform::FsError::NotFound)
     return false;
   (void)fs.delete_file(kRemoteCmdPath);
+  flush(fs);  // what the last script left (a trace's lines) goes where that script's answer went
   direct_ = true;
-  direct_spilled_ = false;
+  direct_written_ = false;
+  direct_open_ = true;
+  direct_ended_ = false;
   line_no_ = 0;
   tag_.assign("-");
-  out_.clear();
   if (!n.has_value()) {
     FixedString<64> text;
     if (n.error() == platform::FsError::BufferTooSmall)
@@ -1047,6 +1049,7 @@ void RemoteController::poll(platform::IFileSystem& fs) noexcept {
   fs.close_file(*file);
   if (stuck_)
     return;
+  flush(fs);  // what the last script left (a trace's lines) goes where that script's answer went
   direct_ = false;
   line_no_ = 0;
   tag_.assign("-");
@@ -1150,27 +1153,40 @@ void RemoteController::flush(platform::IFileSystem& fs) noexcept {
     out_.clear();
     return;
   }
-  // Written once the script is done, or in parts when the next line might not fit: the first part
-  // replaces remote_out.txt, any later part is appended.
+  // The script's answer, written once the script is done, or in parts when the next line might not
+  // fit. The first write of an answer replaces remote_out.txt; everything after it is added.
   if (running_ && out_.size() <= kDirectShortMax)
     return;
   const auto write = [&](std::string_view text) noexcept {
-    if (direct_spilled_) {
+    if (direct_written_) {
       (void)platform::append_file(fs, kRemoteOutPath, bytes_of_text(text));
     } else {
       (void)fs.create_dir(kSettingsDir);
       (void)fs.write_file(kRemoteOutPath, bytes_of_text(text));
-      direct_spilled_ = true;
+      direct_written_ = true;
     }
   };
-  // An answer longer than kDirectShortMax, in one part or several (only such an answer is written in
-  // parts), ends with a line "end", so a reader can tell it's whole.
-  const bool long_answer = direct_spilled_ || out_.size() > kDirectShortMax;
-  if (!out_.empty())
+  if (direct_open_) {
+    // An answer longer than kDirectShortMax, in one part or several (only such an answer is written
+    // in parts), ends with a line "end", so a reader can tell it's whole.
+    const bool long_answer = direct_written_ || out_.size() > kDirectShortMax;
+    if (!out_.empty())
+      write(out_.view());
+    if (!running_) {
+      if (long_answer)
+        write("end\n");
+      direct_open_ = false;
+      direct_ended_ = long_answer;
+    }
+  } else if (!out_.empty()) {
+    // Lines that come after the script has ended (a trace going on) are added behind the answer's end
+    // line, which a shorter answer gets here.
+    if (!direct_ended_) {
+      write("end\n");
+      direct_ended_ = true;
+    }
     write(out_.view());
-  if (!running_ && long_answer)
-    write("end\n");
-  direct_spilled_ = running_;
+  }
   out_.clear();
 }
 

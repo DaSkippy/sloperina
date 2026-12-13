@@ -19,7 +19,9 @@ namespace gz::app {
 // Direct protocol: every line of remote_cmd.txt runs, its results ("<line> ok|err <text>")
 // overwrite remote_out.txt once the script is done (an answer longer than the reply buffer is written
 // as it fills, the first part replacing remote_out.txt and the rest appended). An answer longer than
-// RemoteController::kDirectShortMax bytes ends with a line "end".
+// RemoteController::kDirectShortMax bytes ends with a line "end". Lines that come after the script
+// has ended (a trace going on) are added after the answer and a line "end", until the next
+// remote_cmd.txt.
 inline constexpr std::string_view kRemoteCmdPath = platform::sd_path<"remote_cmd.txt">();
 inline constexpr std::string_view kRemoteOutPath = platform::sd_path<"remote_out.txt">();
 // tools/remote.py protocol: "id <tag>" then lines; results are appended to out.txt as
@@ -183,7 +185,11 @@ class RemoteController {
   bool stuck_ = false;     // cmd.txt couldn't be deleted: said once, not run again and again
   u32 poll_calls_ = 0;
   u32 polls_ = 0;  // looks without cmd.txt since remote_cmd.txt was last looked for
-  bool direct_spilled_ = false;  // remote_out.txt already holds the start of this answer
+  // The direct answer: remote_out.txt holds its start (what follows is added), its script is still
+  // to be written out, and remote_out.txt has its line "end".
+  bool direct_written_ = false;
+  bool direct_open_ = false;
+  bool direct_ended_ = false;
   FixedString<24> tag_{};
   std::array<RepeatFrame, kRepeatDepth> repeats_{};
   std::array<remote::Condition, kRepeatDepth> repeat_conds_{};

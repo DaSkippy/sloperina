@@ -2,6 +2,7 @@
 #include <cassert>
 #include <cstdio>
 #include <string>
+#include <vector>
 
 #include "app/binds.hpp"
 #include "app/remote.hpp"
@@ -795,9 +796,51 @@ int main() {
     assert(direct_run(script, 3) == want + "end\n" && !rc.running());
   }
   {
-    // a trace going on after the script: the answer is written when the script ends
-    const std::string got = direct_run("trace 500\nwait 2\n# done\n", 4);
-    assert(!rc.running() && got.starts_with("1 ok trace 500\n2 ok wait 2\n"));
+    // A trace going on after the script: the answer is written when the script ends, and the
+    // trace's later lines are added after it and one line "end" (which a short answer gets then),
+    // not written over it. `results` are the answer's lines other than the trace's, in order.
+    const auto traced_answer = [](const std::string& file, const std::vector<std::string>& results,
+                                  usize traces) {
+      std::vector<std::string> other;
+      usize traced = 0, after_end = 0;
+      bool ended = false;
+      for (usize at = 0; at < file.size();) {
+        const usize nl = file.find('\n', at);
+        assert(nl != std::string::npos);  // every line whole
+        const std::string line = file.substr(at, nl - at);
+        at = nl + 1;
+        if (line.find(" t y=") != std::string::npos) {
+          ++traced;
+          after_end += ended ? 1 : 0;
+          continue;
+        }
+        assert(!ended);  // nothing but the trace after the end line
+        other.push_back(line);
+        ended = line == "end";
+      }
+      std::vector<std::string> want = results;
+      want.push_back("end");
+      return other == want && traced == traces && after_end > 0;
+    };
+    std::string got = direct_run("trace 30\nwait 2\n# done\n", 40);
+    assert(!rc.running() && got.starts_with("1 ok trace 30\n"));
+    assert(traced_answer(got, {"1 ok trace 30", "2 ok wait 2"}, 30));
+    // ... a trace far longer than the reply buffer, its lines added in parts
+    got = direct_run("trace 500\nwait 2\n# done\n", 510);
+    assert(got.size() > 3 * RemoteController::kOutMax);
+    assert(traced_answer(got, {"1 ok trace 500", "2 ok wait 2"}, 500));
+    // ... after an answer that has its own end line: that one stays where it is, and is the only one
+    std::string script = "trace 20\n";
+    std::vector<std::string> results = {"1 ok trace 20"};
+    for (int i = 2; i <= 63; ++i) {
+      script += "echo " + std::string(118, 'q') + "\n";
+      results.push_back(std::to_string(i) + " ok " + std::string(118, 'q'));
+    }
+    got = direct_run(script, 30);
+    assert(got.size() > RemoteController::kDirectShortMax && traced_answer(got, results, 20));
+    // ... until the next remote_cmd.txt, which starts a new file without the old trace's lines (held
+    // until the trace ends or fills the buffer)
+    assert(direct_run("trace 100\n", 50) == "1 ok trace 100\n");
     assert(direct_run("trace off\n", 0) == "1 ok trace 0\n");
   }
   {
