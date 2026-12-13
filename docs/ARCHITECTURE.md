@@ -95,7 +95,8 @@ src/
 │   ├── triple_buffer.hpp         # Lock-free, all-zero .bss TripleBuffer<T> (game-thread -> render-thread)
 │   ├── state_machine.hpp         # Overloaded visitor helper & FrameTimer
 │   ├── fn_ref.hpp                # FnRef<R(Args...)>: non-owning callable reference (C++26 function_ref, trimmed)
-│   └── jump.hpp                  # Longjmp escape hatch for C third_party (zstd, stb_truetype)
+│   ├── jump.hpp                  # Longjmp escape hatch for C third_party (zstd, stb_truetype)
+│   └── version.hpp               # kBuildVersion, from obj/build_version.hpp that the Makefile writes ("unknown" on the host)
 │
 ├── platform/                     # Layer 1: Horizon OS & Switch 2 runtime boundary
 │   ├── crt0.S                    # MOD0 header & __nx_module_runtime

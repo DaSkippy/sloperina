@@ -43,7 +43,9 @@ make test
 ```
 
 `make test` checks the layer boundaries (`make check-layers`: no `features/` include of `platform/got.hpp`,
-`svc.hpp` or `nn_sdk.hpp`, no lower layer including a higher one), compiles every Switch-only unit on the host with
+`svc.hpp` or `nn_sdk.hpp`, no lower layer including a higher one), checks that `lang/template.json` is what
+`tools/lang_template.py` makes of the sources (`make check-lang`: it fails on a file the tool can't parse, and on
+a template not regenerated after a menu text changed), compiles every Switch-only unit on the host with
 `-fsyntax-only`, then builds and runs each `tests/test_*.cpp` against `obj/host_lib/libhost.a` (every unit that
 isn't Switch-only, plus the fakes in `tests/fakes/`: file system, memory, input, svc). The tests compile with
 `-std=c++23 -Wall -Wextra -Werror`.
