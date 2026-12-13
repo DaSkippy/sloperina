@@ -210,7 +210,16 @@ check-layers:
 	if [ -n "$$hits" ]; then echo "layer violation (core -> non-core):"; echo "$$hits"; fail=1; fi; \
 	exit $$fail
 
-test: check-layers $(NSO_SYNTAX_STAMPS) test-run
+# lang/template.json is what tools/lang_template.py makes of the sources: a menu text added, changed or
+# removed without regenerating it fails here.
+check-lang:
+	@mkdir -p $(OBJDIR)/lang
+	@python3 tools/lang_template.py $(OBJDIR)/lang/template.json 2>/dev/null
+	@cmp -s $(OBJDIR)/lang/template.json lang/template.json || { \
+	  echo "lang/template.json differs from what the sources make: run python3 tools/lang_template.py"; \
+	  diff lang/template.json $(OBJDIR)/lang/template.json | head -40; exit 1; }
+
+test: check-layers check-lang $(NSO_SYNTAX_STAMPS) test-run
 
 # Builds and runs every suite (TEST_BINS), stopping at the first that fails.
 test-run: $(TEST_BINS)
@@ -246,7 +255,7 @@ dist: all
 clean:
 	rm -rf $(OBJDIR) $(BINDIR) $(DISTDIR)
 
-.PHONY: all patches test test-run test-asan syntax-check check-layers nativepreview dist clean FORCE
+.PHONY: all patches test test-run test-asan syntax-check check-layers check-lang nativepreview dist clean FORCE
 
 -include $(OBJS:.o=.d) $(HOST_LIB_OBJS:.o=.d) $(HOST_SEAM_OBJS:.o=.d) $(TEST_BINS:=.d) $(NSO_SYNTAX_STAMPS:.ok=.d) \
          $(OBJDIR)/host/mkips.d $(NATIVEPREVIEW_OBJS:.o=.d)

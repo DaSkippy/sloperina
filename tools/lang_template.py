@@ -53,7 +53,8 @@ LIBC = set((ROOT / "lib" / "imports.txt").read_text(encoding="utf-8").split())
 # The lookups, and which argument each looks up.
 LOOKUPS = {"tr": 0, "trf": 1, "translate": 0, "translate_fmt": 0, "post_notice": 0, "post_noticef": 0, "ui_tr": 0}
 ASSIGNING = ("store", "exchange")  # std::atomic's: an assignment to the object they're called on
-NOT_A_CALL = {"string_view", "data", "c_str", "view"}  # a conversion: the value goes on past it
+NOT_A_CALL = {"string_view", "data", "c_str", "view", "to_array"}  # a conversion: the value goes on past it
+LOG = {"log", "log_raw", "log_printf"}  # the log (platform/log.hpp, and a test seam's ops->log): read by no lookup
 ASM = {"static_assert", "__asm__", "asm", "volatile"}
 KEYWORDS = {"if", "for", "while", "switch", "return", "sizeof", "alignof", "decltype", "noexcept", "catch",
             "static_assert", "co_return", "case", "else", "do", "new", "delete", "throw", "operator"}
@@ -435,6 +436,8 @@ class Tree:
         """Does argument `arg` of a call of `name` reach a lookup?"""
         if name in LOOKUPS:
             return LOOKUPS[name] == arg
+        if name in LOG:
+            return False
         return self.cached(("call", name, arg), lambda: self._reaches(name, arg))
 
     def _reaches(self, name, arg):
@@ -672,14 +675,14 @@ class Tree:
         name, arg, sdk = call
         if sdk:
             return f"nn::{name}(): the game's SDK"
+        if name in LOG:
+            return "the log"
         if self.reaches(name, arg):
             return ""
         if name in self.defs:
             return f"{name}() doesn't look it up"
         if name in LIBC:
             return f"{name}(): a C library function"
-        if name == "log":
-            return "the log"
         return ""  # a call this can't follow: kept
 
 
