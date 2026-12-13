@@ -86,7 +86,7 @@ ReloadTarget listed_spawn(const spawn_t& sp, std::string_view map) noexcept {
 bool find_reload_spawn(const warp_map_t& wm, std::string_view last_start, ReloadTarget& out) noexcept {
   if (wm.n <= 0)
     return false;
-  const auto spawns = game::data::spawns().subspan(wm.first, wm.n);
+  const auto spawns = game::data::spawns_for(wm);
   if (!last_start.empty()) {
     for (const spawn_t& sp : spawns) {
       if (last_start == sp.pos) {
@@ -122,7 +122,7 @@ bool last_warp_target(std::string_view map_name, ReloadTarget& out) noexcept {
     return false;
   out = {map_name, spawn, false, {}};
   if (const warp_map_t* wm = find_warp_map(map_name)) {
-    for (const spawn_t& sp : game::data::spawns().subspan(wm->first, wm->n)) {
+    for (const spawn_t& sp : game::data::spawns_for(*wm)) {
       if (spawn == sp.pos) {
         out = listed_spawn(sp, map_name);
         break;
