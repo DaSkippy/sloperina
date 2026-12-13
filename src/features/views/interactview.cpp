@@ -543,8 +543,7 @@ void add_door_node(uptr node, uptr door) noexcept {
 // there), looked through for close nodes.
 void walk_controllers(uptr door) noexcept {
   const u64 want = door_vt();
-  for (usize c = 0; c < dr.ctrls.size(); ++c) {
-    const uptr ctrl = dr.ctrls[c];
+  for (const uptr ctrl : dr.ctrls) {
     const u32 count = is_ctrl_of(ctrl, door) ? mem()->read<u32>(ctrl + 0x18).value_or(0) : 0;
     const uptr units = count && count <= 64 ? ptr8(ctrl + 0x20) : 0;
     for (u32 j = 0; units && j < count; ++j) {
