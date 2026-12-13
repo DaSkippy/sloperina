@@ -313,7 +313,7 @@ int log_window() noexcept {
   const int count = log_count();
   g_log_top = std::clamp(g_log_top, 0, max_top(count));
   if (auto* p = app::menu_system().page(g_log_page)) {
-    p->inner_items = count > kLogRows ? count : kLogRows;
+    p->inner_items = std::max(count, kLogRows);
     p->inner_top = g_log_top;
   }
   return count;
@@ -354,14 +354,13 @@ void set_log_filter(i32 filter) noexcept {
 // The up arrow (with which messages show) or the down arrow.
 void format_log_arrow(int dir, StringSink& out) noexcept {
   const int count = log_window();
-  const int last = g_log_top + kLogRows < count ? g_log_top + kLogRows : count;
+  const int last = std::min(g_log_top + kLogRows, count);
   std::array<char, 40> buf{};
   const int n = dir < 0 ? std::snprintf(buf.data(), buf.size(), "%c  %d-%d / %d", render::gfx_icon::kUp,
                                         count ? g_log_top + 1 : 0, last, count)
                         : std::snprintf(buf.data(), buf.size(), "%c", render::gfx_icon::kDown);
   if (n > 0) {
-    const usize len = static_cast<usize>(n) < buf.size() ? static_cast<usize>(n) : buf.size() - 1;
-    out.append({buf.data(), len});
+    out.append({buf.data(), std::min(static_cast<usize>(n), buf.size() - 1)});
   }
 }
 
