@@ -952,8 +952,9 @@ When there's no `remote/cmd.txt`, sloperinaGZ also takes `sloperinaGZ/remote_cmd
 for it once a second: it reads it, deletes it and runs its lines the same way, but writes nothing until the script
 has ended, then replaces `sloperinaGZ/remote_out.txt` with its answers, `<line number> ok <what happened>` or `...
 err <why not>`, with no frame, no id and no `end` line (answers over about 8 KB are written as they come, the first
-part replacing the file). A `remote_cmd.txt` that is empty, can't be read or is over 65,535 bytes is deleted without
-being run.
+part replacing the file). An empty `remote_cmd.txt` is left where it is, as its sender may not have written it yet.
+One that can't be read or is over 65,535 bytes is deleted without being run, and `remote_out.txt` says why: `0 err
+remote_cmd.txt can't be read: not run` or `0 err remote_cmd.txt is over 65535 bytes: not run`.
 `tools/remote.py` uses `remote/cmd.txt` only.
 
 ### 2.10 About

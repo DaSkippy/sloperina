@@ -674,18 +674,35 @@ int main() {
   (void)g_fs.fs.mount();
   (void)g_fs.fs.delete_file(kToolCmdPath);
 
-  // A remote_cmd.txt too long to run, empty or unreadable is deleted, not read again at every look.
-  const auto direct_taken = [&](std::string_view text) {
+  // A remote_cmd.txt too long to run or unreadable is deleted, not read again at every look, and
+  // answered with why it wasn't run.
+  const auto direct_refused = [&](std::string_view text, std::string_view answer) {
+    (void)g_fs.fs.delete_file(kRemoteOutPath);
     assert(g_fs.fs.write_file(kRemoteCmdPath, {reinterpret_cast<const u8*>(text.data()), text.size()}));
     for (u32 i = 0; i < RemoteController::kDirectPollEvery * RemoteController::kPollCalls; ++i)
       frame();
     assert(!g_fs.fs.exists(kRemoteCmdPath) && !rc.running());
+    assert(g_fs.fs.read_text(kRemoteOutPath) == answer);
   };
-  direct_taken(std::string(RemoteController::kScriptMax + 10, 'x'));
-  direct_taken("");
+  direct_refused(std::string(RemoteController::kScriptMax + 10, 'x'),
+                 "0 err remote_cmd.txt is over 65535 bytes: not run\n");
   g_fs.direct_unreadable = true;
-  direct_taken("echo unread\n");
+  direct_refused("echo unread\n", "0 err remote_cmd.txt can't be read: not run\n");
   g_fs.direct_unreadable = false;
+  // An empty one is left for its sender to write, and not answered.
+  (void)g_fs.fs.delete_file(kRemoteOutPath);
+  assert(g_fs.fs.write_file(kRemoteCmdPath, {}));
+  for (u32 i = 0; i < 2 * RemoteController::kDirectPollEvery * RemoteController::kPollCalls; ++i)
+    frame();
+  assert(g_fs.fs.exists(kRemoteCmdPath) && !g_fs.fs.exists(kRemoteOutPath) && !rc.running());
+  // ... and run once it has lines
+  {
+    const std::string_view late = "echo late\n";
+    assert(g_fs.fs.write_file(kRemoteCmdPath, {reinterpret_cast<const u8*>(late.data()), late.size()}));
+    for (u32 i = 0; i < RemoteController::kDirectPollEvery * RemoteController::kPollCalls; ++i)
+      frame();
+    assert(!g_fs.fs.exists(kRemoteCmdPath) && g_fs.fs.read_text(kRemoteOutPath) == "1 ok late\n");
+  }
 
   // A direct answer longer than the reply buffer: every line, in order; the next answer replaces it.
   {

@@ -981,20 +981,28 @@ void RemoteController::start_script(usize len) noexcept {
   running_ = true;
 }
 
-// Takes remote_cmd.txt if there is one (the direct protocol). One that is empty, too long to run or
-// can't be read is deleted too, so it isn't read again at every look.
+// Takes remote_cmd.txt if there is one (the direct protocol). An empty one is left alone: its sender
+// may not have written it yet. One too long to run or that can't be read is deleted, so it isn't read
+// again at every look, and answered with why it wasn't run.
 bool RemoteController::load_direct(platform::IFileSystem& fs) noexcept {
   auto n = fs.read_file(kRemoteCmdPath, bytes_of(script_.data(), script_.size() - 1));
-  if (!n.has_value() && n.error() == platform::FsError::NotFound)
+  if (n.has_value() ? *n == 0 : n.error() == platform::FsError::NotFound)
     return false;
   (void)fs.delete_file(kRemoteCmdPath);
-  if (!n.has_value() || *n == 0)
-    return false;
   direct_ = true;
   direct_spilled_ = false;
   line_no_ = 0;
   tag_.assign("-");
   out_.clear();
+  if (!n.has_value()) {
+    FixedString<64> text;
+    if (n.error() == platform::FsError::BufferTooSmall)
+      text.cat("remote_cmd.txt is over ", kScriptMax - 1, " bytes: not run");
+    else
+      text.cat("remote_cmd.txt can't be read: not run");
+    result(false, text.view());
+    return false;
+  }
   start_script(*n);
   return true;
 }
