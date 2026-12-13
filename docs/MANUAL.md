@@ -962,7 +962,8 @@ which a shorter answer then gets too, once the trace ends or about 7.7 KB of the
 may not have written it yet. One that can't be read or is over 65,535 bytes is deleted without being run, and
 `remote_out.txt` says why: `0 err remote_cmd.txt can't be read: not run` or `0 err remote_cmd.txt is over 65535 bytes:
 not run`. One that can't be deleted isn't run either, and is answered `0 err remote_cmd.txt can't be deleted: not run`
-once, not again until it has gone away.
+once, not again while it stays; each look tries the delete again, and once it works the file there is taken as any
+other.
 `tools/remote.py` uses `remote/cmd.txt` only.
 
 ### 2.10 About

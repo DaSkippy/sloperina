@@ -987,19 +987,21 @@ void RemoteController::start_script(usize len) noexcept {
 
 // Takes remote_cmd.txt if there is one (the direct protocol). An empty one is left alone: its sender
 // may not have written it yet. One too long to run, that can't be read or that can't be deleted isn't
-// run, and is answered with why; one that can't be deleted is answered once, not again until it has
-// gone away.
+// run, and is answered with why. One that can't be deleted is answered once, not again while it stays;
+// each look tries the delete again, and once it works the file is taken as any other.
 bool RemoteController::load_direct(platform::IFileSystem& fs) noexcept {
   auto n = fs.read_file(kRemoteCmdPath, bytes_of(script_.data(), script_.size() - 1));
   if (!n.has_value() && n.error() == platform::FsError::NotFound) {
     direct_stuck_ = false;
     return false;
   }
-  if ((n.has_value() && *n == 0) || direct_stuck_)
+  if (n.has_value() && *n == 0)
     return false;
   const bool deleted = fs.delete_file(kRemoteCmdPath).has_value();
+  if (!deleted && direct_stuck_)
+    return false;
+  direct_stuck_ = !deleted;
   if (!deleted || !n.has_value()) {
-    direct_stuck_ = !deleted;
     FixedString<64> text;
     if (!deleted)
       text.cat("remote_cmd.txt can't be deleted: not run");

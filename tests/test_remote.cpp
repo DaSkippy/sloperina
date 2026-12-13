@@ -2,6 +2,7 @@
 #include <cassert>
 #include <cstdio>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "app/binds.hpp"
@@ -769,6 +770,29 @@ int main() {
     for (u32 i = 0; i < RemoteController::kDirectPollEvery * RemoteController::kPollCalls; ++i)
       frame();
     assert(!g_fs.fs.exists(kRemoteCmdPath) && g_fs.fs.read_text(kRemoteOutPath) == "1 ok back\n");
+  }
+  // ... while it stays, every look tries the delete again: once one works, the file there then (one
+  // renamed over it) is taken as any other, run or refused for its own reasons
+  for (const auto& [over, answer] :
+       {std::pair<std::string, std::string>("echo next\n", "1 ok next\n"),
+        std::pair<std::string, std::string>(std::string(RemoteController::kScriptMax + 10, 'x'),
+                                            "0 err remote_cmd.txt is over 65535 bytes: not run\n")}) {
+    (void)g_fs.fs.delete_file(kRemoteOutPath);
+    g_fs.direct_locked = true;
+    const std::string_view locked = "echo locked\n";
+    assert(g_fs.fs.write_file(kRemoteCmdPath, {reinterpret_cast<const u8*>(locked.data()), locked.size()}));
+    for (u32 i = 0; i < RemoteController::kDirectPollEvery * RemoteController::kPollCalls; ++i)
+      frame();
+    assert(g_fs.fs.read_text(kRemoteOutPath) == "0 err remote_cmd.txt can't be deleted: not run\n");
+    (void)g_fs.fs.delete_file(kRemoteOutPath);
+    assert(g_fs.fs.write_file(kRemoteCmdPath, {reinterpret_cast<const u8*>(over.data()), over.size()}));
+    for (u32 i = 0; i < 3 * RemoteController::kDirectPollEvery * RemoteController::kPollCalls; ++i)
+      frame();
+    assert(g_fs.fs.exists(kRemoteCmdPath) && !g_fs.fs.exists(kRemoteOutPath) && !rc.running());
+    g_fs.direct_locked = false;
+    for (u32 i = 0; i < RemoteController::kDirectPollEvery * RemoteController::kPollCalls; ++i)
+      frame();
+    assert(!g_fs.fs.exists(kRemoteCmdPath) && g_fs.fs.read_text(kRemoteOutPath) == answer);
   }
   // An empty one is left for its sender to write, and not answered.
   (void)g_fs.fs.delete_file(kRemoteOutPath);
