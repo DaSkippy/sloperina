@@ -261,7 +261,7 @@ src/
 tests/                            # Real C++23 host unit tests (54 suites linking core/ + game/ + app/ + features/)
 ├── fakes/                        # FakeMemory, FakeFileSystem, FakeInput, fake_svc.hpp, fake_got.hpp, host stubs
 ├── golden/                       # expected output: test_gpu_menu's and test_remote_replies' text and
-│                                 # test_memfile_szm_golden's .szm files (GZ_GOLDEN_WRITE=1 rewrites them)
+│                                 # test_memfile_szm_golden's .szm files (rewriting them: §3.6)
 ├── test_actors.cpp
 ├── test_airwall_draw.cpp
 ├── test_app_limits.cpp
@@ -400,6 +400,7 @@ This is the core of making features cleanly "bolt on":
 ### 3.6 Layer 6 (`host/` & `tests/`) — Host Tools & Real Unit Testing
 - **`host/mkips.cpp`:** Includes `game/builds.hpp` and `game/patch_abi.hpp` directly. Because `builds.hpp` validates offsets with `consteval`, `mkips` needs no external `awk` step.
 - **Host Unit Tests (`tests/`):** 54 C++23 test suites compiled with host `g++ -std=c++23 -Wall -Wextra -Werror` and linked against `obj/host_lib/libhost.a` (built from all non-Switch-only units derived via `filter-out $(NSO_ONLY_SRCS)` plus `host/native_ui.cpp` and `tests/fakes/*.cpp`; `platform/fs.cpp` and `render/gpu/gpu_menu.cpp` are built for the host and linked only into `test_fs_adapter` and `test_gpu_menu`). `make test` also runs `check-layers`, `check-lang` (`lang/template.json` must be what `tools/lang_template.py` makes of the sources) and host `-fsyntax-only` checks of every Switch-only unit; `make test-asan` runs the suites again under AddressSanitizer and UndefinedBehaviorSanitizer.
+- **Goldens (`tests/golden/`):** a suite run with `GZ_GOLDEN_WRITE=1` writes its golden files from this build instead of comparing, then fails, so `GZ_GOLDEN_WRITE=1 make test-run` stops after the first of them. Rewrite all three by running each on its own from the repository's top, with GCC 13 or newer (`docker run --rm -u "$(id -u):$(id -g)" -v "$PWD":/src -w /src gcc:13 sh -c '…'` gives the same compiler as `./docker-make test`, which passes no environment through): `make obj/tests/test_gpu_menu obj/tests/test_remote_replies obj/tests/test_memfile_szm_golden`, then `GZ_GOLDEN_WRITE=1 obj/tests/test_gpu_menu`, `GZ_GOLDEN_WRITE=1 obj/tests/test_remote_replies` and `GZ_GOLDEN_WRITE=1 obj/tests/test_memfile_szm_golden`. Check `git diff tests/golden/`, then `make test` must pass.
 
 ---
 
