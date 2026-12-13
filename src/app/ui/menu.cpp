@@ -205,7 +205,7 @@ i32 stepped_number(i32 value, i32 step, i32 min, i32 max, bool has_max) noexcept
   if (step < -1) {
     if (value == min && has_max)
       return max;
-    return value + step < min ? min : value + step;
+    return std::max(value + step, min);
   }
   if (step > 1) {
     if (has_max && value == max)
@@ -754,9 +754,7 @@ MenuSystem::ScrollLayout MenuSystem::compute_scroll_layout(const MenuPage& p) co
   l.list_end = n - footer;
   const usize rows = effective_visible_rows();
   const usize taken = me.title_rows + 1 + 1 + me.hint_rows + (footer ? footer + 1 : 0);
-  usize visible = rows > taken ? rows - taken : 0;
-  if (visible < kMinScrollRows)
-    visible = kMinScrollRows;
+  usize visible = std::max(rows > taken ? rows - taken : 0, kMinScrollRows);
   // The first `pinned` items stay at the top, the last `pinned_end` of the list under the rows
   // that scroll, if a few rows are left to scroll.
   usize pinned = 0;
@@ -782,8 +780,7 @@ void MenuSystem::update_scroll(MenuPage& p) noexcept {
   if (p.cursor >= end) {  // on an item pinned at the end: only kept in range
     if (scroll + visible > end)
       scroll = end > visible + pinned ? end - visible : pinned;
-    if (scroll < pinned)
-      scroll = pinned;
+    scroll = std::max(scroll, pinned);
     p.scroll = scroll - pinned;
     return;
   }
@@ -804,8 +801,7 @@ void MenuSystem::update_scroll(MenuPage& p) noexcept {
   }
   if (scroll + visible > end)
     scroll = end > visible ? end - visible : 0;
-  if (scroll < pinned)
-    scroll = pinned;
+  scroll = std::max(scroll, pinned);
   p.scroll = scroll - pinned;
 }
 
