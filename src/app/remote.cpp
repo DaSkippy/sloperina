@@ -1039,18 +1039,17 @@ void RemoteController::refuse_direct(platform::IFileSystem& fs, std::string_view
 }
 
 // Takes cmd.txt if there is one: read it, delete it (so the next can be written), start it.
-void RemoteController::poll(platform::IFileSystem& fs) noexcept {
+bool RemoteController::poll(platform::IFileSystem& fs) noexcept {
   if (++poll_calls_ < kPollCalls)
-    return;
+    return false;
   poll_calls_ = 0;
   auto file = fs.open_file(kToolCmdPath, platform::OpenMode::Read);
   if (!file.has_value()) {
     stuck_ = false;
-    if (++polls_ >= kDirectPollEvery) {
-      polls_ = 0;
-      (void)load_direct(fs);
-    }
-    return;
+    if (++polls_ < kDirectPollEvery)
+      return false;
+    polls_ = 0;
+    return load_direct(fs);
   }
   const i64 size = fs.file_size(*file).value_or(-1);
   const bool fits = size >= 0 && static_cast<u64>(size) < kScriptMax;
@@ -1077,7 +1076,7 @@ void RemoteController::poll(platform::IFileSystem& fs) noexcept {
   }
   fs.close_file(*file);
   if (stuck_)
-    return;
+    return false;
   flush(fs);  // what the last script left (a trace's lines) goes where that script's answer went
   direct_ = false;
   line_no_ = 0;
@@ -1085,19 +1084,20 @@ void RemoteController::poll(platform::IFileSystem& fs) noexcept {
   if (!fs.delete_file(kToolCmdPath).has_value()) {
     stuck_ = true;
     refuse(tag.view(), "cmd.txt can't be deleted: not run");
-    return;
+    return true;
   }
   if (!fits) {
     FixedString<64> text;
     text.cat("cmd.txt is over ", kScriptMax - 1, " bytes: not run");
     refuse(tag.view(), text.view());
-    return;
+    return true;
   }
   if (!read) {
     refuse(tag.view(), "cmd.txt can't be read: not run");
-    return;
+    return true;
   }
   start_script(got);
+  return true;
 }
 
 void RemoteController::refuse(std::string_view tag, std::string_view text) noexcept {
@@ -1285,13 +1285,14 @@ void RemoteController::tick(platform::IFileSystem& fs, platform::InputArbitrator
   bool ran = running_;
   if (stop_now_)
     stop_script();
-  if (!running_)
-    poll(fs);
+  // A file taken here has had what was there before written out, so `traced` no longer counts it.
+  const bool took = !running_ && poll(fs);
   ran = ran || running_;
   run_lines(held);
   // A script that ended here is written out now, its answer complete, whatever a trace still adds.
   const bool ended = ran && !running_;
-  if (out_.size() != traced || ended || trace_left_ <= 0 || out_.size() > out_.capacity() - 512)
+  if (took || out_.size() != traced || ended || trace_left_ <= 0 ||
+      out_.size() > out_.capacity() - 512)
     flush(fs);
 }
 

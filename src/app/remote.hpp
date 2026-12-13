@@ -130,7 +130,8 @@ class RemoteController {
     FixedString<96> msg{};
   };
 
-  void poll(platform::IFileSystem& fs) noexcept;
+  // Returns whether it took a file, having written out first what the last script left.
+  bool poll(platform::IFileSystem& fs) noexcept;
   bool load_direct(platform::IFileSystem& fs) noexcept;
   // A cmd.txt that can't run: its error, then the script's end, under the script's tag.
   void refuse(std::string_view tag, std::string_view text) noexcept;

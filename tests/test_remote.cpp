@@ -424,6 +424,24 @@ int main() {
   out_has(" - end\n");
   run_script("trace off\nrun\n");
   out_has(" 1 ok trace 0\n");
+  // A script taken while an earlier one's trace has lines waiting: its results are written in the
+  // frame it's taken, also when they come to exactly as many bytes as those lines.
+  {
+    run_script("id a\ntrace 50\n");  // ended in the frame it's taken: the next look is 6 frames on
+    const std::string traced = "0 a 2 t y=0.000 vy=- hs=- x=0.000 z=0.000 hand=-1 zr=-1 paused=0 "
+                               "lock=-1 ground=-1 act=-1 wpn=-1\n";
+    const usize waiting = RemoteController::kPollCalls * traced.size();
+    // "0 b 2 ok <text>\n", "0 b 3 ok <text>\n", "0 b 4 ok wait 600\n"
+    const std::string text(waiting - 2 * std::string("0 b 2 ok \n").size() - 18, 'w');
+    send("id b\necho " + text.substr(0, 200) + "\necho " + text.substr(200) + "\nwait 600\n");
+    while (cmd_there())
+      frame();
+    assert(count(traced) == RemoteController::kPollCalls);
+    out_has(" b 4 ok wait 600\n");
+    for (int i = 0; i < 610; ++i)
+      frame();
+    assert(!rc.running());
+  }
 
   // actors, spawn and place, with no game to find them in.
   run_script("actors\nactors 3\nactors far\n");
