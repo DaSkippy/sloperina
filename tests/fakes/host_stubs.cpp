@@ -13,15 +13,18 @@
 #include "platform/swkbd.hpp"
 #include "platform/time.hpp"
 #include "fakes/fake_got.hpp"
+#include "fakes/fake_log.hpp"
 #include "fakes/fake_svc.hpp"
 
 namespace gz::test {
 namespace {
 constinit FakeSvc g_fake_svc{};
 constinit FakeGot g_fake_got{};
+constinit FakeLog g_fake_log{};
 }  // namespace
 FakeSvc& fake_svc() noexcept { return g_fake_svc; }
 FakeGot& fake_got() noexcept { return g_fake_got; }
+FakeLog& fake_log() noexcept { return g_fake_log; }
 }  // namespace gz::test
 
 namespace gz::platform {
@@ -62,7 +65,10 @@ uptr got_module_of(uptr addr) noexcept {
 
 void log_raw(std::string_view) noexcept {}
 void log_printf(const char*, ...) noexcept {}
-std::string_view log_line(usize) noexcept { return {}; }
+std::string_view log_line(usize index) noexcept {
+  const auto lines = test::fake_log().lines;
+  return index < lines.size() ? lines[index] : std::string_view{};
+}
 usize log_take_pending(std::span<char>) noexcept { return 0; }
 void log_set_frame_counter(u32 (*)() noexcept) noexcept {}
 
