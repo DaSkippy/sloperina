@@ -3,9 +3,9 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
 #include <cstdio>
-#include <cstring>
 #include <limits>
 #include <utility>
 
@@ -200,9 +200,7 @@ void float_text(f32 value, i32 type, StringSink& out) noexcept {
   if (type == kFloatS32) {
     putf(out, "%d", static_cast<int>(value < 0 ? value - 0.5f : value + 0.5f));
   } else if (type == kFloatX32) {
-    u32 bits = 0;
-    std::memcpy(&bits, &value, 4);
-    putf(out, "0x%08x", static_cast<unsigned>(bits));
+    putf(out, "0x%08x", static_cast<unsigned>(std::bit_cast<u32>(value)));
   } else {
     putf(out, "%.2f", static_cast<double>(value));
   }
@@ -299,18 +297,9 @@ std::optional<game::SafetyState> safety_state() noexcept {
   return game::read_safety_state(*env.mem, env.main_base, *env.build);
 }
 
-u64 f32_bits(f32 f) noexcept {
-  u32 b = 0;
-  std::memcpy(&b, &f, 4);
-  return b;
-}
+u64 f32_bits(f32 f) noexcept { return std::bit_cast<u32>(f); }
 
-f32 bits_f32(u64 b) noexcept {
-  const u32 u = static_cast<u32>(b);
-  f32 f = 0.0f;
-  std::memcpy(&f, &u, 4);
-  return f;
-}
+f32 bits_f32(u64 b) noexcept { return std::bit_cast<f32>(static_cast<u32>(b)); }
 
 // The renderer's place for one of ours (the same numbering); a custom place's x/y are thousandths.
 render::PanelCorner panel_corner(i32 place) noexcept {
