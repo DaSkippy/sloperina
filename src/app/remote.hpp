@@ -17,11 +17,12 @@ struct InputArbitrator;
 namespace gz::app {
 
 // Direct protocol: every line of remote_cmd.txt runs, its results ("<line> ok|err <text>")
-// overwrite remote_out.txt once the script is done (an answer longer than the reply buffer is written
-// as it fills, the first part replacing remote_out.txt and the rest appended). An answer longer than
-// RemoteController::kDirectShortMax bytes ends with a line "end". Lines that come after the script
-// has ended (a trace going on) are added after the answer and a line "end", until the next
-// remote_cmd.txt.
+// overwrite remote_out.txt once the script is done (an answer longer than
+// RemoteController::kDirectShortMax bytes may be written as it comes, the first part replacing
+// remote_out.txt and the rest appended), and an answer that long is followed by a line "end". Lines
+// that come after the script has ended (a trace going on) are added after the answer and a line "end"
+// until the next remote_cmd.txt, run or refused, starts a new file, or a cmd.txt is taken and the
+// later ones go to out.txt.
 inline constexpr std::string_view kRemoteCmdPath = platform::sd_path<"remote_cmd.txt">();
 inline constexpr std::string_view kRemoteOutPath = platform::sd_path<"remote_out.txt">();
 // tools/remote.py protocol: "id <tag>" then lines; results are appended to out.txt as

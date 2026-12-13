@@ -951,19 +951,23 @@ At most 65,535 bytes a script, and 64 of its lines a frame. Blank lines and line
 When there's no `remote/cmd.txt`, sloperinaGZ also takes `sloperinaGZ/remote_cmd.txt` (next to `settings.ini`), looking
 for it once a second: it reads it, deletes it and runs its lines the same way, but writes nothing until the script has
 ended, then replaces `sloperinaGZ/remote_out.txt` with its answers, `<line number> ok <what happened>` or `... err <why
-not>`, with no frame and no id. An answer of more than 7,712 bytes ends with a line `end`, whether it was written in one
-go when the script ended or in parts as it came (the first part replacing the file and the others added to it; only an
-answer that long is written in parts): a reader that finds a file over 7,712 bytes without that line is reading it
-before it's whole. An answer of 7,712 bytes or less is written in one go when the script ends, with no `end` line. Lines
-that come after the script has ended (those of a `trace` still going on) are added after the answer and its `end` line,
-which a shorter answer then gets too, once the trace ends or about 7.7 KB of them have gathered; only the next
-`remote_cmd.txt` starts a new file. Write the script to a file of another name next to it and rename that to
-`remote_cmd.txt`, so that it is never seen half written. An empty `remote_cmd.txt` is left where it is, as its sender
-may not have written it yet. One that can't be read or is over 65,535 bytes is deleted without being run, and
-`remote_out.txt` says why: `0 err remote_cmd.txt can't be read: not run` or `0 err remote_cmd.txt is over 65535 bytes:
-not run`. One that can't be deleted isn't run either, and is answered `0 err remote_cmd.txt can't be deleted: not run`
-once, not again while it stays; each look tries the delete again, and once it works the file there is taken as any
-other.
+not>`, with no frame and no id. An answer of more than 7,712 bytes is followed by a line `end`, whether it was written
+in one go when the script ended or in parts as it came (the first part replacing the file and the others added to it;
+only an answer that long is written in parts): a reader that finds a file over 7,712 bytes without that line is reading
+it before it's whole. An answer of 7,712 bytes or less is written in one go when the script ends, with no `end` line.
+Lines that come after the script has ended (those of a `trace` still going on) are added after the answer and its `end`
+line, which a shorter answer then gets too, once the trace ends or about 7.7 KB of them have gathered, so not while the
+game is held (no frames pass); nothing marks the last of them. As they follow it, look for the line `end` anywhere in
+the file, not only last. The next `remote_cmd.txt` starts a new file, a refused one too, without the trace's lines still
+waiting; one whose script writes nothing leaves the file as it is, until the trace's next lines replace it, starting
+with `end`. A trace's lines go where the script last run from `remote_cmd.txt` or taken from `remote/cmd.txt` writes, to
+`out.txt` under its id after a `remote/cmd.txt`; those waiting when the other file is taken are written first where they
+were going. Write the script to a file of another name next to it and rename that to `remote_cmd.txt`, so that it is
+never seen half written. An empty `remote_cmd.txt` is left where it is, as its sender may not have written it yet. One
+that can't be read or is over 65,535 bytes is deleted without being run, and `remote_out.txt` says why: `0 err
+remote_cmd.txt can't be read: not run` or `0 err remote_cmd.txt is over 65535 bytes: not run`. One that can't be deleted
+isn't run either, and is answered `0 err remote_cmd.txt can't be deleted: not run` once, not again while it stays; each
+look tries the delete again, and once it works the file there is taken as any other.
 `tools/remote.py` uses `remote/cmd.txt` only.
 
 ### 2.10 About
