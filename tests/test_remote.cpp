@@ -726,6 +726,19 @@ int main() {
   g_fs.direct_unreadable = true;
   direct_refused("echo unread\n", "0 err remote_cmd.txt can't be read: not run\n");
   g_fs.direct_unreadable = false;
+  // A refused one leaves a cmd.txt script's trace alone: every line of it goes to out.txt, under its
+  // tag and line number, none to remote_out.txt.
+  {
+    run_script("id tr\ntrace 150\n");
+    (void)g_fs.fs.delete_file(kRemoteOutPath);
+    const std::string big(RemoteController::kScriptMax + 10, 'x');
+    assert(g_fs.fs.write_file(kRemoteCmdPath, {reinterpret_cast<const u8*>(big.data()), big.size()}));
+    for (int i = 0; i < 160; ++i)
+      frame();
+    assert(!g_fs.fs.exists(kRemoteCmdPath));
+    assert(g_fs.fs.read_text(kRemoteOutPath) == "0 err remote_cmd.txt is over 65535 bytes: not run\n");
+    assert(count(" tr 2 t y=") == 150 && count(" t y=") == 150);
+  }
   // One that can't be deleted isn't run, and is answered once, not at every look; once it has gone
   // the next is run.
   for (const std::string& locked : {std::string("echo locked\n"),

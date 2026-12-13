@@ -134,6 +134,8 @@ class RemoteController {
   bool load_direct(platform::IFileSystem& fs) noexcept;
   // A cmd.txt that can't run: its error, then the script's end, under the script's tag.
   void refuse(std::string_view tag, std::string_view text) noexcept;
+  // A remote_cmd.txt that can't run: "0 err <text>", the whole of remote_out.txt.
+  void refuse_direct(platform::IFileSystem& fs, std::string_view text) noexcept;
   void start_script(usize len) noexcept;
   // The script's next line with something on it, or nullopt at its end.
   std::optional<std::string_view> next_line() noexcept;

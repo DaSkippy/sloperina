@@ -998,13 +998,6 @@ bool RemoteController::load_direct(platform::IFileSystem& fs) noexcept {
   if ((n.has_value() && *n == 0) || direct_stuck_)
     return false;
   const bool deleted = fs.delete_file(kRemoteCmdPath).has_value();
-  flush(fs);  // what the last script left (a trace's lines) goes where that script's answer went
-  direct_ = true;
-  direct_written_ = false;
-  direct_open_ = true;
-  direct_ended_ = false;
-  line_no_ = 0;
-  tag_.assign("-");
   if (!deleted || !n.has_value()) {
     direct_stuck_ = !deleted;
     FixedString<64> text;
@@ -1014,11 +1007,33 @@ bool RemoteController::load_direct(platform::IFileSystem& fs) noexcept {
       text.cat("remote_cmd.txt is over ", kScriptMax - 1, " bytes: not run");
     else
       text.cat("remote_cmd.txt can't be read: not run");
-    result(false, text.view());
+    refuse_direct(fs, text.view());
     return false;
   }
+  flush(fs);  // what the last script left (a trace's lines) goes where that script's answer went
+  direct_ = true;
+  direct_written_ = false;
+  direct_open_ = true;
+  direct_ended_ = false;
+  line_no_ = 0;
+  tag_.assign("-");
   start_script(*n);
   return true;
+}
+
+// Written to remote_out.txt at once, not through out_: what a cmd.txt script has written or still
+// writes (a trace's lines) goes on to out.txt, under its own line number and tag. Lines of a direct
+// script's trace that come later are added behind it.
+void RemoteController::refuse_direct(platform::IFileSystem& fs, std::string_view text) noexcept {
+  FixedString<96> line;
+  line.cat("0 err ", text);
+  platform::log_printf("remote: - %.*s", pf_len(line.view()), line.view().data());
+  line.cat('\n');
+  (void)fs.create_dir(kSettingsDir);
+  (void)fs.write_file(kRemoteOutPath, bytes_of(line.view().data(), line.size()));
+  direct_written_ = true;
+  direct_open_ = false;
+  direct_ended_ = false;
 }
 
 // Takes cmd.txt if there is one: read it, delete it (so the next can be written), start it.
