@@ -12,6 +12,7 @@
 #include "app/job_queue.hpp"
 #include "app/remote_args.hpp"
 #include "app/ui/builder.hpp"
+#include "core/containers.hpp"
 #include "core/hash.hpp"
 #include "core/string.hpp"
 #include "features/link/age.hpp"
@@ -435,13 +436,12 @@ struct NumberRow {
   i32 min = 0;
 };
 
-constinit std::array<NumberRow, 32> g_numbers{};
-constinit usize g_n_numbers = 0;
+constinit FixedVec<NumberRow, 32> g_numbers{};
 
 app::MenuBuilder& add_number(app::MenuBuilder& m, std::string_view label, const NumberRow& spec) noexcept {
-  if (g_n_numbers >= g_numbers.size())
+  if (!g_numbers.push_back(spec))
     return m;
-  const NumberRow* r = &(g_numbers[g_n_numbers++] = spec);
+  const NumberRow* r = &g_numbers.back();
   app::SmallFn<i32(), 16> max{};
   if (r->max)
     max = [r]() noexcept { return r->max(r->data); };
@@ -648,16 +648,15 @@ i32 get_trade(const TradeSlot* s) noexcept {
 }
 
 void set_trade(const TradeSlot* s, i32 choice) noexcept {
-  std::array<u32, kMaxChoices> old_buttons{};
-  usize n_old = 0;
+  FixedVec<u32, kMaxChoices> old_buttons{};
   for (i32 i = 0; i < s->n; ++i) {
     const pouch_one_t& it = s->items[i];
     const i32 stock = int_or_unknown(stock_hash(it.item));
     if (i + 1 != choice && stock != kUnknown && stock > 0) {
       set_int(stock_hash(it.item), 0);
       set_bool(is_get_hash(it.item), false);
-      if (it.button && n_old < old_buttons.size())
-        old_buttons[n_old++] = murmur3(std::string_view(it.button));
+      if (it.button && !old_buttons.full())
+        old_buttons.push_back(murmur3(std::string_view(it.button)));
     }
   }
   const pouch_one_t* chosen = choice > 0 && choice <= s->n ? &s->items[choice - 1] : nullptr;
@@ -667,7 +666,7 @@ void set_trade(const TradeSlot* s, i32 choice) noexcept {
   }
   const u32 replacement =
       murmur3(chosen && chosen->button ? std::string_view(chosen->button) : "Empty");
-  if (n_old && replace_on_item_buttons({old_buttons.data(), n_old}, replacement))
+  if (!old_buttons.empty() && replace_on_item_buttons(old_buttons, replacement))
     refresh_hud_screen();
 }
 
@@ -1517,7 +1516,7 @@ void InventoryFeature::on_frame(bool /*menu_open*/) noexcept {
 }
 
 void InventoryFeature::on_menu(app::MenuBuilder& root) noexcept {
-  g_n_numbers = 0;
+  g_numbers.clear();
   fill_choice_tables();
   root.submenu("link", build_link);
   root.submenu("inventory", [](app::MenuBuilder& inv) {
