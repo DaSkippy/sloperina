@@ -738,7 +738,33 @@ int main() {
     assert(!g_fs.fs.exists(kRemoteCmdPath) && g_fs.fs.read_text(kRemoteOutPath) == "1 ok late\n");
   }
 
-  // A direct answer longer than the reply buffer: every line, in order; the next answer replaces it.
+  // A direct answer longer than the reply buffer: every line, in order, then "end" as it was written
+  // in parts; the next answer replaces it, a one-part answer without "end".
+  const auto direct_run = [&](std::string_view script, u32 frames) {
+    (void)g_fs.fs.delete_file(kRemoteOutPath);
+    assert(g_fs.fs.write_file(kRemoteCmdPath, {reinterpret_cast<const u8*>(script.data()), script.size()}));
+    for (u32 i = 0; i < RemoteController::kDirectPollEvery * RemoteController::kPollCalls + frames; ++i)
+      frame();
+    return g_fs.fs.read_text(kRemoteOutPath);
+  };
+  {
+    // 64 lines (one frame's) of 7991 bytes: written as a first part at the end of that frame; the
+    // comments after them say nothing, and the end is written on its own
+    std::string script, want;
+    for (int i = 1; i <= 64; ++i) {
+      script += "echo " + std::string(118, 'q') + "\n";
+      want += std::to_string(i) + " ok " + std::string(118, 'q') + "\n";
+    }
+    assert(want.size() == 7991);
+    script += "# a\n# b\n";
+    assert(direct_run(script, 3) == want + "end\n" && !rc.running());
+  }
+  {
+    // a trace going on after the script: the answer is written when the script ends
+    const std::string got = direct_run("trace 500\nwait 2\n# done\n", 4);
+    assert(!rc.running() && got.starts_with("1 ok trace 500\n2 ok wait 2\n"));
+    assert(direct_run("trace off\n", 0) == "1 ok trace 0\n");
+  }
   {
     std::string script, want;
     for (int i = 1; i <= 300; ++i) {
@@ -747,6 +773,7 @@ int main() {
       want += std::to_string(i) + " ok " + line.substr(5) + "\n";
     }
     assert(want.size() > 3 * 8192);
+    want += "end\n";
     (void)g_fs.fs.delete_file(kRemoteOutPath);
     assert(g_fs.fs.write_file(kRemoteCmdPath, {reinterpret_cast<const u8*>(script.data()), script.size()}));
     for (u32 i = 0; i < RemoteController::kDirectPollEvery * RemoteController::kPollCalls + 10; ++i)

@@ -1137,26 +1137,39 @@ void RemoteController::run_lines(bool held) noexcept {
 }
 
 void RemoteController::flush(platform::IFileSystem& fs) noexcept {
-  if (out_.empty())
-    return;
-  const auto bytes = std::span<const u8>(reinterpret_cast<const u8*>(out_.c_str()), out_.size());
+  const auto bytes_of_text = [](std::string_view text) noexcept {
+    return std::span<const u8>(reinterpret_cast<const u8*>(text.data()), text.size());
+  };
   if (!direct_) {
+    if (out_.empty())
+      return;
     // Appended as it comes, so tools/remote.py sees each line while a script waits.
     (void)platform::ensure_dir_path(fs, kToolRemoteDir);
-    (void)platform::append_file(fs, kToolOutPath, bytes);
+    (void)platform::append_file(fs, kToolOutPath, bytes_of_text(out_.view()));
     out_.clear();
-  } else if (!running_ || out_.size() > out_.capacity() - kOutLineMax) {
-    // Once the script is done, or when the next line might not fit: the first part replaces
-    // remote_out.txt, any later part is appended.
+    return;
+  }
+  // Written once the script is done, or in parts when the next line might not fit: the first part
+  // replaces remote_out.txt, any later part is appended.
+  if (running_ && out_.size() <= out_.capacity() - kOutLineMax)
+    return;
+  const auto write = [&](std::string_view text) noexcept {
     if (direct_spilled_) {
-      (void)platform::append_file(fs, kRemoteOutPath, bytes);
+      (void)platform::append_file(fs, kRemoteOutPath, bytes_of_text(text));
     } else {
       (void)fs.create_dir(kSettingsDir);
-      (void)fs.write_file(kRemoteOutPath, bytes);
+      (void)fs.write_file(kRemoteOutPath, bytes_of_text(text));
+      direct_spilled_ = true;
     }
-    direct_spilled_ = running_;
-    out_.clear();
-  }
+  };
+  // An answer written in more than one part ends with a line "end", so a reader can tell it's whole.
+  const bool in_parts = direct_spilled_;
+  if (!out_.empty())
+    write(out_.view());
+  if (!running_ && in_parts)
+    write("end\n");
+  direct_spilled_ = running_;
+  out_.clear();
 }
 
 // onerr stop: the script ends, and anything its last line left waiting.
@@ -1222,12 +1235,16 @@ void RemoteController::tick(platform::IFileSystem& fs, platform::InputArbitrator
   if (!held)
     game_frame();
   const usize traced = out_.size();  // more than the trace's lines: the sender waits to read them
+  bool ran = running_;
   if (stop_now_)
     stop_script();
   if (!running_)
     poll(fs);
+  ran = ran || running_;
   run_lines(held);
-  if (out_.size() != traced || trace_left_ <= 0 || out_.size() > out_.capacity() - 512)
+  // A script that ended here is written out now, its answer complete, whatever a trace still adds.
+  const bool ended = ran && !running_;
+  if (out_.size() != traced || ended || trace_left_ <= 0 || out_.size() > out_.capacity() - 512)
     flush(fs);
 }
 
