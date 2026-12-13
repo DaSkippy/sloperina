@@ -53,8 +53,7 @@ struct SpawnSlot {
 };
 
 constinit std::array<SpawnSlot, kSpawnSlots> g_spawning{};
-constinit std::array<uptr, kSpawnedMax> g_spawned{};
-constinit usize g_n_spawned = 0;
+constinit FixedVec<uptr, kSpawnedMax> g_spawned{};
 
 struct Common {
   std::string_view label;
@@ -305,26 +304,19 @@ bool ActorsMenuFeature::kill(uptr actor) noexcept {
 // --- spawning -----------------------------------------------------------------------------------
 
 void ActorsMenuFeature::remember(uptr actor) noexcept {
-  usize n = 0;
   game::ActorInfo a{};
-  for (usize i = 0; i < g_n_spawned; ++i)
-    if (game::actor_read(g_spawned[i], a))
-      g_spawned[n++] = g_spawned[i];
-  g_n_spawned = n;
-  if (g_n_spawned < kSpawnedMax)
-    g_spawned[g_n_spawned++] = actor;
+  (void)g_spawned.erase_if([&a](uptr p) noexcept { return !game::actor_read(p, a); });
+  (void)g_spawned.push_back(actor);
 }
 
 bool ActorsMenuFeature::spawn_request(std::string_view name, Vec3 at, f32 yaw,
                                       bool own_horse) noexcept {
-  usize slot = 0;
-  while (slot < kSpawnSlots && g_spawning[slot].frames)
-    ++slot;
-  if (slot == kSpawnSlots) {
+  const auto slot = std::ranges::find(g_spawning, 0, &SpawnSlot::frames);
+  if (slot == g_spawning.end()) {
     render::post_notice("still waiting for the last ones");
     return false;
   }
-  SpawnSlot& s = g_spawning[slot];
+  SpawnSlot& s = *slot;
   s.name.assign(name);
   s.own_horse = own_horse;
   u32 result = 0;
@@ -436,9 +428,9 @@ void ActorsMenuFeature::spawn_frame() noexcept {
 
 void ActorsMenuFeature::remove_spawned() noexcept {
   int removed = 0;
-  for (usize i = 0; i < g_n_spawned; ++i)
-    removed += game::actor_remove(g_spawned[i]) ? 1 : 0;
-  g_n_spawned = 0;
+  for (const uptr actor : g_spawned)
+    removed += game::actor_remove(actor) ? 1 : 0;
+  g_spawned.clear();
   calm_left_ = 0;
   own_left_ = 0;
   render::post_noticef("%d removed", removed);
