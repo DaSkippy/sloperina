@@ -56,7 +56,9 @@ The suites are the `tests/test_*.cpp` files, one suite a file, each named for wh
 [ARCHITECTURE.md](ARCHITECTURE.md#2-codebase-layout), `tests/`). They model the game; none of them runs it.
 `make test-asan` runs them again under AddressSanitizer and UndefinedBehaviorSanitizer. The host build turns off
 fused multiply-add (`-ffp-contract=off`), so the suites that hash drawn geometry give the same hash at every
-optimisation level and on every host.
+optimisation level and on every host. CI runs them on x86-64; on an arm64 machine, run them there too with
+`DOCKER_DEFAULT_PLATFORM=linux/amd64 ./docker-make test OBJDIR=obj/amd64` (emulated, slow; the other object
+directory keeps the two architectures' objects apart), and the other way round on x86-64 with `linux/arm64`.
 
 `make nativepreview` writes a PC preview of a sample frame to `obj/host/nativepreview.ppm`. It draws with a layout
 of its own, not the module's drawing code ([NATIVE_UI.md](NATIVE_UI.md#status)).
