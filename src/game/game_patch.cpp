@@ -149,14 +149,14 @@ u32 wrap_open(nn::fs::FileHandle* out, const char* path, int mode) {
 
   const usize fsize = frame.size();
   u8* raw = frame.release();
-  for (usize i = 0; i < kOpenSlots; ++i) {
+  for (OpenPatchSlot& slot : g_slots) {
     u8* empty = nullptr;
-    if (!g_slots[i].frame.compare_exchange_strong(empty, raw, std::memory_order_acq_rel,
-                                                  std::memory_order_relaxed)) {
+    if (!slot.frame.compare_exchange_strong(empty, raw, std::memory_order_acq_rel,
+                                            std::memory_order_relaxed)) {
       continue;
     }
-    g_slots[i].size = fsize;
-    g_slots[i].handle.store(out->handle, std::memory_order_release);
+    slot.size = fsize;
+    slot.handle.store(out->handle, std::memory_order_release);
     return r;
   }
   free(raw);
