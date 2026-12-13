@@ -1,5 +1,8 @@
 #include "game/pouch.hpp"
 
+#include <algorithm>
+#include <span>
+
 #include "core/hash.hpp"
 #include "core/string.hpp"
 #include "game/env.hpp"
@@ -20,7 +23,7 @@ struct PouchName {
   char buf[0x80];
 
   void set(std::string_view item) noexcept {
-    const usize n = item.size() < sizeof(buf) - 1 ? item.size() : sizeof(buf) - 1;
+    const usize n = std::min(item.size(), sizeof(buf) - 1);
     if (n > 0)
       memcpy(buf, item.data(), n);
     buf[n] = '\0';
@@ -211,9 +214,7 @@ usize upgrade_items(const UpgradeDef& def, std::array<std::string_view, kMaxUpgr
   usize n = 0;
   for (usize level = 1; level < def.n_levels; ++level) {
     for (const std::string_view item : def.items[level]) {
-      bool seen = item.empty();
-      for (usize m = 0; !seen && m < n; ++m)
-        seen = out[m] == item;
+      const bool seen = item.empty() || std::ranges::contains(std::span(out).first(n), item);
       if (!seen && n < out.size())
         out[n++] = item;
     }

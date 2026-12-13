@@ -1,5 +1,6 @@
 #include "game/zstd.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cstring>
 #include <utility>
@@ -422,8 +423,7 @@ int zstd_stream_step(ZstdStream* s, usize budget, ZstdSink sink, void* user, con
   usize produced = 0;
   while (produced < budget && !s->done) {
     if (s->slide_len) {  // the window back to the start, a piece a step (the pieces don't overlap)
-      const usize n = s->slide_len - s->slide_done < kStreamSlidePiece ? s->slide_len - s->slide_done
-                                                                       : kStreamSlidePiece;
+      const usize n = std::min(s->slide_len - s->slide_done, kStreamSlidePiece);
       memmove(s->out + s->slide_done, s->out + s->slide_from + s->slide_done, n);
       s->slide_done += n;
       if (s->slide_done == s->slide_len) {
