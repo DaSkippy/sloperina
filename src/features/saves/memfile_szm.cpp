@@ -441,11 +441,8 @@ void write_camera(SzmWriter& o, const MemfileSlot& st) noexcept {
   const usize at = o.begin_section(szm::kCamera);
   const u8 cam =
       (st.have_camera ? szm::kCamState : 0u) | (st.have_component ? szm::kCamComponent : 0u);
-  const u8 actions = static_cast<u8>(
-      st.camera_actions > 0
-          ? (st.camera_actions > static_cast<i32>(kCameraActionsMax) ? kCameraActionsMax
-                                                                     : st.camera_actions)
-          : 0);
+  const u8 actions =
+      static_cast<u8>(std::clamp(st.camera_actions, 0, static_cast<i32>(kCameraActionsMax)));
   o.write(cam);
   o.write_blob(st.camera);
   o.write_blob(st.comp_head);
