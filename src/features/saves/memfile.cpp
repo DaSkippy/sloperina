@@ -211,10 +211,7 @@ bool mapped(uptr addr, usize n, bool write = false) noexcept {
 bool bytes_equal(const void* a, const void* b, usize n) noexcept { return std::memcmp(a, b, n) == 0; }
 
 bool finite_vec3(const std::array<f32, 3>& v) noexcept {
-  for (const f32 f : v)
-    if (!(f == f) || f > 1e30f || f < -1e30f)
-      return false;
-  return true;
+  return std::ranges::all_of(v, [](f32 f) { return f == f && f <= 1e30f && f >= -1e30f; });
 }
 
 uptr link_actor() noexcept { return g_hooks && g_hooks->link_actor ? g_hooks->link_actor() : game::link_actor(); }
@@ -981,7 +978,7 @@ bool pool_would_fit_reclaiming(usize n, const MemfileSlot& reclaim) noexcept {
       reclaim.save_buf.data(), reclaim.s_scalars.data(), reclaim.s_strs.data(),       reclaim.actors.data(),
       reclaim.actor_bb.data(), reclaim.cuccos.data(),    reclaim.held.actor_bb.data(), reclaim.held.ai_bb.data()};
   return g_memfile_pool.would_fit(n, [&](const void* p) noexcept {
-    return std::find(bufs.begin(), bufs.end(), p) != bufs.end();
+    return std::ranges::contains(bufs, p);
   });
 }
 
@@ -1138,8 +1135,7 @@ void MemfileFeature::finish_save(uptr desc0) noexcept {
   auto& staging = store().staging;
   auto& slot = store().slots[load_slot_];
   const u32 written = mem().read<u32>(desc0 + kGdDescWritten).value_or(0);
-  u32 magic = 0;
-  std::memcpy(&magic, staging.save_buf.data(), sizeof(magic));
+  const u32 magic = load_le<u32>(staging.save_buf.data());
   if (magic != kGdSaveMagic || written < 16u || written > staging.save_buf.size()) {
     save_fail("can't save a memfile: game data not readable");
     return;
@@ -1974,8 +1970,8 @@ bool MemfileFeature::remote_memfile(std::string_view args, StringSink& out) noex
     out.cat("ok");
     return true;
   }
-  const std::pair<std::string_view, bool*> toggles[] = {
-      {"fast", &fast_reload_}, {"session", &session_}, {"actors", &actors_}};
+  const std::array<std::pair<std::string_view, bool*>, 3> toggles = {{
+      {"fast", &fast_reload_}, {"session", &session_}, {"actors", &actors_}}};
   for (const auto& [key, flag] : toggles) {
     if (sub != key)
       continue;

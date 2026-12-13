@@ -1,5 +1,7 @@
 #include "features/saves/memfile_actors.hpp"
 
+#include <algorithm>
+#include <algorithm>
 #include <array>
 #include <bit>
 #include <cmath>
@@ -336,17 +338,11 @@ bool bb_write_bool(uptr bb, const char* name, u8 val) noexcept {
 bool starts_with(std::string_view s, std::string_view prefix) noexcept { return s.starts_with(prefix); }
 
 bool finite_vec3(const std::array<f32, 3>& v) noexcept {
-  for (f32 x : v)
-    if (!(x > -100000.0f && x < 100000.0f))
-      return false;
-  return true;
+  return std::ranges::all_of(v, [](f32 x) { return x > -100000.0f && x < 100000.0f; });
 }
 
 bool finite_mat33(const std::array<f32, 9>& m) noexcept {
-  for (f32 x : m)
-    if (!(x > -10.0f && x < 10.0f))
-      return false;
-  return true;
+  return std::ranges::all_of(m, [](f32 x) { return x > -10.0f && x < 10.0f; });
 }
 
 u32 fnv1a_str(std::string_view s) noexcept {
@@ -423,18 +419,6 @@ bool is_cucco_name(std::string_view name) noexcept {
   return starts_with(name, "Animal_Cucco") || starts_with(name, "Animal_SuperCucco");
 }
 
-bool starts_ci(const char* s, usize n, const char* w) noexcept {
-  for (usize i = 0; w[i]; ++i) {
-    if (i >= n)
-      return false;
-    const char a = s[i] >= 'A' && s[i] <= 'Z' ? static_cast<char>(s[i] + 32) : s[i];
-    const char b = w[i] >= 'A' && w[i] <= 'Z' ? static_cast<char>(w[i] + 32) : w[i];
-    if (a != b)
-      return false;
-  }
-  return true;
-}
-
 uptr actor_home_pos_addr(uptr actor, bool write) noexcept {
   if (!mapped(actor + kActorHomePos, 12, write) || !mapped(actor + kActorHomeFlags, 1))
     return 0;
@@ -479,7 +463,7 @@ int bsa_request_verb(uptr bsa, u32 verb, u32 slot, u16 flags) noexcept {
       wr<u8>(slot_obj + kBsaSlotFlags, static_cast<u8>(rd<u8>(slot_obj + kBsaSlotFlags) & ~2u));
   }
   alignas(8) std::array<u8, 0x60> req{};
-  const auto put32 = [&](usize off, u32 v) noexcept { std::memcpy(req.data() + off, &v, 4); };
+  const auto put32 = [&](usize off, u32 v) noexcept { store_le(req.data() + off, v); };
   put32(0x00, 0x7FC00000u);
   put32(0x0C, 0x7FC00000u);
   put32(0x18, 0x7FC00000u);
@@ -490,7 +474,7 @@ int bsa_request_verb(uptr bsa, u32 verb, u32 slot, u16 flags) noexcept {
   put32(0x34, 0x10u);
   put32(0x48, slot);
   put32(0x4C, verb);
-  std::memcpy(req.data() + 0x50, &flags, 2);
+  store_le(req.data() + 0x50, flags);
   return call_bsa_set_verb(bsa, req.data());
 }
 
@@ -522,7 +506,7 @@ uptr cucco_drown_unit(uptr actor, uptr* ctrl_out) noexcept {
     std::array<char, 40> head{};
     if (!mem().read_bytes(file + pool, {reinterpret_cast<u8*>(head.data()), head.size()}))
       continue;
-    if (starts_ci(head.data(), head.size(), "Kokko.action.interruptdrown.module")) {
+    if (istarts_with(std::string_view(head.data(), head.size()), "Kokko.action.interruptdrown.module")) {
       def = d;
       break;
     }
@@ -910,7 +894,7 @@ bool aib_file_has_name(uptr file, const char* needle) noexcept {
     if (!mem().read_bytes(file + off, {reinterpret_cast<u8*>(name.data()), span}))
       continue;
     for (usize i = 0; i < span && name[i]; ++i)
-      if (starts_ci(name.data() + i, span - i, needle))
+      if (istarts_with(std::string_view(name.data() + i, span - i), needle))
         return true;
   }
   return false;
@@ -1426,7 +1410,7 @@ void capture_actor_cb(CaptureCtx& c, uptr actor) noexcept {
   e.name_hash = fnv1a_str(name.view());
   (void)read_pod(mem(), actor + kActorPos, e.pos);
   (void)read_pod(mem(), actor + kActorRot, e.rot);
-  e.state = static_cast<u8>(state > 255u ? 255u : state);
+  e.state = static_cast<u8>(std::min(state, 255u));
   e.flags = static_cast<u8>((has_life ? kActorFLife : 0) | (state >= 7u ? kActorFDead : 0) |
                             (starts_with(name.view(), "Enemy_") ? kActorFEnemy : 0));
   if (has_life) {
@@ -1553,9 +1537,7 @@ void restore_actor_cb(const MemfileSlot& st, uptr actor, uptr link, uptr cam_act
       t.moved++;
     }
     if ((match.flags & kActorFLife) && actor_life_ptrs(actor, cur_hp, max_hp, true)) {
-      i32 want = match.life;
-      if (want < 0)
-        want = 0;
+      i32 want = std::max(match.life, 0);
       const i32 top = rd<i32>(max_hp);
       if (top > 0 && want > top)
         want = top;
@@ -1647,9 +1629,7 @@ void apply_held_actor_state(uptr target, const MemfileHeld& h) noexcept {
   if (h.flags & kHeldFLife) {
     uptr cur_hp = 0, max_hp = 0;
     if (actor_life_ptrs(target, cur_hp, max_hp, true)) {
-      i32 want = h.life;
-      if (want < 0)
-        want = 0;
+      i32 want = std::max(h.life, 0);
       const i32 top = rd<i32>(max_hp);
       if (top > 0 && want > top)
         want = top;
@@ -1791,8 +1771,7 @@ bool restore_bb_blob(uptr bb, std::span<const u8> src) noexcept {
       if (dst && mapped(dst, bytes, true)) {
         if (kBbTables[t].is_float) {
           for (u32 k = 0; k < bytes / 4u; ++k) {
-            f32 v = 0.0f;
-            std::memcpy(&v, src.data() + at + k * 4u, 4);
+            const f32 v = load_le<f32>(src.data() + at + k * 4u);
             if (v == v && v > -1e9f && v < 1e9f) {
               wr<f32>(dst + k * 4u, v);
               wrote = true;
@@ -1918,7 +1897,7 @@ bool capture_held_actor(MemfileSlot& slot, MemfilePool& pool) noexcept {
   h.valid = true;
   (void)actor_preactor_id(target, h.instance_id);
   h.name_hash = fnv1a_str(name.view());
-  const usize pn = pack_name.size() < (kHeldNameLen - 1) ? pack_name.size() : (kHeldNameLen - 1);
+  const usize pn = std::min(pack_name.size(), kHeldNameLen - 1);
   std::memcpy(h.pack_name.data(), pack_name.data(), pn);
   h.pack_name[pn] = '\0';
   (void)read_pod(mem(), target + kActorPos, h.pos);
