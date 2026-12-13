@@ -1138,8 +1138,7 @@ void MemfileFeature::finish_save(uptr desc0) noexcept {
   auto& staging = store().staging;
   auto& slot = store().slots[load_slot_];
   const u32 written = mem().read<u32>(desc0 + kGdDescWritten).value_or(0);
-  u32 magic = 0;
-  std::memcpy(&magic, staging.save_buf.data(), sizeof(magic));
+  const u32 magic = load_le<u32>(staging.save_buf.data());
   if (magic != kGdSaveMagic || written < 16u || written > staging.save_buf.size()) {
     save_fail("can't save a memfile: game data not readable");
     return;
