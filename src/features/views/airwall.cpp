@@ -163,7 +163,7 @@ struct LinkCheck {
 constinit Geometry g{};
 constinit LinkCheck lc{};
 
-const airwall_t& map_wall(usize i) noexcept { return data_airwalls[g.map->first + i]; }
+const airwall_t& map_wall(usize i) noexcept { return game::data::airwalls_for(*g.map)[i]; }
 
 bool void_areas_shown() noexcept { return voidmap_feature().shown && voidmap_feature().show_areas; }
 
@@ -264,16 +264,16 @@ void build_map_geometry(const airmap_t& m) noexcept {
   g.n_air_walls = 0;
   g.n_points = 0;
   g.n_edges = 0;
-  for (usize i = 0; i < m.n && g.n_walls < kMaxWalls; ++i) {
-    const airwall_t& w = data_airwalls[m.first + i];
+  for (const airwall_t& w : game::data::airwalls_for(m)) {
+    if (g.n_walls >= kMaxWalls)
+      break;
     g.n_air_walls += w.kind != kKindVoids;
     WallGeo& geo = g.walls[g.n_walls++];
     const WallFrame f = WallFrame::of(w);
     geo.R = f.R;
     geo.first_edge = static_cast<u16>(g.n_edges);
     const usize first_point = g.n_points;
-    for (u8 k = 0; k < w.n_shapes; ++k) {
-      const airshape_t& sh = data_airshapes[w.first_shape + k];
+    for (const airshape_t& sh : game::data::airshapes_for(w)) {
       if (sh.type == SHAPE_BOX)
         add_box(f, sh);
       else
@@ -317,8 +317,7 @@ f32 depth_inside(usize i, Vec3 p, int& up) noexcept {
   const std::array<f32, 3> rotated = {R[0] * d.x + R[3] * d.y + R[6] * d.z,
                                       R[1] * d.x + R[4] * d.y + R[7] * d.z,
                                       R[2] * d.x + R[5] * d.y + R[8] * d.z};
-  for (u8 k = 0; k < w.n_shapes; ++k) {
-    const airshape_t& box = data_airshapes[w.first_shape + k];
+  for (const airshape_t& box : game::data::airshapes_for(w)) {
     if (box.type != SHAPE_BOX)
       continue;
     f32 best = 1e9f;
@@ -358,8 +357,7 @@ bool in_cylinder(usize i, Vec3 p) noexcept {
     const f32 scale = std::abs(w.s[a]);
     local[a] = (R[a] * d[0] + R[3 + a] * d[1] + R[6 + a] * d[2]) / (scale < kMinScale ? kMinScale : scale);
   }
-  for (u8 k = 0; k < w.n_shapes; ++k) {
-    const airshape_t& cyl = data_airshapes[w.first_shape + k];
+  for (const airshape_t& cyl : game::data::airshapes_for(w)) {
     if (cyl.type == SHAPE_BOX)
       continue;
     std::array<f32, 3> axis{}, from_a{};
@@ -439,8 +437,8 @@ void add_wall_faces(render::Overlay3D& ov, usize i, u32 rgba, bool scene) noexce
     const Vec3 c = g.points[corner], u = g.points[u_end], v = g.points[v_end];
     ov.quad(c, u, u + (v - c), v, rgba, scene);
   };
-  for (u8 k = 0; k < w.n_shapes; ++k) {
-    const bool box = data_airshapes[w.first_shape + k].type == SHAPE_BOX;
+  for (const airshape_t& sh : game::data::airshapes_for(w)) {
+    const bool box = sh.type == SHAPE_BOX;
     const usize count = box ? 8 : 2 * kCylSegments;
     if (point + count > end)  // its points didn't all fit
       return;
