@@ -306,11 +306,7 @@ usize read_settings_text(platform::IFileSystem& fs, std::string_view& from, bool
     from = kLegacySettingsPath;
     old = true;
   }
-  i64 size = file->size().value_or(0);
-  if (size < 0)
-    size = 0;
-  if (size > static_cast<i64>(kTextMax - 1))
-    size = kTextMax - 1;
+  const i64 size = std::clamp(file->size().value_or(0), i64{0}, static_cast<i64>(kTextMax - 1));
   return file->read_at(0, bytes_of(g_text.data(), static_cast<usize>(size))).value_or(0);
 }
 
