@@ -16,13 +16,15 @@ int main() {
   pv.m[3][2] = 1.0f;
   pv.m[3][3] = 0.0f;
   std::array<CpuRect, 200> rects{};
-  // a fresh list with the camera, `draw` drawing on it
+  // a fresh list with the camera, `draw` drawing on it, shown in full
   const auto list_of = [&](auto draw) -> const Overlay3DList& {
     ol.clear();
     Overlay3D o(ol);
     o.set_camera(pv);
     draw(o);
     o.set_hit(false);
+    ol.fade = 1.0f;
+    ol.hit_fade = 1.0f;
     return ol;
   };
   ol.clear();
@@ -76,6 +78,27 @@ int main() {
     o.bar(b);
   });
   assert(overlay_bar_rects(ol, rects) == 2 + 6 + 4 + 2 + 5);
+
+  // fading: nothing at all while the list fades (out over the pause screen, or back in), and no hit
+  // lines while only the hitboxes fade (paused on the item wheel)
+  list_of([&](Overlay3D& o) {
+    o.line({-0.5f, 0.0f, 1.0f}, {0.5f, 0.0f, 1.0f}, 0xFFFFFFFFu);
+    o.set_hit(true);
+    o.line({-0.5f, 0.2f, 1.0f}, {0.5f, 0.2f, 1.0f}, 0xFF0000FFu);
+    o.set_hit(false);
+    o.bar(hp);
+  });
+  assert(overlay_line_rects(ol, rects) == 2 && overlay_bar_rects(ol, rects) == 19);
+  ol.hit_fade = 0.5f;
+  assert(overlay_line_rects(ol, rects) == 1 && rects[0].rgb == 0xFFFFFFu);
+  assert(overlay_bar_rects(ol, rects) == 19);
+  ol.hit_fade = 0.0f;
+  assert(overlay_line_rects(ol, rects) == 1);
+  ol.hit_fade = 1.0f;
+  ol.fade = 0.95f;
+  assert(overlay_line_rects(ol, rects) == 0 && overlay_bar_rects(ol, rects) == 0);
+  ol.fade = 0.0f;
+  assert(overlay_line_rects(ol, rects) == 0 && overlay_bar_rects(ol, rects) == 0);
 
   // on screen: a dot widened to `dot` about its middle, kept inside the area
   const CpuRectPx mid = cpu_rect_on_screen(CpuRect{32767, 32767, 32767, 32767, 0}, 1920, 1080, 3);
