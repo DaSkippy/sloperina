@@ -1,5 +1,6 @@
 #include "features/debug/physdump.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cstring>
 
@@ -95,7 +96,7 @@ bool mark(uptr p) noexcept {
 void put(uptr addr, u32 size, u32 tag) noexcept {
   if (g_dump.failed || !addr)
     return;
-  size = size < kRecordMax ? size : kRecordMax;
+  size = std::min(size, kRecordMax);
   while (size && !mapped(addr, size))
     size = size > 0x40 ? size / 2 : 0;
   const std::span<u8> bytes(g_record.data(), size);
