@@ -479,7 +479,7 @@ int bsa_request_verb(uptr bsa, u32 verb, u32 slot, u16 flags) noexcept {
       wr<u8>(slot_obj + kBsaSlotFlags, static_cast<u8>(rd<u8>(slot_obj + kBsaSlotFlags) & ~2u));
   }
   alignas(8) std::array<u8, 0x60> req{};
-  const auto put32 = [&](usize off, u32 v) noexcept { std::memcpy(req.data() + off, &v, 4); };
+  const auto put32 = [&](usize off, u32 v) noexcept { store_le(req.data() + off, v); };
   put32(0x00, 0x7FC00000u);
   put32(0x0C, 0x7FC00000u);
   put32(0x18, 0x7FC00000u);
@@ -490,7 +490,7 @@ int bsa_request_verb(uptr bsa, u32 verb, u32 slot, u16 flags) noexcept {
   put32(0x34, 0x10u);
   put32(0x48, slot);
   put32(0x4C, verb);
-  std::memcpy(req.data() + 0x50, &flags, 2);
+  store_le(req.data() + 0x50, flags);
   return call_bsa_set_verb(bsa, req.data());
 }
 
@@ -1791,8 +1791,7 @@ bool restore_bb_blob(uptr bb, std::span<const u8> src) noexcept {
       if (dst && mapped(dst, bytes, true)) {
         if (kBbTables[t].is_float) {
           for (u32 k = 0; k < bytes / 4u; ++k) {
-            f32 v = 0.0f;
-            std::memcpy(&v, src.data() + at + k * 4u, 4);
+            const f32 v = load_le<f32>(src.data() + at + k * 4u);
             if (v == v && v > -1e9f && v < 1e9f) {
               wr<f32>(dst + k * 4u, v);
               wrote = true;
