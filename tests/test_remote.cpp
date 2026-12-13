@@ -633,11 +633,12 @@ int main() {
   out_has(" 1 | @149 action a row with a long name to fill the reply quickly\n");
   out_has(" 1 ok 151 items in many\n");
 
-  // do on a bind row: with the menu closed it needs the menu (nothing left recording); with the
-  // menu open the recording starts, as L on it.
+  // do on a bind row: with the menu closed it needs the menu, and the recording it started goes on
+  // (the menu reads its buttons once it's open); with the menu open the recording starts, as L on it.
   run_script("do save position\n");
   out_has(" 1 err do: it opened something to type or pick in: that needs the menu\n");
-  assert(!binds().is_recording() && !menu_system().is_open());
+  assert(binds().is_recording(Command::SavePos) && !menu_system().is_open());
+  binds().cancel_record();
   run_script("open\ndo save position\n");
   out_has(" 2 ok action");
   assert(binds().is_recording(Command::SavePos));

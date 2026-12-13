@@ -715,10 +715,10 @@ u64 head_sum(const CacheHead& in) noexcept {
 void cache_path(usize kind) noexcept {
   const auto& env = game::active_env();
   const std::string_view version = env.build ? env.build->version : std::string_view("game");
+  // cache/<kind>-<game version>.bin: a file of another layout or module version under the name has
+  // another key in its header, and cache_open drops it
   g_cache.path.assign(platform::sd_path<"cache/">());
-  // "-cpp" in the name: the files of this layout only, apart from any other file of the kind on the
-  // SD card
-  g_cache.path.cat(kCacheKinds[kind], "-", version, "-cpp.bin");
+  g_cache.path.cat(kCacheKinds[kind], "-", version, ".bin");
 }
 
 void cache_close() noexcept {

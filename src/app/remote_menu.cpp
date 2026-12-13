@@ -372,8 +372,7 @@ std::string_view choose(MenuItem& it) noexcept {
     ms.set_open(false);
     if (ui::osk().active())
       ui::osk().close();
-    if (binds().is_recording())  // with the menu closed nothing would read its buttons
-      binds().cancel_record();
+    // a bind's recording goes on: the menu reads its buttons once it's open
     return "it opened something to type or pick in: that needs the menu";
   }
   return problem;
