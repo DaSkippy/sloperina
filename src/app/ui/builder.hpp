@@ -15,6 +15,9 @@ namespace gz::app {
 //
 // A builder whose page could not be created (all kMaxMenuPages used) has page_id() == kNoPage and
 // silently ignores every call, so feature on_menu() code never needs to check.
+//
+// The rows' functions are GZ_OUTLINE: every on_menu() calls them dozens of times, and a row's item
+// (its callbacks included) built inline at each call would cost more than the call.
 class MenuBuilder {
  public:
   static constexpr u16 kNoPage = 0xFFFFu;
@@ -25,6 +28,7 @@ class MenuBuilder {
 
   // --- Structure -------------------------------------------------------------------------------
 
+  GZ_OUTLINE
   MenuBuilder& heading(std::string_view text) noexcept {
     if (push(MenuItem{.label = text, .indent = 0, .data = HeadingData{}}))
       grouping_ = true;
@@ -36,6 +40,7 @@ class MenuBuilder {
     return *this;
   }
 
+  GZ_OUTLINE
   MenuBuilder& label(std::string_view text, bool plain = false) noexcept {
     push(item(text, LabelData{.plain = plain}));
     return *this;
@@ -44,6 +49,7 @@ class MenuBuilder {
   MenuBuilder& blank() noexcept { return label("", false); }
 
   // A return row: not indented, and the group goes on after it.
+  GZ_OUTLINE
   MenuBuilder& back(std::string_view text = "return") noexcept {
     push(MenuItem{.label = text, .indent = 0, .data = BackData{}});
     return *this;
@@ -69,6 +75,7 @@ class MenuBuilder {
   }
 
   // A submenu row opening the existing page `target`.
+  GZ_OUTLINE
   MenuBuilder& submenu_link(std::string_view title, u16 target) noexcept {
     if (push(item(title, SubmenuData{.target_page = target})))
       sys_.link_page(target, page_id_);
@@ -86,6 +93,7 @@ class MenuBuilder {
 
   // --- Widgets ---------------------------------------------------------------------------------
 
+  GZ_OUTLINE
   MenuBuilder& toggle(std::string_view text, bool& bound, SmallAction<> on_change = {}) noexcept {
     push(item(text, ToggleData{.ptr = &bound, .on_change = on_change}));
     return *this;
@@ -96,12 +104,14 @@ class MenuBuilder {
     return toggle(text, bound, on_change);
   }
 
+  GZ_OUTLINE
   MenuBuilder& check(std::string_view text, SmallFn<bool(), 16> get,
                      SmallFn<void(bool), 16> set) noexcept {
     push(item(text, ToggleData{.get = get, .set = set}));
     return *this;
   }
 
+  GZ_OUTLINE
   MenuBuilder& int_range(std::string_view text, i32& bound, i32 min_v, i32 max_v, i32 step = 1,
                          SmallAction<> on_change = {}) noexcept {
     push(item(text, IntRangeData{.ptr = &bound,
@@ -112,6 +122,7 @@ class MenuBuilder {
     return *this;
   }
 
+  GZ_OUTLINE
   MenuBuilder& choice(std::string_view text, i32& bound,
                       std::span<const std::string_view> options,
                       SmallAction<> on_change = {}) noexcept {
@@ -135,6 +146,7 @@ class MenuBuilder {
   }
 
   // A choice over an index computed from / written back to some other state.
+  GZ_OUTLINE
   MenuBuilder& choice(std::string_view text, SmallFn<i32(), 8> get, SmallFn<void(i32), 8> set,
                       std::span<const std::string_view> options,
                       SmallAction<> on_change = {}) noexcept {
@@ -151,6 +163,7 @@ class MenuBuilder {
     return choice(text, bound, options, on_change);
   }
 
+  GZ_OUTLINE
   MenuBuilder& action(std::string_view text, SmallAction<> fn) noexcept {
     push(item(text, ActionData{.fn = fn}));
     return *this;
@@ -158,6 +171,7 @@ class MenuBuilder {
 
   // A number read and written through `get` / `set` (kNumUnknown: not known), from `min_v` up to
   // `max` (none: no maximum); `fill` runs on L.
+  GZ_OUTLINE
   MenuBuilder& number(std::string_view text, SmallFn<i32(), 16> get, SmallFn<void(i32), 16> set,
                       i32 min_v = 0, SmallFn<i32(), 16> max = {}, SmallAction<16> fill = {}) noexcept {
     push(item(text, NumberData{.get = get, .set = set, .max = max, .min_val = min_v, .fill = fill}));
@@ -165,6 +179,7 @@ class MenuBuilder {
   }
 
   // An action row with a value shown after its label.
+  GZ_OUTLINE
   MenuBuilder& action_value(std::string_view text, SmallAction<> fn,
                             SmallFn<void(StringSink&), 16> value) noexcept {
     push(item(text, ActionData{.fn = fn, .text = value}));
@@ -173,18 +188,21 @@ class MenuBuilder {
 
   // Buttons in a row: `n_parts` buttons, d-left/right picks one, L presses it (`press(part)`);
   // `line` writes the row's text.
+  GZ_OUTLINE
   MenuBuilder& buttons(std::string_view text, u8 n_parts, SmallFn<void(int), 16> press,
                        SmallFn<void(StringSink&), 16> line = {}) noexcept {
     push(item(text, ButtonsData{.press = press, .text = line, .n_parts = n_parts}));
     return *this;
   }
 
+  GZ_OUTLINE
   MenuBuilder& bind_item(Command cmd) noexcept {
     // No fixed hint: MenuSystem's default_hint_for() follows the current MenuSelect bind.
     push(item(kCommandMeta[std::to_underlying(cmd)].label, BindData{.cmd = cmd}));
     return *this;
   }
 
+  GZ_OUTLINE
   MenuBuilder& dynamic_value(std::string_view text, SmallFn<void(StringSink&)> format,
                              bool selectable = false, SmallAction<> on_activate = {},
                              SmallFn<void(int)> on_change = {}) noexcept {
@@ -198,6 +216,7 @@ class MenuBuilder {
   // --- Modifiers of the last row ---------------------------------------------------------------
 
   // The name in the notice when the row changes ("": no notice).
+  GZ_OUTLINE
   MenuBuilder& log_label(std::string_view text) noexcept {
     if (MenuItem* it = last_item())
       it->log_label = text;
@@ -206,6 +225,7 @@ class MenuBuilder {
 
   // The hint while the row is being edited (MenuSystem::start_edit without a hint); `alone`: the
   // menu then shows only it.
+  GZ_OUTLINE
   MenuBuilder& edit_hint(std::string_view text, bool alone = false) noexcept {
     if (MenuItem* it = last_item()) {
       it->edit_hint = text;
@@ -215,6 +235,7 @@ class MenuBuilder {
   }
 
   // A value shown after a checkbox's or an action's label.
+  GZ_OUTLINE
   MenuBuilder& value(SmallFn<void(StringSink&), 16> fn) noexcept {
     if (auto* t = last_as<ToggleData>())
       t->text = fn;
@@ -224,6 +245,7 @@ class MenuBuilder {
   }
 
   // d-up/down on the row first go to `fn`, which returns true if it used them.
+  GZ_OUTLINE
   MenuBuilder& on_move(SmallFn<bool(int), 16> fn) noexcept {
     if (MenuItem* it = last_item())
       it->on_move = fn;
@@ -231,6 +253,7 @@ class MenuBuilder {
   }
 
   // The part of the row's line that shows the cursor while selected.
+  GZ_OUTLINE
   MenuBuilder& item_cursor(MenuCursorFn fn) noexcept {
     if (MenuItem* it = last_item())
       it->cursor = fn;
@@ -391,6 +414,7 @@ class MenuBuilder {
     return MenuItem{.label = text, .indent = grouping_ ? u8{1} : u8{0}, .data = data};
   }
 
+  GZ_OUTLINE
   bool push(const MenuItem& it) noexcept {
     MenuPage* p = page();
     if (!p)
