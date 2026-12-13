@@ -37,7 +37,7 @@ const spawn_t* find_spawn(std::string_view map, std::string_view spawn) noexcept
   for (const warp_map_t& m : game::data::warp_maps()) {
     if (map != m.name)
       continue;
-    for (const spawn_t& s : game::data::spawns().subspan(m.first, m.n))
+    for (const spawn_t& s : game::data::spawns_for(m))
       if (spawn == s.pos)
         return &s;
   }
