@@ -38,22 +38,21 @@ struct Seen {
   uptr actor = 0;
   i32 life = 0;
 };
-constinit std::array<Seen, kMaxEnemies> g_seen{};
-constinit usize g_n_seen = 0;
+constinit FixedVec<Seen, kMaxEnemies> g_seen{};
 
 // Logs each drop in life since last frame (the log file only), then remembers this frame's enemies.
 void log_hits(usize n) noexcept {
   for (usize i = 0; i < n; ++i) {
     const game::ActorInfo& a = g_near[i].info;
-    for (usize j = 0; j < g_n_seen; ++j)
-      if (g_seen[j].actor == a.ptr && a.hp < g_seen[j].life)
+    for (const Seen& seen : g_seen)
+      if (seen.actor == a.ptr && a.hp < seen.life)
         platform::log_printf("enemy hp: %#lx %d -> %d of %d", static_cast<unsigned long>(a.ptr),
-                             static_cast<int>(g_seen[j].life), static_cast<int>(a.hp),
+                             static_cast<int>(seen.life), static_cast<int>(a.hp),
                              static_cast<int>(a.max_hp));
   }
-  g_n_seen = 0;
+  g_seen.clear();
   for (usize i = 0; i < n; ++i)
-    g_seen[g_n_seen++] = {g_near[i].info.ptr, g_near[i].info.hp};
+    (void)g_seen.push_back({g_near[i].info.ptr, g_near[i].info.hp});
 }
 
 // What a walk found, for the summary in the log, and the enemies it left out (the first few).
@@ -126,7 +125,7 @@ constinit EnemyHpFeature g_enemyhp{};
 void EnemyHpFeature::on_frame(bool /*menu_open*/) noexcept {
   g_n_near = 0;
   if (!shown) {
-    g_n_seen = 0;
+    g_seen.clear();
     return;
   }
 
