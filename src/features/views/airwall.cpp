@@ -355,7 +355,7 @@ bool in_cylinder(usize i, Vec3 p) noexcept {
   std::array<f32, 3> local{};
   for (usize a = 0; a < 3; ++a) {
     const f32 scale = std::abs(w.s[a]);
-    local[a] = (R[a] * d[0] + R[3 + a] * d[1] + R[6 + a] * d[2]) / (scale < kMinScale ? kMinScale : scale);
+    local[a] = (R[a] * d[0] + R[3 + a] * d[1] + R[6 + a] * d[2]) / std::max(scale, kMinScale);
   }
   for (const airshape_t& cyl : game::data::airshapes_for(w)) {
     if (cyl.type == SHAPE_BOX)
