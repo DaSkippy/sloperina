@@ -291,8 +291,7 @@ bool open_chunk(uptr addr, Chunk& c) noexcept {
       !g.mem->read_bytes(addr + kChunkNodes,
                          bytes_of(c.nodes)))
     return false;
-  for (int i = 0; i < 3; ++i)
-    c.origin[i] = origin[i];
+  std::ranges::copy(origin, c.origin.begin());
   // Probes A and C read Intersect and IntersectWater at leaf level 7 (main+0x3209720).
   c.intersect = level_field(addr, kLevels - 1, kFieldIntersect, kFieldIntersectBits);
   c.intersect_water = level_field(addr, kLevels - 1, kFieldIntersectWater, kFieldIntersectBits);
