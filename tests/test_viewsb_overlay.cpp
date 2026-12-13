@@ -308,7 +308,7 @@ void test_hitview(bool crowd) {
   }
   h.s(out.view());
   std::printf("hitview hash %#llx\n", static_cast<unsigned long long>(h.h));
-  assert(h.h == (crowd ? 0x4ba752a7954e5c1ull : 0x50c8643ecd5cc65aull));
+  assert(h.h == (crowd ? 0x6eb5b673e835da6eull : 0x6d68e36b70f1f568ull));
   hv.shown = false;
   game::set_active_env({});
 }
@@ -392,7 +392,7 @@ void test_interactview() {
     h.u(iv.has(one));
   }
   std::printf("interactview hash %#llx\n", static_cast<unsigned long long>(h.h));
-  assert(h.h == 0xf302ceb7969064ceull);
+  assert(h.h == 0x452771794a8a3734ull);
   game::set_active_env({});
 }
 

@@ -55,7 +55,10 @@ LDFLAGS               = -shared -nostdlib -nostartfiles -T $(LDSCRIPT) \
                         -Wl,-init=ootgz_module_init -Wl,--exclude-libs=ALL
 LDLIBS                = -lgcc
 
-HOST_CXXFLAGS         = -std=c++23 -O2 -MMD -MP -fno-math-errno -Wall -Wextra -Werror -Wno-unused-parameter -I$(SRCDIR)
+# -ffp-contract=off: a*b+c stays two roundings at every -O level and on every host (GCC fuses it into one fma
+# on aarch64 at -O2 only), so the suites' hashes of drawn geometry are the same under test-asan's -O1 and on x86.
+HOST_FPFLAGS          = -ffp-contract=off
+HOST_CXXFLAGS         = -std=c++23 -O2 -MMD -MP -fno-math-errno $(HOST_FPFLAGS) -Wall -Wextra -Werror -Wno-unused-parameter -I$(SRCDIR)
 # Host unit tests: their objects live under HOST_OBJDIR, built with HOST_SANFLAGS added (test-asan sets both).
 HOST_OBJDIR          ?= $(OBJDIR)
 HOST_SANFLAGS        ?=
@@ -180,7 +183,7 @@ $(HOST_OBJDIR)/tests/test_gpu_menu: $(HOST_OBJDIR)/host_lib/$(SRCDIR)/render/gpu
 
 $(HOST_OBJDIR)/host_lib/%.o: %.c
 	@mkdir -p $(@D)
-	$(HOSTCC) -std=gnu11 -O2 -MMD -MP -Wall -Wextra -Wno-unused-parameter $(HOST_SANFLAGS) -I$(SRCDIR) -c $< -o $@
+	$(HOSTCC) -std=gnu11 -O2 -MMD -MP $(HOST_FPFLAGS) -Wall -Wextra -Wno-unused-parameter $(HOST_SANFLAGS) -I$(SRCDIR) -c $< -o $@
 
 $(HOST_OBJDIR)/host_lib/%.o: %.cpp
 	@mkdir -p $(@D)

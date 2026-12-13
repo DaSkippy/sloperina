@@ -202,7 +202,7 @@ int main() {
   std::printf("airwall maps %zu walls %zu hash %#llx\n", maps.size(), walls_seen,
               static_cast<unsigned long long>(h.h));
   std::fflush(stdout);
-  assert(h.h == 0xb444fd7407e6ac69ull);
+  assert(h.h == 0x891b9a9f6eb0d4aeull);
   aw.shown = false;
   vm.shown = false;
   game::set_active_env({});
