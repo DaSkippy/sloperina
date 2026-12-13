@@ -1,6 +1,7 @@
 // The .szm file format, byte for byte: a populated slot encodes to the golden file, the golden file
 // decodes back to the same slot, and two hand-built files with older and odd records decode to
-// what their goldens say. GZ_GOLDEN_WRITE=1 writes the golden files from this build instead of comparing.
+// what their goldens say. GZ_GOLDEN_WRITE=1 writes the golden files from this build instead of comparing,
+// and the suite then fails, so that a write run is never taken for a pass.
 #include <array>
 #include <cassert>
 #include <cstdio>
@@ -716,6 +717,11 @@ int main() {
   }
   assert(pool.free_bytes() == initial_free);
 
+  if (g_write) {
+    std::printf("test_memfile_szm_golden: GZ_GOLDEN_WRITE is set: wrote the golden files, compared nothing; "
+                "failing\n");
+    return 1;
+  }
   std::printf("test_memfile_szm_golden: all checks passed\n");
   return 0;
 }
