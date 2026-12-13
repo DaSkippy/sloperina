@@ -87,7 +87,7 @@ Quad make_quad(f32 x, f32 y, f32 w, f32 h, GpuColor c) noexcept {
   return q;
 }
 
-void push_rect_corners(f32 x, f32 y, f32 w, f32 h, const GpuColor c[4]) noexcept {
+void push_rect_corners(f32 x, f32 y, f32 w, f32 h, const std::array<GpuColor, 4>& c) noexcept {
   if (w <= 0.0f || h <= 0.0f || g_n_quads >= kFrameQuads)
     return;
   Quad& q = g_quads[g_n_quads++];
@@ -108,12 +108,12 @@ void push_rect_outline(f32 x, f32 y, f32 w, f32 h, f32 t, GpuColor c) noexcept {
 void push_rect_alphas(f32 x, f32 y, f32 w, f32 h, u32 rgb, const std::array<f32, 4>& alpha) noexcept {
   const std::array<GpuColor, 4> c = {rgb_to_gpu(rgb, alpha[0]), rgb_to_gpu(rgb, alpha[1]), rgb_to_gpu(rgb, alpha[2]),
                                      rgb_to_gpu(rgb, alpha[3])};
-  push_rect_corners(x, y, w, h, c.data());
+  push_rect_corners(x, y, w, h, c);
 }
 
 void push_rect(f32 x, f32 y, f32 w, f32 h, GpuColor c) noexcept {
   const std::array<GpuColor, 4> corners = {c, c, c, c};
-  push_rect_corners(x, y, w, h, corners.data());
+  push_rect_corners(x, y, w, h, corners);
 }
 
 // Soft-edged dark band with smoothstep alpha fade on all four sides.

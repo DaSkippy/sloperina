@@ -600,7 +600,7 @@ void draw_picture(GamePic pic, f32 cx, f32 cy, f32 max_w, f32 max_h) noexcept {
       const f32 dy = (static_cast<f32>(j) + 0.5f) / static_cast<f32>(taps) - 0.5f;
       const GpuColor c{1.0f, 1.0f, 1.0f, gpu_fade / static_cast<f32>(k)};
       if (shared) {
-        push_game_pic(GamePic::Heart, x + dx, y + dy, w, h, box.data(), c);
+        push_game_pic(GamePic::Heart, x + dx, y + dy, w, h, box, c);
         continue;
       }
       Quad q = make_quad(x + dx, y + dy, w, h, c);
@@ -928,9 +928,9 @@ void picture_frame(GamePic pic, f32 x, f32 y, f32 w, f32 h, f32 border, f32 px, 
         continue;
       const std::array<f32, 4> crop = {ss[i], ts[j], ss[i + 1], ts[j + 1]};
       if (map)
-        push_game_pic_mapped(pic, xs[i], ys[j], xs[i + 1] - xs[i], ys[j + 1] - ys[j], crop.data(), map[0], map[1], col.a);
+        push_game_pic_mapped(pic, xs[i], ys[j], xs[i + 1] - xs[i], ys[j + 1] - ys[j], crop, map[0], map[1], col.a);
       else
-        push_game_pic(pic, xs[i], ys[j], xs[i + 1] - xs[i], ys[j + 1] - ys[j], crop.data(), col);
+        push_game_pic(pic, xs[i], ys[j], xs[i + 1] - xs[i], ys[j + 1] - ys[j], crop, col);
     }
   }
 }
@@ -1371,9 +1371,9 @@ bool ornament_line(f32 x0, f32 x1, f32 y, f32 h, GpuColor colour) noexcept {
     return false;
   const std::array<f32, 4> left = {0.0f, 0.0f, kLineCap, 1.0f}, line = {0.75f, 0.0f, 0.9f, 1.0f},
                            right = {kLineCap, 0.0f, 0.0f, 1.0f};
-  push_game_pic(GamePic::Line, x0, top, cap, h, left.data(), colour);
-  push_game_pic(GamePic::Line, x0 + cap, top, x1 - x0 - 2.0f * cap, h, line.data(), colour);
-  push_game_pic(GamePic::Line, x1 - cap, top, cap, h, right.data(), colour);
+  push_game_pic(GamePic::Line, x0, top, cap, h, left, colour);
+  push_game_pic(GamePic::Line, x0 + cap, top, x1 - x0 - 2.0f * cap, h, line, colour);
+  push_game_pic(GamePic::Line, x1 - cap, top, cap, h, right, colour);
   return true;
 }
 
@@ -1392,9 +1392,9 @@ void picture_bar_down(GamePic pic, f32 tw, f32 th, f32 x, f32 y, f32 w, f32 h, f
   for (int k = 0; k < 3; ++k) {
     const std::array<f32, 4> crop = {0.0f, st[k], 1.0f, st[k + 1]};
     if (map)
-      push_game_pic_mapped(pic, x, y + at[k], w, at[k + 1] - at[k], crop.data(), map[0], map[1], colour.a);
+      push_game_pic_mapped(pic, x, y + at[k], w, at[k + 1] - at[k], crop, map[0], map[1], colour.a);
     else
-      push_game_pic(pic, x, y + at[k], w, at[k + 1] - at[k], crop.data(), colour);
+      push_game_pic(pic, x, y + at[k], w, at[k + 1] - at[k], crop, colour);
   }
 }
 

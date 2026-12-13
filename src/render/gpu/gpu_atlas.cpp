@@ -162,7 +162,7 @@ const AtlasEntry* get_or_paint_shape_arg(
   return &e;
 }
 
-void push_ctrl_image(int dev, f32 x, f32 y, f32 w, f32 h, const f32 st[4], GpuColor col) noexcept {
+void push_ctrl_image(int dev, f32 x, f32 y, f32 w, f32 h, const std::array<f32, 4>& st, GpuColor col) noexcept {
   if (dev < 0 || dev > 2 || !g_ctrl_ok[dev] || w <= 0.0f || h <= 0.0f || g_n_quads >= kFrameQuads)
     return;
   Quad& q = g_quads[g_n_quads++];
@@ -180,7 +180,7 @@ bool game_pic_ready(GamePic pic) noexcept {
   return pic != GamePic::None && i < kSharedPics && g_ctrl_ok[i];
 }
 
-void push_game_pic(GamePic pic, f32 x, f32 y, f32 w, f32 h, const f32 crop[4], GpuColor col) noexcept {
+void push_game_pic(GamePic pic, f32 x, f32 y, f32 w, f32 h, const std::array<f32, 4>& crop, GpuColor col) noexcept {
   if (!game_pic_ready(pic) || w <= 0.0f || h <= 0.0f || g_n_quads >= kFrameQuads)
     return;
   const usize i = static_cast<usize>(pic) - 1;
@@ -194,7 +194,7 @@ void push_game_pic(GamePic pic, f32 x, f32 y, f32 w, f32 h, const f32 crop[4], G
   q.tex_slot = pic_tex_slot(i);
 }
 
-void push_game_pic_mapped(GamePic pic, f32 x, f32 y, f32 w, f32 h, const f32 crop[4], GpuColor black,
+void push_game_pic_mapped(GamePic pic, f32 x, f32 y, f32 w, f32 h, const std::array<f32, 4>& crop, GpuColor black,
                           GpuColor white, f32 alpha) noexcept {
   const auto same = [](GpuColor a, GpuColor b) noexcept {
     return a.r == b.r && a.g == b.g && a.b == b.b && a.a == b.a;

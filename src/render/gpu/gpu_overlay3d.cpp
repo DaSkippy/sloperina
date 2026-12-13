@@ -341,9 +341,9 @@ void fill_piece(f32 x, f32 y, f32 w, f32 h, f32 s0, f32 s1, f32 lo, f32 hi, GpuC
     return;
   const std::array<f32, 4> crop = {s0 + (s1 - s0) * (a - x) / w, 0.0f, s0 + (s1 - s0) * (b - x) / w, 1.0f};
   if (map)
-    push_game_pic_mapped(GamePic::GaugeFill, a, y, b - a, h, crop.data(), map[0], map[1], tint.a);
+    push_game_pic_mapped(GamePic::GaugeFill, a, y, b - a, h, crop, map[0], map[1], tint.a);
   else
-    push_game_pic(GamePic::GaugeFill, a, y, b - a, h, crop.data(), tint);
+    push_game_pic(GamePic::GaugeFill, a, y, b - a, h, crop, tint);
 }
 
 // The fill's segments over the shares lo..hi of the meter (fx, fy, fw x fh), each a step of the
@@ -406,7 +406,7 @@ void stretched(GamePic pic, f32 x, f32 y, f32 w, f32 h, f32 cap, f32 aspect, Gpu
   for (int i = 0; i < 3; ++i) {
     const std::array<f32, 4> crop = {ss[i], 0.0f, ss[i + 1], 1.0f};
     if (xs[i + 1] > xs[i])
-      push_game_pic(pic, xs[i], y, xs[i + 1] - xs[i], h, crop.data(), colour);
+      push_game_pic(pic, xs[i], y, xs[i + 1] - xs[i], h, crop, colour);
   }
 }
 
@@ -442,14 +442,14 @@ void draw_bar(const View& v, const ProjectedBar& pb, f32 occ, f32 low_glow, u64 
     static constexpr std::array<f32, 4> kLeft = {0.0f, 0.0f, 0.25f, 1.0f}, kMid = {0.5f, 0.0f, 0.9f, 1.0f},
                                         kRight = {0.25f, 0.0f, 0.0f, 1.0f};
     const GpuColor shadow{0.0f, 0.0f, 0.0f, 0.35f * occ};
-    push_game_pic(GamePic::GaugeShadow, sx, sy, end, sh, kLeft.data(), shadow);
-    push_game_pic(GamePic::GaugeShadow, sx + end, sy, sw - 2.0f * end, sh, kMid.data(), shadow);
-    push_game_pic(GamePic::GaugeShadow, sx + sw - end, sy, end, sh, kRight.data(), shadow);
+    push_game_pic(GamePic::GaugeShadow, sx, sy, end, sh, kLeft, shadow);
+    push_game_pic(GamePic::GaugeShadow, sx + end, sy, sw - 2.0f * end, sh, kMid, shadow);
+    push_game_pic(GamePic::GaugeShadow, sx + sw - end, sy, end, sh, kRight, shadow);
   }
   static constexpr std::array<f32, 4> kAll = {0.0f, 0.0f, 1.0f, 1.0f};
   const GpuColor track{0.16f, 0.13f, 0.11f, 0.92f * occ}, rim{0.93f, 0.88f, 0.76f, occ};
   if (pictures)
-    push_game_pic(GamePic::GaugeBase, x, y, bw, bh, kAll.data(), track);
+    push_game_pic(GamePic::GaugeBase, x, y, bw, bh, kAll, track);
   else
     push_rect(x, y, bw, bh, track);
   const f32 inset = bh * 0.16f;
@@ -468,7 +468,7 @@ void draw_bar(const View& v, const ProjectedBar& pb, f32 occ, f32 low_glow, u64 
     segments(fx, fy, fw, fh, bar.max_hp, 0.0f, share, red, nullptr, pictures);
   }
   if (pictures)
-    push_game_pic(GamePic::GaugeFrame, x, y, bw, bh, kAll.data(), rim);
+    push_game_pic(GamePic::GaugeFrame, x, y, bw, bh, kAll, rim);
   else
     push_rect_outline(x, y, bw, bh, std::max(1.0f, inset * 0.6f), rim);
 

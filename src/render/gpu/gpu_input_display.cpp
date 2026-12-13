@@ -563,7 +563,7 @@ void draw_pic_sticks(const InputCtx& c, const PicView& v) noexcept {
       const f32 sy0 = cy + (top - my) / (k * scale);
       const f32 sy1 = cy + (top + h - my) / (k * scale);
       const std::array<f32, 4> st = {sx0 / kCtrlPicW, sy0 / kCtrlPicH, sx1 / kCtrlPicW, sy1 / kCtrlPicH};
-      push_ctrl_image(dev, mx - half, top, 2.0f * half, h, st.data(),
+      push_ctrl_image(dev, mx - half, top, 2.0f * half, h, st,
                       GpuColor{shade, shade, shade, 1.0f});
     }
     const i32 ring = static_cast<i32>(2.0f * R + 0.5f);
@@ -727,7 +727,7 @@ void draw_input_picture(const InputCtx& c, f32 readouts_top) noexcept {
       static_cast<f32>(geom.crop[2]) / kCtrlPicW,
       static_cast<f32>(geom.crop[3]) / kCtrlPicH,
   };
-  push_ctrl_image(c.dev, px, py, cw * k, ch * k, pic_st.data(), GpuColor{1.0f, 1.0f, 1.0f, 1.0f});
+  push_ctrl_image(c.dev, px, py, cw * k, ch * k, pic_st, GpuColor{1.0f, 1.0f, 1.0f, 1.0f});
 
   draw_pic_sticks(c, v);
   if (c.pad.show_buttons) draw_pic_buttons(c, v);
