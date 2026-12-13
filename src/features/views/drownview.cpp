@@ -1,6 +1,7 @@
 #include "core/binary.hpp"
 #include "features/views/drownview.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cstdio>
 #include <cmath>
@@ -692,7 +693,7 @@ void DrownViewFeature::text(DrownWatch which, StringSink& out) noexcept {
     } else if (n.st == kStDrowning && in->kind == kDrownCucco && n.index == kCuccoLook) {
       out.append(app::tr("looking for land"));
     } else if (n.st == kStDrowning && in->kind == kDrownCucco) {
-      const int jump = g.jumps < 1 ? 1 : g.jumps > kCuccoJumps ? kCuccoJumps : g.jumps;
+      const int jump = std::clamp(g.jumps, 1, kCuccoJumps);
       app::trf(out, "jump %d of %d", jump, static_cast<int>(kCuccoJumps));
     } else {
       static constexpr std::array<std::string_view, 7> kWords = {
@@ -741,7 +742,7 @@ void DrownViewFeature::text(DrownWatch which, StringSink& out) noexcept {
       else if (n.st == kStDrowning)
         put_frames(out, out_len);
       else if (n.st == kStFading)
-        put_frames(out, fade_left > 0 ? fade_left : 0);
+        put_frames(out, std::max(0.0f, fade_left));
       else
         out.cat("0");
       break;
