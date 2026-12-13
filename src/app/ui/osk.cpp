@@ -1,5 +1,6 @@
 #include "app/ui/osk.hpp"
 
+#include <algorithm>
 #include <array>
 
 #include "app/binds.hpp"
@@ -32,7 +33,7 @@ constexpr std::array<std::string_view, 5> kCmds = {{"shift", "space", "back", "d
 // Column clamped to the row's length (rows are not all the same width).
 constexpr i32 clamp_col(i32 col, std::string_view row) noexcept {
   const i32 last = static_cast<i32>(row.size()) - 1;
-  return col < last ? col : last;
+  return std::min(col, last);
 }
 
 // What each row's controls do: the text line, the key rows, the command row (none for return).
@@ -213,9 +214,9 @@ void OskState::render(render::TextPanel& panel) const noexcept {
 
   // As a menu page is laid out: the breadcrumb (the menus it was opened from, then its own title) wrapped to
   // the width of its widest line (the commands') and its hints, the rows its longest hint takes.
-  constexpr std::string_view kHints[3] = {kTextHint, kKeyHint, kCmdHint};
+  constexpr std::array kHints = {kTextHint, kKeyHint, kCmdHint};
   const usize cmds_w = 2 + std::string_view("shift space back del ok").size();  // not menu text
-  const usize items_w = 2 + text_.size() + 1 > cmds_w ? 2 + text_.size() + 1 : cmds_w;  // the text and its _
+  const usize items_w = std::max(2 + text_.size() + 1, cmds_w);  // the text and its _
   const MenuSystem::OverLayout lay = menu_system().over_layout(title_.view(), items_w, kHints);
   panel.set_crumb(lay.crumb.view());
   panel.title_rows = static_cast<u8>(lay.title_rows);
@@ -265,7 +266,7 @@ void OskState::render(render::TextPanel& panel) const noexcept {
   FixedString<40> cmd_line;
   usize cmd_start = 0;
   usize cmd_len = 0;
-  const i32 cmd_col = key_col_ < kCmdCount ? key_col_ : kCmdCount - 1;
+  const i32 cmd_col = std::min(key_col_, kCmdCount - 1);
   for (i32 i = 0; i < kCmdCount; ++i) {
     if (i > 0)
       cmd_line.push_back(' ');

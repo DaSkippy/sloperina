@@ -1,5 +1,6 @@
 #include "features/saves/savebackup.hpp"
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <cstring>
@@ -104,7 +105,7 @@ using Path = FixedString<kPathLen>;
 alignas(8) constinit std::array<u8, kCopyChunk> g_chunk{};
 alignas(8) constinit std::array<u8, 4096> g_compare_chunk{};
 // One directory entry per depth, raw so they stay in .bss (DirEntry's defaults aren't all zero).
-alignas(8) constinit u8 g_entries[kMaxDepth + 1][sizeof(platform::DirEntry)]{};
+alignas(8) constinit std::array<std::array<u8, sizeof(platform::DirEntry)>, kMaxDepth + 1> g_entries{};
 constinit i32 g_files_copied = 0;
 constinit i64 g_bytes_copied = 0;
 constinit FixedString<320> g_error{};
@@ -243,7 +244,7 @@ void copy_tree(platform::IFileSystem& fs, std::string_view from, std::string_vie
     fail_code("couldn't list", from, fs.last_result());  // not menu text
     return;
   }
-  auto* entry = ::new (static_cast<void*>(g_entries[depth])) platform::DirEntry{};
+  auto* entry = ::new (static_cast<void*>(g_entries[depth].data())) platform::DirEntry{};
   Path child_from{};
   Path child_to{};
   while (true) {
@@ -361,7 +362,7 @@ usize list_dir(platform::IFileSystem& fs, std::string_view dir, std::span<Stamp>
       --at;
     if (at >= names.size())
       continue;
-    for (usize i = n < names.size() ? n : names.size() - 1; i > at; --i)
+    for (usize i = std::min(n, names.size() - 1); i > at; --i)
       names[i] = names[i - 1];
     names[at].assign(name);
     if (n < names.size())
@@ -419,9 +420,8 @@ i32 number_after_highest(platform::IFileSystem& fs, std::string_view rel) noexce
   const auto dir = archive_path(rel);
   const usize n = list_dir(fs, dir.view(), g_scan);
   i32 highest = 0;
-  for (usize i = 0; i < n; ++i)
-    if (archive_number(g_scan[i].view()) > highest)
-      highest = archive_number(g_scan[i].view());
+  for (const Stamp& name : std::span(g_scan).first(n))
+    highest = std::max(highest, archive_number(name.view()));
   return highest + 1;
 }
 
@@ -838,8 +838,7 @@ constexpr std::array<char, kFolderButtons> kFolderIcons = {{
 constexpr char kWideRest = '\x03';  // the second cell of a two-cell icon
 constexpr usize kDeleteNoItem = 4;  // the delete page's: three lines of warning, a blank, then no
 
-constinit std::array<FolderButton, kFolderButtons> g_folder_buttons{};
-constinit usize g_n_folder_buttons = 0;
+constinit FixedVec<FolderButton, kFolderButtons> g_folder_buttons{};
 constinit std::array<std::string_view, kFolderButtons> g_folder_hints{};
 constinit FixedString<160> g_path_text{};
 constinit std::array<FixedString<160>, 3> g_delete_text{};
@@ -848,7 +847,7 @@ constinit std::array<FixedString<160>, 3> g_delete_text{};
 bool archives_go_here() noexcept { return g_savebackup.archive_folder() == g_browsing.view(); }
 
 std::string_view folder_button_hint(usize part) noexcept {
-  const FolderButton b = g_folder_buttons[part < g_n_folder_buttons ? part : 0];
+  const FolderButton b = g_folder_buttons[part < g_folder_buttons.size() ? part : 0];
   return b == kFolderHere && archives_go_here() ? kHereNowHint : kFolderButtonHints[b];
 }
 
@@ -1112,8 +1111,7 @@ i32 SaveBackupFeature::next_number(platform::IFileSystem& fs) noexcept {
 
 void SaveBackupFeature::set_next_number(i32 number) noexcept {
   std::atomic_ref<i32>(next_number_)
-      .store(number < 1 ? 1 : (number > kNumberMax ? kNumberMax : number),
-             std::memory_order_release);
+      .store(std::clamp(number, 1, kNumberMax), std::memory_order_release);
 }
 
 void SaveBackupFeature::set_archive_folder(std::string_view rel) noexcept {
@@ -1392,8 +1390,8 @@ bool SaveBackupFeature::delete_archive(usize i) noexcept {
 // --- the menu -----------------------------------------------------------------------------------
 
 void SaveBackupFeature::folder_button(i32 part) noexcept {
-  const usize p = static_cast<usize>(part) < g_n_folder_buttons ? static_cast<usize>(part) : 0;
-  switch (part >= 0 && static_cast<usize>(part) < g_n_folder_buttons ? g_folder_buttons[p]
+  const usize p = static_cast<usize>(part) < g_folder_buttons.size() ? static_cast<usize>(part) : 0;
+  switch (part >= 0 && static_cast<usize>(part) < g_folder_buttons.size() ? g_folder_buttons[p]
                                                                      : kFolderNew) {
     case kFolderUp:
       browse_up();
@@ -1481,29 +1479,29 @@ void SaveBackupFeature::fill_named() noexcept {
     auto s = g_path_text.sink();
     folder_text(s, g_browsing.view());
   }
-  g_n_folder_buttons = 0;
+  g_folder_buttons.clear();
   if (!top)
-    g_folder_buttons[g_n_folder_buttons++] = kFolderUp;
-  g_folder_buttons[g_n_folder_buttons++] = kFolderNew;
-  g_folder_buttons[g_n_folder_buttons++] = kFolderArchive;
-  g_folder_buttons[g_n_folder_buttons++] = kFolderHere;
+    g_folder_buttons.push_back(kFolderUp);
+  g_folder_buttons.push_back(kFolderNew);
+  g_folder_buttons.push_back(kFolderArchive);
+  g_folder_buttons.push_back(kFolderHere);
   if (!top)
-    g_folder_buttons[g_n_folder_buttons++] = kFolderDelete;
+    g_folder_buttons.push_back(kFolderDelete);
   folder_part_ = top ? 0 : 1;  // on new folder
   app::menu_system().rebuild_page(named_page_, [this](app::MenuBuilder& b) noexcept {
     const usize n = g_list_count;
     b.label(g_path_text.view(), true);
-    for (usize i = 0; i < g_n_folder_buttons; ++i)
+    for (usize i = 0; i < g_folder_buttons.size(); ++i)
       g_folder_hints[i] = folder_button_hint(i);
     b.buttons(
-         "", static_cast<u8>(g_n_folder_buttons),
+         "", static_cast<u8>(g_folder_buttons.size()),
          [this](int part) noexcept {
            folder_part_ = part;
            folder_button(part);
          },
          [](StringSink& out) noexcept {
            const bool here = archives_go_here();
-           for (usize i = 0; i < g_n_folder_buttons; ++i) {
+           for (usize i = 0; i < g_folder_buttons.size(); ++i) {
              const FolderButton button = g_folder_buttons[i];
              g_folder_hints[i] = folder_button_hint(i);
              if (i)
@@ -1514,7 +1512,7 @@ void SaveBackupFeature::fill_named() noexcept {
              out.push_back(kWideRest);
            }
          })
-        .part_hints(std::span<const std::string_view>(g_folder_hints.data(), g_n_folder_buttons))
+        .part_hints(std::span<const std::string_view>(g_folder_hints.data(), g_folder_buttons.size()))
         .item_cursor([](const app::MenuItem& it, i16& start, i16& len) noexcept {
           const auto* bd = std::get_if<app::ButtonsData>(&it.data);
           start = static_cast<i16>(3 * (bd ? bd->part : 0));  // each two cells and a space

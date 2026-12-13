@@ -32,13 +32,12 @@ bool is_dungeon_map(std::string_view map_name) noexcept {
 }
 
 const spawn_t* find_spawn(std::string_view map, std::string_view spawn) noexcept {
-  for (int i = 0; i < data_n_warp_maps; ++i) {
-    const auto& m = data_warp_maps[i];
+  for (const warp_map_t& m : game::data::warp_maps()) {
     if (map != m.name)
       continue;
-    for (int k = 0; k < m.n; ++k)
-      if (spawn == data_spawns[m.first + k].pos)
-        return &data_spawns[m.first + k];
+    for (const spawn_t& s : game::data::spawns().subspan(m.first, m.n))
+      if (spawn == s.pos)
+        return &s;
   }
   return nullptr;
 }
