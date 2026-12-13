@@ -55,13 +55,13 @@ Until until_kind(std::string_view w) noexcept {
     std::string_view name;
     Until kind;
   };
-  static constexpr Name kNames[] = {
+  static constexpr std::array<Name, 15> kNames{{
       {"control", Until::Control}, {"dialog", Until::Dialog},     {"nodialog", Until::NoDialog},
       {"choice", Until::Choice},   {"event", Until::Event},       {"noevent", Until::NoEvent},
       {"paused", Until::Paused},   {"unpaused", Until::Unpaused}, {"map", Until::Map},
       {"moved", Until::Moved},     {"zr", Until::Zr},             {"still", Until::Still},
       {"actor", Until::Actor},     {"value", Until::Value},       {"wheel", Until::Wheel},
-  };
+  }};
   for (const auto& n : kNames) {
     if (iequals(w, n.name))
       return n.kind;
@@ -77,10 +77,10 @@ bool starts_with_digit(std::string_view s) noexcept {
 
 bool nearest_named(std::string_view name, f32 radius, game::ActorNear* out) noexcept {
   const usize n = game::actors_near(radius, g_near);
-  for (usize i = 0; i < n; ++i) {
-    if (g_near[i].name.view() == name) {
+  for (const game::ActorNear& a : std::span(g_near).first(n)) {
+    if (a.name.view() == name) {
       if (out)
-        *out = g_near[i];
+        *out = a;
       return true;
     }
   }

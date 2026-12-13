@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <optional>
 #include <string_view>
@@ -226,7 +227,7 @@ class BindManager {
     CmdState& c = at(cmd);
     c.pressed_now = true;
     c.repeat_now = true;
-    c.fired = static_cast<u16>(1 + (hold_frames < kFireMax ? hold_frames : kFireMax));
+    c.fired = static_cast<u16>(1 + std::min(hold_frames, kFireMax));
   }
   void cancel(Command cmd) noexcept {
     if (std::to_underlying(cmd) >= kCommandCount)
