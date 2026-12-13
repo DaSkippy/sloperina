@@ -838,8 +838,7 @@ constexpr std::array<char, kFolderButtons> kFolderIcons = {{
 constexpr char kWideRest = '\x03';  // the second cell of a two-cell icon
 constexpr usize kDeleteNoItem = 4;  // the delete page's: three lines of warning, a blank, then no
 
-constinit std::array<FolderButton, kFolderButtons> g_folder_buttons{};
-constinit usize g_n_folder_buttons = 0;
+constinit FixedVec<FolderButton, kFolderButtons> g_folder_buttons{};
 constinit std::array<std::string_view, kFolderButtons> g_folder_hints{};
 constinit FixedString<160> g_path_text{};
 constinit std::array<FixedString<160>, 3> g_delete_text{};
@@ -848,7 +847,7 @@ constinit std::array<FixedString<160>, 3> g_delete_text{};
 bool archives_go_here() noexcept { return g_savebackup.archive_folder() == g_browsing.view(); }
 
 std::string_view folder_button_hint(usize part) noexcept {
-  const FolderButton b = g_folder_buttons[part < g_n_folder_buttons ? part : 0];
+  const FolderButton b = g_folder_buttons[part < g_folder_buttons.size() ? part : 0];
   return b == kFolderHere && archives_go_here() ? kHereNowHint : kFolderButtonHints[b];
 }
 
@@ -1391,8 +1390,8 @@ bool SaveBackupFeature::delete_archive(usize i) noexcept {
 // --- the menu -----------------------------------------------------------------------------------
 
 void SaveBackupFeature::folder_button(i32 part) noexcept {
-  const usize p = static_cast<usize>(part) < g_n_folder_buttons ? static_cast<usize>(part) : 0;
-  switch (part >= 0 && static_cast<usize>(part) < g_n_folder_buttons ? g_folder_buttons[p]
+  const usize p = static_cast<usize>(part) < g_folder_buttons.size() ? static_cast<usize>(part) : 0;
+  switch (part >= 0 && static_cast<usize>(part) < g_folder_buttons.size() ? g_folder_buttons[p]
                                                                      : kFolderNew) {
     case kFolderUp:
       browse_up();
@@ -1480,29 +1479,29 @@ void SaveBackupFeature::fill_named() noexcept {
     auto s = g_path_text.sink();
     folder_text(s, g_browsing.view());
   }
-  g_n_folder_buttons = 0;
+  g_folder_buttons.clear();
   if (!top)
-    g_folder_buttons[g_n_folder_buttons++] = kFolderUp;
-  g_folder_buttons[g_n_folder_buttons++] = kFolderNew;
-  g_folder_buttons[g_n_folder_buttons++] = kFolderArchive;
-  g_folder_buttons[g_n_folder_buttons++] = kFolderHere;
+    g_folder_buttons.push_back(kFolderUp);
+  g_folder_buttons.push_back(kFolderNew);
+  g_folder_buttons.push_back(kFolderArchive);
+  g_folder_buttons.push_back(kFolderHere);
   if (!top)
-    g_folder_buttons[g_n_folder_buttons++] = kFolderDelete;
+    g_folder_buttons.push_back(kFolderDelete);
   folder_part_ = top ? 0 : 1;  // on new folder
   app::menu_system().rebuild_page(named_page_, [this](app::MenuBuilder& b) noexcept {
     const usize n = g_list_count;
     b.label(g_path_text.view(), true);
-    for (usize i = 0; i < g_n_folder_buttons; ++i)
+    for (usize i = 0; i < g_folder_buttons.size(); ++i)
       g_folder_hints[i] = folder_button_hint(i);
     b.buttons(
-         "", static_cast<u8>(g_n_folder_buttons),
+         "", static_cast<u8>(g_folder_buttons.size()),
          [this](int part) noexcept {
            folder_part_ = part;
            folder_button(part);
          },
          [](StringSink& out) noexcept {
            const bool here = archives_go_here();
-           for (usize i = 0; i < g_n_folder_buttons; ++i) {
+           for (usize i = 0; i < g_folder_buttons.size(); ++i) {
              const FolderButton button = g_folder_buttons[i];
              g_folder_hints[i] = folder_button_hint(i);
              if (i)
@@ -1513,7 +1512,7 @@ void SaveBackupFeature::fill_named() noexcept {
              out.push_back(kWideRest);
            }
          })
-        .part_hints(std::span<const std::string_view>(g_folder_hints.data(), g_n_folder_buttons))
+        .part_hints(std::span<const std::string_view>(g_folder_hints.data(), g_folder_buttons.size()))
         .item_cursor([](const app::MenuItem& it, i16& start, i16& len) noexcept {
           const auto* bd = std::get_if<app::ButtonsData>(&it.data);
           start = static_cast<i16>(3 * (bd ? bd->part : 0));  // each two cells and a space
