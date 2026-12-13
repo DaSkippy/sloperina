@@ -259,8 +259,8 @@ src/
 
 tests/                            # Real C++23 host unit tests (54 suites linking core/ + game/ + app/ + features/)
 ├── fakes/                        # FakeMemory, FakeFileSystem, FakeInput, fake_svc.hpp, fake_got.hpp, host stubs
-├── golden/                       # expected output: test_gpu_menu's and test_remote_replies' text (GZ_GOLDEN_WRITE=1
-│                                 # rewrites), test_memfile_szm_golden's .szm files (GZ_WRITE_GOLDEN=1)
+├── golden/                       # expected output: test_gpu_menu's and test_remote_replies' text and
+│                                 # test_memfile_szm_golden's .szm files (GZ_GOLDEN_WRITE=1 rewrites them)
 ├── known_diff.hpp                # KNOWN_DIFF: an expectation the code doesn't meet yet, reported, not fatal
 ├── test_actors.cpp
 ├── test_airwall_draw.cpp

@@ -1,6 +1,6 @@
 // The .szm file format, byte for byte: a populated slot encodes to the golden file, the golden file
 // decodes back to the same slot, and two hand-built files with older and odd records decode to
-// what their goldens say. Run with GZ_WRITE_GOLDEN=1 to write the golden files instead.
+// what their goldens say. GZ_GOLDEN_WRITE=1 writes the golden files from this build instead of comparing.
 #include <array>
 #include <cassert>
 #include <cstdio>
@@ -625,7 +625,8 @@ std::vector<u8> legacy_b() {
 }  // namespace
 
 int main() {
-  g_write = std::getenv("GZ_WRITE_GOLDEN") != nullptr;
+  const char* write = std::getenv("GZ_GOLDEN_WRITE");
+  g_write = write && write[0] == '1';
   static MemfilePool pool;
   pool.reset();
   const usize initial_free = pool.free_bytes();
