@@ -183,6 +183,7 @@ class RemoteController {
   bool stop_now_ = false;
   bool deferred_ = false;  // the line just run gives its result later
   bool stuck_ = false;     // cmd.txt couldn't be deleted: said once, not run again and again
+  bool direct_stuck_ = false;  // the same for remote_cmd.txt
   u32 poll_calls_ = 0;
   u32 polls_ = 0;  // looks without cmd.txt since remote_cmd.txt was last looked for
   // The direct answer: remote_out.txt holds its start (what follows is added), its script is still

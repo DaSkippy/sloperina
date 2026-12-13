@@ -25,6 +25,7 @@ class LockableFs final : public platform::IFileSystem {
   bool cmd_locked = false;
   bool unreadable = false;
   bool direct_unreadable = false;  // remote_cmd.txt can't be read
+  bool direct_locked = false;      // ... or deleted
   usize opens = 0;                 // files opened (open_file and read_file), found or not
 
   bool mount() noexcept override { return fs.mount(); }
@@ -43,7 +44,7 @@ class LockableFs final : public platform::IFileSystem {
     return fs.write_file(p, d);
   }
   Result<void, platform::FsError> delete_file(std::string_view p) noexcept override {
-    if (cmd_locked && p == kToolCmdPath)
+    if ((cmd_locked && p == kToolCmdPath) || (direct_locked && p == kRemoteCmdPath))
       return Err(platform::FsError::IoError);
     return fs.delete_file(p);
   }
@@ -725,6 +726,30 @@ int main() {
   g_fs.direct_unreadable = true;
   direct_refused("echo unread\n", "0 err remote_cmd.txt can't be read: not run\n");
   g_fs.direct_unreadable = false;
+  // One that can't be deleted isn't run, and is answered once, not at every look; once it has gone
+  // the next is run.
+  for (const std::string& locked : {std::string("echo locked\n"),
+                                    std::string(RemoteController::kScriptMax + 10, 'x')}) {
+    (void)g_fs.fs.delete_file(kRemoteOutPath);
+    g_fs.direct_locked = true;
+    assert(g_fs.fs.write_file(kRemoteCmdPath, {reinterpret_cast<const u8*>(locked.data()), locked.size()}));
+    for (u32 i = 0; i < RemoteController::kDirectPollEvery * RemoteController::kPollCalls; ++i)
+      frame();
+    assert(g_fs.fs.read_text(kRemoteOutPath) == "0 err remote_cmd.txt can't be deleted: not run\n");
+    (void)g_fs.fs.delete_file(kRemoteOutPath);
+    for (u32 i = 0; i < 5 * RemoteController::kDirectPollEvery * RemoteController::kPollCalls; ++i)
+      frame();
+    assert(g_fs.fs.exists(kRemoteCmdPath) && !g_fs.fs.exists(kRemoteOutPath) && !rc.running());
+    g_fs.direct_locked = false;
+    (void)g_fs.fs.delete_file(kRemoteCmdPath);  // the sender takes it away
+    for (u32 i = 0; i < RemoteController::kDirectPollEvery * RemoteController::kPollCalls; ++i)
+      frame();
+    const std::string_view next = "echo back\n";
+    assert(g_fs.fs.write_file(kRemoteCmdPath, {reinterpret_cast<const u8*>(next.data()), next.size()}));
+    for (u32 i = 0; i < RemoteController::kDirectPollEvery * RemoteController::kPollCalls; ++i)
+      frame();
+    assert(!g_fs.fs.exists(kRemoteCmdPath) && g_fs.fs.read_text(kRemoteOutPath) == "1 ok back\n");
+  }
   // An empty one is left for its sender to write, and not answered.
   (void)g_fs.fs.delete_file(kRemoteOutPath);
   assert(g_fs.fs.write_file(kRemoteCmdPath, {}));

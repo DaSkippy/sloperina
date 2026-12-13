@@ -984,13 +984,18 @@ void RemoteController::start_script(usize len) noexcept {
 }
 
 // Takes remote_cmd.txt if there is one (the direct protocol). An empty one is left alone: its sender
-// may not have written it yet. One too long to run or that can't be read is deleted, so it isn't read
-// again at every look, and answered with why it wasn't run.
+// may not have written it yet. One too long to run, that can't be read or that can't be deleted isn't
+// run, and is answered with why; one that can't be deleted is answered once, not again until it has
+// gone away.
 bool RemoteController::load_direct(platform::IFileSystem& fs) noexcept {
   auto n = fs.read_file(kRemoteCmdPath, bytes_of(script_.data(), script_.size() - 1));
-  if (n.has_value() ? *n == 0 : n.error() == platform::FsError::NotFound)
+  if (!n.has_value() && n.error() == platform::FsError::NotFound) {
+    direct_stuck_ = false;
     return false;
-  (void)fs.delete_file(kRemoteCmdPath);
+  }
+  if ((n.has_value() && *n == 0) || direct_stuck_)
+    return false;
+  const bool deleted = fs.delete_file(kRemoteCmdPath).has_value();
   flush(fs);  // what the last script left (a trace's lines) goes where that script's answer went
   direct_ = true;
   direct_written_ = false;
@@ -998,9 +1003,12 @@ bool RemoteController::load_direct(platform::IFileSystem& fs) noexcept {
   direct_ended_ = false;
   line_no_ = 0;
   tag_.assign("-");
-  if (!n.has_value()) {
+  if (!deleted || !n.has_value()) {
+    direct_stuck_ = !deleted;
     FixedString<64> text;
-    if (n.error() == platform::FsError::BufferTooSmall)
+    if (!deleted)
+      text.cat("remote_cmd.txt can't be deleted: not run");
+    else if (n.error() == platform::FsError::BufferTooSmall)
       text.cat("remote_cmd.txt is over ", kScriptMax - 1, " bytes: not run");
     else
       text.cat("remote_cmd.txt can't be read: not run");

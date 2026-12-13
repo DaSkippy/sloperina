@@ -960,7 +960,9 @@ the answer and its `end` line, which a shorter answer then gets too, once the tr
 gathered; only the next `remote_cmd.txt` starts a new file. Write the script to a file of another name next to it and rename that to `remote_cmd.txt`, so that it is never
 seen half written. An empty `remote_cmd.txt` is left where it is, as its sender may not have written it yet.
 One that can't be read or is over 65,535 bytes is deleted without being run, and `remote_out.txt` says why: `0 err
-remote_cmd.txt can't be read: not run` or `0 err remote_cmd.txt is over 65535 bytes: not run`.
+remote_cmd.txt can't be read: not run` or `0 err remote_cmd.txt is over 65535 bytes: not run`. One that can't be
+deleted isn't run either, and is answered `0 err remote_cmd.txt can't be deleted: not run` once, not again until it
+has gone away.
 `tools/remote.py` uses `remote/cmd.txt` only.
 
 ### 2.10 About
