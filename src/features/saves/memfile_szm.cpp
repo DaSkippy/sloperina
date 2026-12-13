@@ -397,10 +397,9 @@ void write_scalars(SzmWriter& o, const MemfileSlot& st) noexcept {
   const u32 record = szm::kScalarRecordSize;
   o.write(record);
   if (st.s_scalars && st.s_scalar_count > 0) {
-    const auto* arr = st.s_scalars.as<SessionScalar>();
-    for (u32 i = 0; i < st.s_scalar_count; ++i) {
-      o.write(arr[i].hash, arr[i].kind, arr[i].width);
-      o.write_raw(arr[i].val);
+    for (const SessionScalar& e : std::span(st.s_scalars.as<SessionScalar>(), st.s_scalar_count)) {
+      o.write(e.hash, e.kind, e.width);
+      o.write_raw(e.val);
     }
   }
   o.end_section(at);
@@ -412,10 +411,9 @@ void write_strings(SzmWriter& o, const MemfileSlot& st) noexcept {
   const u32 record = szm::kStringRecordSize;
   o.write(record);
   if (st.s_strs && st.s_str_count > 0) {
-    const auto* arr = st.s_strs.as<SessionStr>();
-    for (u32 i = 0; i < st.s_str_count; ++i) {
-      o.write(arr[i].hash);
-      o.write_raw(bytes_of(arr[i].val));
+    for (const SessionStr& e : std::span(st.s_strs.as<SessionStr>(), st.s_str_count)) {
+      o.write(e.hash);
+      o.write_raw(bytes_of(e.val));
     }
   }
   o.end_section(at);
@@ -466,9 +464,7 @@ void write_actors(SzmWriter& o, const MemfileSlot& st) noexcept {
   const u32 record = szm::kActorRecordSize;
   o.write(aflags, record);
   if (st.actors && st.actor_count > 0) {
-    const auto* arr = st.actors.as<MemfileActor>();
-    for (u32 i = 0; i < st.actor_count; ++i) {
-      const auto& e = arr[i];
+    for (const MemfileActor& e : std::span(st.actors.as<MemfileActor>(), st.actor_count)) {
       o.write(e.instance_id, e.pos, e.rot, e.life, e.max_life, e.state, e.flags, e.name_hash,
               e.bb_off, e.bb_len);
     }
@@ -492,9 +488,7 @@ void write_cuccos(SzmWriter& o, const MemfileSlot& st) noexcept {
   const usize at = o.begin_section(szm::kCucco);
   const u32 record = szm::kCuccoRecordSize;
   o.write(record);
-  const auto* arr = st.cuccos.as<MemfileCucco>();
-  for (u32 i = 0; i < st.cucco_count; ++i) {
-    const auto& c = arr[i];
+  for (const MemfileCucco& c : std::span(st.cuccos.as<MemfileCucco>(), st.cucco_count)) {
     o.write(c.instance_id, c.name_hash, c.flags, c.model_fade_active, c.model_vis_flags, u8{0},
             c.active_node, u16{0}, c.home_pos, c.counter_val, c.air_val, c.landing_water_count,
             c.model_alpha, c.model_fade_step, c.model_fade_flags, c.water_1d0, c.water_190, u8{0},
