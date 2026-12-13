@@ -45,8 +45,7 @@ constinit MenuSystem g_menu{};
 
 struct ItemPool {
   std::array<std::array<MenuItem, kMenuChunkItems>, kMenuChunks> chunks{};
-  std::array<u16, kMenuChunks> given_back{};
-  usize n_given_back = 0;
+  FixedVec<u16, kMenuChunks> given_back{};
   usize n_used = 0;  // chunks handed out at least once
 };
 constinit ItemPool g_items{};
@@ -423,7 +422,7 @@ MenuSystem& menu_system() noexcept { return g_menu; }
 bool MenuItems::full() const noexcept {
   if (count_ >= kMaxItemsPerPage)
     return true;
-  return count_ % kMenuChunkItems == 0 && g_items.n_given_back == 0 && g_items.n_used >= kMenuChunks;
+  return count_ % kMenuChunkItems == 0 && g_items.given_back.empty() && g_items.n_used >= kMenuChunks;
 }
 
 MenuItem& MenuItems::operator[](usize i) noexcept {
@@ -438,8 +437,13 @@ bool MenuItems::push_back(const MenuItem& it) noexcept {
   if (full())
     return false;
   if (count_ % kMenuChunkItems == 0) {
-    const u16 chunk = g_items.n_given_back > 0 ? g_items.given_back[--g_items.n_given_back]
-                                               : static_cast<u16>(g_items.n_used++);
+    u16 chunk = 0;
+    if (!g_items.given_back.empty()) {
+      chunk = g_items.given_back.back();
+      g_items.given_back.pop_back();
+    } else {
+      chunk = static_cast<u16>(g_items.n_used++);
+    }
     chunks_[count_ / kMenuChunkItems] = static_cast<u16>(chunk + 1u);
   }
   (*this)[count_++] = it;
@@ -449,14 +453,14 @@ bool MenuItems::push_back(const MenuItem& it) noexcept {
 void MenuItems::clear() noexcept {
   for (u16& c : chunks_) {
     if (c != 0)
-      g_items.given_back[g_items.n_given_back++] = static_cast<u16>(c - 1u);
+      g_items.given_back.push_back(static_cast<u16>(c - 1u));
     c = 0;
   }
   count_ = 0;
 }
 
 void MenuItems::reset_pool() noexcept {
-  g_items.n_given_back = 0;
+  g_items.given_back.clear();
   g_items.n_used = 0;
 }
 
