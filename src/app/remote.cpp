@@ -1067,8 +1067,10 @@ void RemoteController::poll(platform::IFileSystem& fs) noexcept {
   } else {
     const usize n = fs.read_at(*file, 0, bytes_of(script_.data(), kTagHeadMax)).value_or(0);
     std::string_view head(script_.data(), n);
-    if (n == kTagHeadMax)
-      head = sv_slice(head, 0, head.rfind('\n'));
+    if (n == kTagHeadMax) {  // the line cut at its end left out, a first line that long too
+      const usize nl = head.rfind('\n');
+      head = nl == std::string_view::npos ? std::string_view{} : sv_slice(head, 0, nl);
+    }
     tag.assign(script_tag(head));
   }
   fs.close_file(*file);

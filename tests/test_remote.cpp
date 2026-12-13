@@ -629,6 +629,13 @@ int main() {
     frame();
   out_has(" - 0 err cmd.txt is over 65535 bytes: not run\n");
   out_has(" - end\n");
+  // ... nor from a first line that reaches past it
+  clear_out();
+  send(std::string(1020, ' ') + "id cutoff\n" + std::string(RemoteController::kScriptMax, 'x'));
+  for (u32 i = 0; i < 2 * RemoteController::kPollCalls; ++i)
+    frame();
+  out_has(" - 0 err cmd.txt is over 65535 bytes: not run\n");
+  out_has(" - end\n");
   clear_out();
   g_fs.cmd_locked = true;
   send("echo twice\n");
