@@ -1,6 +1,6 @@
 // The remote control's reply to every verb, with no game running: each verb with no arguments, with a
 // bad one and (for the menu's verbs) on a real menu, against tests/golden/remote_replies.txt.
-// GZ_GOLDEN_WRITE=1 writes the golden file from this build instead of comparing.
+// GZ_GOLDEN_WRITE=1 writes the golden file from this build instead of comparing, and the suite then fails.
 #include <cassert>
 #include <cstdio>
 #include <cstdlib>
@@ -58,8 +58,8 @@ void check_golden(const std::string& got) {
   const char* path = "tests/golden/remote_replies.txt";
   if (const char* w = std::getenv("GZ_GOLDEN_WRITE"); w && w[0] == '1') {
     std::ofstream(path) << got;
-    std::printf("test_remote_replies: wrote %s\n", path);
-    return;
+    std::printf("test_remote_replies: GZ_GOLDEN_WRITE is set: wrote %s, compared nothing; failing\n", path);
+    std::exit(1);
   }
   std::ifstream in(path);
   assert(in && "tests/golden/remote_replies.txt missing (run from the repository's top)");
