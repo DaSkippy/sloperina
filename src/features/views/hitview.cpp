@@ -784,8 +784,8 @@ void guards(const game::GameEnv& env, const HitViewFeature& f, Vec3 link_pos, up
     return;
   static std::array<game::ActorNear, kGuardMaxActors> near{};
   const usize n = game::actors_near(kRange, near);
-  for (usize i = 0; i < n; ++i) {
-    const uptr a = near[i].ptr;
+  for (const game::ActorNear& one : std::span(near).first(n)) {
+    const uptr a = one.ptr;
     if (a == link || !running(env, a) || !guard_held(env, a))
       continue;
     const auto fx = env.read_opt<f32>(a + kActorRot + 2 * 4);
@@ -795,7 +795,7 @@ void guards(const game::GameEnv& env, const HitViewFeature& f, Vec3 link_pos, up
     const f32 len = fast_sqrtf(*fx * *fx + *fz * *fz);
     if (!(len > 1e-3f))
       continue;
-    guard_shape({near[i].pos.x, near[i].pos.y + kGuardHeightEnemy, near[i].pos.z}, *fx / len,
+    guard_shape({one.pos.x, one.pos.y + kGuardHeightEnemy, one.pos.z}, *fx / len,
                 *fz / len, kGuardEnemyDeg);
   }
 }
@@ -963,8 +963,11 @@ namespace {
 // The bodies found this frame onto `out`, then the summary to the log.
 void draw_found(const game::GameEnv& env, HitViewFeature& hv, const render::BudgetedOverlay& out) noexcept {
   g.out = out;
-  for (usize i = 0; i < g.found.size() && !g.out.lines_full(); ++i)
-    draw(env, hv, g.found[i]);
+  for (const Found& f : g.found) {
+    if (g.out.lines_full())
+      break;
+    draw(env, hv, f);
+  }
   if (hv.shown && hv.guard)
     guards(env, hv, g.link_pos, game::link_actor());
   report(env, g.out.lines(), g.out.faces());
@@ -1173,8 +1176,9 @@ static usize list_found(StringSink& out) noexcept {
   if (!env)
     return 0;
   usize n = 0;
-  for (usize i = 0; i < g.found.size() && list_room(out, kFoundLineRoom); ++i) {
-    const Found& f = g.found[i];
+  for (const Found& f : g.found) {
+    if (!list_room(out, kFoundLineRoom))
+      break;
     const uptr owner = rd_ptr(env, f.body, kBodyOwner);
     const uptr lo = rd_ptr(env, owner, kOwnerLayer), al = rd_ptr(env, owner, kOwnerActor);
     const uptr actor = al ? rd_ptr(env, al, 8) : 0;
@@ -1206,15 +1210,15 @@ bool HitViewFeature::remote_hitparts(std::string_view args, StringSink& out) noe
                                                                      "hurt", "pickup"};
   std::array<uptr, 8> found{};
   const usize n = game::actors_named(args, found);
-  for (usize i = 0; i < n; ++i) {
-    const u8 parts = parts_of(found[i]);
+  for (const uptr actor : std::span(found).first(n)) {
+    const u8 parts = parts_of(actor);
     FixedString<96> text;
     for (usize p = 0; p < kHitParts; ++p) {
       if ((parts >> p) & 1u)
         text.cat(' ', kPartNames[p]);
     }
     app::reply_printf(out, true, "hitparts: %.*s %#lx:%s", app::pf_len(args), args.data(),
-                      static_cast<unsigned long>(found[i]), parts ? text.c_str() : " none");
+                      static_cast<unsigned long>(actor), parts ? text.c_str() : " none");
   }
   return app::reply_printf(out, n > 0, "hitparts: %d named %.*s", static_cast<int>(n),
                            app::pf_len(args), args.data());
