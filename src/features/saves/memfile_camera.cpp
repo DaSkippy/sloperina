@@ -155,9 +155,8 @@ bool is_action(uptr p, uptr state) noexcept {
 }
 
 void add_action_unique(std::array<uptr, kCameraActionsMax>& out, i32& n, uptr node) noexcept {
-  for (i32 i = 0; i < n; i++)
-    if (out[static_cast<usize>(i)] == node)
-      return;
+  if (std::ranges::contains(std::span(out).first(static_cast<usize>(n)), node))
+    return;
   out[static_cast<usize>(n++)] = node;
 }
 
