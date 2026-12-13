@@ -36,7 +36,9 @@ format alone. Placeholders such as {bind_select} are text.
 
 A file this can't parse (a bracket that doesn't pair up, a literal or comment that doesn't end, a raw
 literal's delimiter it can't read) ends the run with the file and line and exit status 1; no template is
-written.
+written. So does a text in a file or function left out by its name (SKIP_FILES, a file named remote*, a
+function named remote_*) that is passed to a lookup, or to a function of the tree that looks it up: such a
+text would be looked up but not listed.
 """
 import json
 import re
@@ -294,8 +296,8 @@ class Source:
         self.path = path
         self.code = path.read_text(encoding="utf-8", errors="replace")
         self.blank, literals = blank_code(self.code, path.relative_to(ROOT))
-        self.listed = not (path.name in SKIP_FILES or path.name.startswith(REMOTE_PREFIX)
-                           or SKIP_DIRS.intersection(path.relative_to(SRC).parts))
+        self.by_name = path.name in SKIP_FILES or path.name.startswith(REMOTE_PREFIX)  # left out by its name
+        self.listed = not (self.by_name or SKIP_DIRS.intersection(path.relative_to(SRC).parts))
         self.funcs = {}
         self.events = []
         self._scan({start: (end, text) for start, end, text in literals})
@@ -706,6 +708,15 @@ class Tree:
             self.fields[field] = not types or not all(scalar.search(t) for t in types)
         return self.fields[field]
 
+    def looked_up_unlisted(self, src, ev):
+        """The call that looks up a text literal left out by its file's or function's name, else None."""
+        if not (src.by_name or ev.func.startswith(REMOTE_PREFIX + "_")):
+            return None
+        if not any(is_text(t) for t in ev.text.split("\0")) or any(b.open == "(" and b.name in ASM for b in ev.chain):
+            return None
+        call = call_of(ev.chain)
+        return call[0] if call and not call[2] and self.reaches(call[0], call[1]) else None
+
     def verdict(self, src, ev):
         """"" for a literal that's listed, else why it isn't."""
         first = src.code.rfind("\n", 0, ev.pos) + 1
@@ -747,6 +758,12 @@ def main():
         sys.exit(f"lang_template: {e}; no template written")
     tree = Tree(sources)
     found = {}  # text -> the file it was first found in
+    unlisted = [f"{src.path.relative_to(ROOT)}:{src.line(ev.pos)}: {ev.text!r} is passed to {call}() and looked up, "
+                f"but its {'file' if src.by_name else 'function'} is left out of the template"
+                for src in sources for ev in src.events if ev.kind == "lit"
+                for call in [tree.looked_up_unlisted(src, ev)] if call]
+    if unlisted:
+        sys.exit("\n".join(f"lang_template: {u}" for u in unlisted) + "\nlang_template: no template written")
     for src in sources:
         if not src.listed:
             continue
