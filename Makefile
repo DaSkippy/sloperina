@@ -3,10 +3,11 @@
 #   make            build bin/subsdk9 and one bin/<build id>.ips per supported game
 #   make patches    build only the IPS patches (host mkips)
 #   make test       syntax-check Switch-only units on host, then compile and run host unit tests
+#   make test-asan  the host unit tests again, built with AddressSanitizer and UndefinedBehaviorSanitizer
 #   make dist       stage install trees in dist/ (atmosphere/, lichii/, exefs/, console/)
 #   make clean
 #
-# Needs devkitA64 (DEVKITPRO set) and a host C++23 compiler, or ./docker-make.
+# Needs devkitA64 (DEVKITPRO set) and a host C++23 compiler (GCC 13 or newer for the tests), or ./docker-make.
 
 ifeq ($(origin PACKAGE_VERSION), undefined)
 PACKAGE_VERSION      := $(shell cat VERSION 2>/dev/null || echo 0) ($(shell git describe --tags --always --dirty 2>/dev/null || echo unknown))
@@ -54,6 +55,10 @@ LDFLAGS               = -shared -nostdlib -nostartfiles -T $(LDSCRIPT) \
 LDLIBS                = -lgcc
 
 HOST_CXXFLAGS         = -std=c++23 -O2 -MMD -MP -fno-math-errno -Wall -Wextra -Werror -Wno-unused-parameter -I$(SRCDIR)
+# Host unit tests: their objects live under HOST_OBJDIR, built with HOST_SANFLAGS added (test-asan sets both).
+HOST_OBJDIR          ?= $(OBJDIR)
+HOST_SANFLAGS        ?=
+HOST_TEST_CXXFLAGS    = $(HOST_CXXFLAGS) $(HOST_SANFLAGS)
 
 NSO_DIRS              = platform game render app features
 CXXSRC                = $(foreach d,$(NSO_DIRS),$(wildcard $(SRCDIR)/$(d)/*.cpp) $(wildcard $(SRCDIR)/$(d)/*/*.cpp))
@@ -66,7 +71,7 @@ OBJS                  = $(patsubst $(SRCDIR)/%.S,$(OBJDIR)/%.o,$(SSRC)) \
 
 PATCHES               = $(addprefix $(BINDIR)/,$(addsuffix .ips,$(BUILD_IDS)))
 TEST_SRCS             = $(wildcard $(TESTDIR)/test_*.cpp)
-TEST_BINS             = $(patsubst $(TESTDIR)/%.cpp,$(OBJDIR)/tests/%,$(TEST_SRCS))
+TEST_BINS             = $(patsubst $(TESTDIR)/%.cpp,$(HOST_OBJDIR)/tests/%,$(TEST_SRCS))
 
 all: $(BINDIR)/$(SUBSDK) $(PATCHES)
 
@@ -143,29 +148,35 @@ NSO_ONLY_SRCS         = $(addprefix $(SRCDIR)/, \
                         render/gpu/gpu_menu.cpp render/gpu/gpu_overlay3d.cpp \
                         render/gpu/gpu_shapes.cpp \
                         app/runtime.cpp)
-HOST_LIB_SRCS         = $(filter-out $(NSO_ONLY_SRCS),$(CXXSRC)) $(HOSTDIR)/native_ui.cpp $(TESTDIR)/fakes/host_stubs.cpp
+HOST_LIB_SRCS         = $(filter-out $(NSO_ONLY_SRCS),$(CXXSRC)) $(HOSTDIR)/native_ui.cpp \
+                        $(wildcard $(TESTDIR)/fakes/*.cpp)
 HOST_GEN_SRCS         = $(wildcard $(SRCDIR)/game/generated/*.c)
-HOST_LIB_OBJS         = $(patsubst %.cpp,$(OBJDIR)/host_lib/%.o,$(HOST_LIB_SRCS)) \
-                        $(patsubst %.c,$(OBJDIR)/host_lib/%.o,$(HOST_GEN_SRCS))
-HOST_LIB_ARCHIVE      = $(OBJDIR)/host_lib/libhost.a
-.SECONDARY: $(HOST_LIB_OBJS)
+HOST_LIB_OBJS         = $(patsubst %.cpp,$(HOST_OBJDIR)/host_lib/%.o,$(HOST_LIB_SRCS)) \
+                        $(patsubst %.c,$(HOST_OBJDIR)/host_lib/%.o,$(HOST_GEN_SRCS))
+HOST_LIB_ARCHIVE      = $(HOST_OBJDIR)/host_lib/libhost.a
+# Switch-only units whose logic a suite tests on the host against fakes of what they call (the SDK,
+# the IPC transport, the GOT): built like the host library, linked only into the suite named here.
+HOST_SEAM_OBJS        = $(HOST_OBJDIR)/host_lib/$(SRCDIR)/platform/fs.o
+$(HOST_OBJDIR)/tests/test_fs_adapter: $(HOST_OBJDIR)/host_lib/$(SRCDIR)/platform/fs.o
+.SECONDARY: $(HOST_LIB_OBJS) $(HOST_SEAM_OBJS)
 
-$(OBJDIR)/host_lib/%.o: %.c
+$(HOST_OBJDIR)/host_lib/%.o: %.c
 	@mkdir -p $(@D)
-	$(HOSTCC) -std=gnu11 -O2 -MMD -MP -Wall -Wextra -Wno-unused-parameter -I$(SRCDIR) -c $< -o $@
+	$(HOSTCC) -std=gnu11 -O2 -MMD -MP -Wall -Wextra -Wno-unused-parameter $(HOST_SANFLAGS) -I$(SRCDIR) -c $< -o $@
 
-$(OBJDIR)/host_lib/%.o: %.cpp
+$(HOST_OBJDIR)/host_lib/%.o: %.cpp
 	@mkdir -p $(@D)
-	$(HOSTCXX) $(HOST_CXXFLAGS) -I$(TESTDIR) -c $< -o $@
+	$(HOSTCXX) $(HOST_TEST_CXXFLAGS) -I$(TESTDIR) -c $< -o $@
 
 $(HOST_LIB_ARCHIVE): $(HOST_LIB_OBJS)
 	@mkdir -p $(@D)
 	@rm -f $@
 	ar rcs $@ $^
 
-$(OBJDIR)/tests/%: $(TESTDIR)/%.cpp $(HOST_LIB_ARCHIVE)
+# A suite's own seam objects (prerequisites above) come before the library, so they take precedence.
+$(HOST_OBJDIR)/tests/%: $(TESTDIR)/%.cpp $(HOST_LIB_ARCHIVE)
 	@mkdir -p $(@D)
-	$(HOSTCXX) $(HOST_CXXFLAGS) -I$(TESTDIR) -o $@ $< $(HOST_LIB_ARCHIVE)
+	$(HOSTCXX) $(HOST_TEST_CXXFLAGS) -I$(TESTDIR) -o $@ $< $(filter $(HOST_SEAM_OBJS),$^) $(HOST_LIB_ARCHIVE)
 
 # Syntax-check Switch-only units on host so `make test` still catches broken includes/signatures.
 NSO_SYNTAX_STAMPS     = $(patsubst $(SRCDIR)/%.cpp,$(OBJDIR)/host_syntax/%.ok,$(NSO_ONLY_SRCS))
@@ -189,8 +200,18 @@ check-layers:
 	if [ -n "$$hits" ]; then echo "layer violation (core -> non-core):"; echo "$$hits"; fail=1; fi; \
 	exit $$fail
 
-test: check-layers $(NSO_SYNTAX_STAMPS) $(TEST_BINS)
+test: check-layers $(NSO_SYNTAX_STAMPS) test-run
+
+# Builds and runs every suite (TEST_BINS), stopping at the first that fails.
+test-run: $(TEST_BINS)
 	@for t in $(TEST_BINS); do echo "=== $$t ==="; $$t || exit 1; done
+
+# The suites built in their own object tree with AddressSanitizer and UndefinedBehaviorSanitizer; any
+# finding stops the suite with an error.
+ASAN_FLAGS            = -O1 -g -fno-omit-frame-pointer -fsanitize=address,undefined -fno-sanitize-recover=all
+test-asan:
+	@ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=print_stacktrace=1 \
+	  $(MAKE) --no-print-directory test-run HOST_OBJDIR=$(OBJDIR)/asan HOST_SANFLAGS="$(ASAN_FLAGS)"
 
 $(OBJDIR) $(BINDIR):
 	mkdir -p $@
@@ -212,7 +233,7 @@ dist: all
 clean:
 	rm -rf $(OBJDIR) $(BINDIR) $(DISTDIR)
 
-.PHONY: all patches test syntax-check check-layers nativepreview dist clean FORCE
+.PHONY: all patches test test-run test-asan syntax-check check-layers nativepreview dist clean FORCE
 
--include $(OBJS:.o=.d) $(HOST_LIB_OBJS:.o=.d) $(TEST_BINS:=.d) $(NSO_SYNTAX_STAMPS:.ok=.d) \
+-include $(OBJS:.o=.d) $(HOST_LIB_OBJS:.o=.d) $(HOST_SEAM_OBJS:.o=.d) $(TEST_BINS:=.d) $(NSO_SYNTAX_STAMPS:.ok=.d) \
          $(OBJDIR)/host/mkips.d $(OBJDIR)/host/nativepreview.d

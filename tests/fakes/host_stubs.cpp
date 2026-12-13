@@ -12,13 +12,16 @@
 #include "platform/svc.hpp"
 #include "platform/swkbd.hpp"
 #include "platform/time.hpp"
+#include "fakes/fake_got.hpp"
 #include "fakes/fake_svc.hpp"
 
 namespace gz::test {
 namespace {
 constinit FakeSvc g_fake_svc{};
+constinit FakeGot g_fake_got{};
 }  // namespace
 FakeSvc& fake_svc() noexcept { return g_fake_svc; }
+FakeGot& fake_got() noexcept { return g_fake_got; }
 }  // namespace gz::test
 
 namespace gz::platform {
@@ -26,7 +29,6 @@ namespace gz::platform {
 namespace {
 constinit SafeMem g_dummy_safe_mem{};
 constinit NpadInput g_dummy_input{};
-constinit SdFs g_dummy_sdfs{};
 }  // namespace
 
 void SafeMem::begin_frame() noexcept {}
@@ -46,52 +48,17 @@ void NpadInput::filter_game_states(void* states, int count) const noexcept {
 }
 NpadInput& npad_input() noexcept { return g_dummy_input; }
 
-uptr sdk_module() noexcept { return 0; }
-bool SdFs::mount() noexcept { return false; }
-bool SdFs::init_directory_api() noexcept { return false; }
-bool SdFs::can_delete_tree() const noexcept { return false; }
-Result<void, FsError> SdFs::create_dir(std::string_view) noexcept {
-  return Err(FsError::NotMounted);
-}
-Result<void, FsError> SdFs::create_file(std::string_view, i64) noexcept {
-  return Err(FsError::NotMounted);
-}
-Result<usize, FsError> SdFs::read_file(std::string_view, std::span<u8>) noexcept {
-  return Err(FsError::NotMounted);
-}
-Result<void, FsError> SdFs::write_file(std::string_view, std::span<const u8>) noexcept {
-  return Err(FsError::NotMounted);
-}
-Result<void, FsError> SdFs::delete_file(std::string_view) noexcept {
-  return Err(FsError::NotMounted);
-}
-Result<FsFileHandle, FsError> SdFs::open_file(std::string_view, OpenModes) noexcept {
-  return Err(FsError::NotMounted);
-}
-Result<i64, FsError> SdFs::file_size(FsFileHandle) noexcept { return Err(FsError::NotMounted); }
-Result<usize, FsError> SdFs::read_at(FsFileHandle, i64, std::span<u8>) noexcept {
-  return Err(FsError::NotMounted);
-}
-Result<void, FsError> SdFs::write_at(FsFileHandle, i64, std::span<const u8>, bool) noexcept {
-  return Err(FsError::NotMounted);
-}
-void SdFs::close_file(FsFileHandle) noexcept {}
-Result<FsDirHandle, FsError> SdFs::open_dir(std::string_view, OpenDirMode) noexcept {
-  return Err(FsError::NotMounted);
-}
-Result<usize, FsError> SdFs::read_dir(FsDirHandle, std::span<DirEntry>) noexcept {
-  return Err(FsError::NotMounted);
-}
-void SdFs::close_dir(FsDirHandle) noexcept {}
-Result<void, FsError> SdFs::delete_tree(std::string_view) noexcept {
-  return Err(FsError::NotMounted);
-}
-SdFs& sd_fs() noexcept { return g_dummy_sdfs; }
 
 uptr* got_slot(uptr, std::string_view) noexcept { return nullptr; }
 const char* got_hook(uptr, std::string_view, void*, void*, void**) noexcept { return "host stub"; }
-void* got_export(uptr, std::string_view) noexcept { return nullptr; }
-uptr got_module_of(uptr) noexcept { return 0; }
+void* got_export(uptr module, std::string_view symbol) noexcept {
+  const auto fn = test::fake_got().export_symbol;
+  return fn ? fn(module, symbol) : nullptr;
+}
+uptr got_module_of(uptr addr) noexcept {
+  const auto fn = test::fake_got().module_of;
+  return fn ? fn(addr) : 0;
+}
 
 void log_raw(std::string_view) noexcept {}
 void log_printf(const char*, ...) noexcept {}
