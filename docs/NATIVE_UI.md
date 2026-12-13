@@ -1,7 +1,7 @@
 # Native UI: drawing the menu the way the game draws its own
 
 Goal: the menu, the watches and the input display look like the game's own UI (its font, its button glyphs, its dark
-info boxes and bands), instead of gz's pixel font in opaque boxes. Work in progress on the `native-ui` branch.
+info boxes and bands), instead of gz's pixel font in opaque boxes.
 
 ## Approach
 
@@ -126,7 +126,7 @@ font (`1`) were removed from the menu in 0.0.6.1: a saved `1` loads as the game'
     down]";
   - lines whose columns matter (the memory viewer, the keyboard, typed digits: a row's `grid`) keep the cell grid.
   The menu sits in a box as the game's info boxes: near black, solid, hard edges, a padding round what's in it.
-  Its opacity is the background opacity setting on a curve (1 - (1 - o)^2) that puts the default 60% at 84%,
+  Its opacity is the background opacity setting on a curve (1 - (1 - o)^2) that puts 60% at 84%,
   about the game's box. The menu is as wide as what's in it.
   The watches: labels dim, values right-aligned. The log fades row by row. The watches sit on a band as the game's
   control guide (`CtrlGuideBG`): fading out left and right, its top and bottom straight, at the background
@@ -135,7 +135,7 @@ font (`1`) were removed from the menu in 0.0.6.1: a saved `1` loads as the game'
   size (180 ms) while the old menu fades out (90 ms) and the new one fades in with an 8-pixel slide from where it
   came (170 ms), on a strong ease-out, taken up from where it is when the next change comes first. Opening and
   closing the menu and moving in a list don't move (they're done all the time).
-- The input display (controller style) shows the game's picture of the controller in use (`input_controller`: the
+- The input display (controller style) shows the game's picture of the controller in use (`IInput::controller`: the
   npad style a button or a stick well off centre came from last), on the watches' band when its background
   option is on (`input_display_background`), else on the game's picture alone. The sticks' caps move
   with the tilt (cut from the picture a row of pixels at a time, their place filled with the grey under them) and
@@ -243,7 +243,11 @@ font (`1`) were removed from the menu in 0.0.6.1: a saved `1` loads as the game'
 - Without the GPU drawing (it couldn't start), the panels are drawn on the CPU in the 8x8 pixel font
   (`render/cpu_ui.cpp`), on the cell grid.
 
-Check the CPU drawing on the PC with `make nativepreview` and `obj/host/nativepreview <RomFS folder> out.ppm [scale]`.
+`make nativepreview` builds and runs a PC preview (`src/host/nativepreview.cpp`) that writes a fixed sample frame (a
+menu, two watches, the input display, a guide) to `obj/host/nativepreview.ppm`, 1280x720, or to the file given as its
+argument. It draws that frame with its own layout (`src/host/native_ui.cpp`) in the 8x8 pixel font, from the panel
+types of `render/cpu_ui.hpp`; it runs neither the GPU drawing nor the CPU fallback's, so it doesn't show what the
+module draws.
 Tested on 1.1.1 in an emulator; not yet on a console.
 
 ## Next

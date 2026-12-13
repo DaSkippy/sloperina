@@ -1,8 +1,9 @@
 # sloperinaGZ
 
-A gz-style practice menu for **The Legend of Zelda: Ocarina of Time (Switch 2)**, built the way gz is: code
-the game loads and runs itself (freestanding C++23) (an exefs module, `subsdk9`, plus a build-specific IPS patch to main). It works from
-Atmosphère's LayeredFS, an emulator's mod folder (Lichii / Eden: `load/`) or an offline patcher.
+A gz-style practice menu for **The Legend of Zelda: Ocarina of Time (Switch 2)**, built the way gz is:
+freestanding C++23 code the game loads and runs itself (an exefs module, `subsdk9`, plus a build-specific IPS patch
+to main). It works from Atmosphère's LayeredFS, an emulator's mod folder (Lichii / Eden: `load/`) or an offline
+patcher.
 
 Supported game versions are **1.0.0** (base) and **1.1.1** (update v131072), both under program
 `0400486024DEC000`. Install both IPS files to switch versions automatically.
@@ -39,7 +40,7 @@ goes back. As in gz, every control can be rebound in **settings > rebind command
 - **save / memfile management**:
   - **save management**: a copy of the game's save folder on the SD card after each save, named and numbered
     archives on demand, and restoring one in place of the save.
-  - **memfiles**: 4 in-memory snapshot slots (full GameData, unsaved session flags, map, time, Link and camera), with fast in-place same-map reloads.
+  - **memfiles**: 5 in-memory snapshot slots (full GameData, unsaved session flags, map, time, Link and camera), with fast in-place same-map reloads.
 - **debug**: heap, gz's memory viewer (edit, add watches, follow pointers), flag logging, the log and story (quest stages, tutorials).
 - **settings**: language, menu size and background, the input display (gz's row or a Switch 2 Pro Controller),
   levitate (L3 toggle, held X/B up/down, release to hover), frame advance (L, L + L3 to run) with gz's pause icons, and gz's commands menu (**rebind commands**) to rebind every control
@@ -50,9 +51,10 @@ goes back. As in gz, every control can be rebound in **settings > rebind command
 
 - `src/`: the module (C++23), in layers: `core/` (helpers), `platform/` (the console), `game/` (the game's
   systems and its addresses per build), `render/` (drawing), `app/` (the frame, the menu, settings, the remote
-  control) and `features/` (what the menu offers). `src/game/generated/` is generated, by `tools/gendata.py`.
-- `src/host/mkips.cpp`: makes the IPS patch. `lib/`: the linker script and the list of symbols the module may
-  import.
+  control) and `features/` (what the menu offers). `src/game/generated/` is generated, by `tools/gendata.py`;
+  `src/third_party/` holds zstd's decoder and stb_truetype.
+- `src/host/`: PC programs: `mkips.cpp` makes the IPS patch, `nativepreview.cpp` draws sample panels to an image
+  (`make nativepreview`). `lib/`: the linker script and the list of symbols the module may import.
 - `tests/`: the host tests (`make test`, GCC 13 or newer), with the fakes they run on.
 - `Makefile`, `docker-make`: the build (devkitA64, or the devkitpro/devkita64 Docker image). `VERSION`: the
   release number shown in the about menu; `CONTRIBUTORS.md`, `THANKS.md`: the credits.
