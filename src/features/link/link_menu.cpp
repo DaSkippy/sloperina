@@ -4,6 +4,7 @@
 #include <array>
 #include <limits>
 #include <optional>
+#include <ranges>
 #include <span>
 #include <utility>
 
@@ -736,9 +737,9 @@ i32 get_bottle(usize b) noexcept {
   const auto contents = get_enum(bottle.contents);
   if (!contents.has_value())
     return -1;
-  for (int i = 0; i < data_n_bottle_contents; ++i) {
-    if (data_bottle_values[i] == *contents)
-      return i + 1;
+  for (const auto [i, value] : std::views::enumerate(game::data::bottle_values())) {
+    if (value == *contents)
+      return static_cast<i32>(i) + 1;
   }
   return -1;
 }
@@ -977,13 +978,13 @@ void fill_magic(const void*) noexcept {
 
 // An item by its data label (data_items, then data_gear).
 const inv_item_t* find_item(std::string_view label) noexcept {
-  for (int i = 0; i < data_n_items; ++i) {
-    if (std::string_view(data_items[i].label) == label)
-      return &data_items[i];
+  for (const inv_item_t& item : game::data::items()) {
+    if (std::string_view(item.label) == label)
+      return &item;
   }
-  for (int i = 0; i < data_n_gear; ++i) {
-    if (std::string_view(data_gear[i].label) == label)
-      return &data_gear[i];
+  for (const inv_item_t& item : game::data::gear()) {
+    if (std::string_view(item.label) == label)
+      return &item;
   }
   platform::log_printf("menus: no item \"%.*s\"", static_cast<int>(label.size()), label.data());
   return nullptr;
@@ -1049,16 +1050,12 @@ void add_upgrade(app::MenuBuilder& m, std::string_view label, game::UpgradeKind 
 }
 
 void fill_choice_tables() noexcept {
-  const std::array<std::pair<const pouch_one_t*, int>, kSlotCount> sources = {{
-      {data_trade_child, data_n_trade_child},
-      {data_trade_adult, data_n_trade_adult},
-      {data_masks, data_n_masks},
-      {data_amiibo_masks, data_n_amiibo_masks},
-  }};
+  const std::array<std::span<const pouch_one_t>, kSlotCount> sources = {
+      game::data::trade_child(), game::data::trade_adult(), game::data::masks(), game::data::amiibo_masks()};
   for (usize k = 0; k < kSlotCount; ++k) {
     TradeSlot& s = g_slots[k];
-    s.items = sources[k].first;
-    s.n = std::min(sources[k].second, static_cast<int>(kMaxChoices) - 1);
+    s.items = sources[k].data();
+    s.n = std::min(static_cast<int>(sources[k].size()), static_cast<int>(kMaxChoices) - 1);
     s.names[0] = "none";
     for (i32 i = 0; i < s.n; ++i) {
       s.names[static_cast<usize>(i) + 1] = s.items[i].label;
@@ -1082,8 +1079,9 @@ void fill_choice_tables() noexcept {
   }
   g_bottle_choices[0] = "none";
   g_bottle_pictures[0] = GamePic::Bottle;
-  for (int i = 0; i < data_n_bottle_contents && i < static_cast<int>(kMaxChoices) - 1; ++i) {
-    const std::string_view name(data_bottle_names[i]);
+  for (const auto [i, bottle_name] :
+       std::views::enumerate(game::data::bottle_names() | std::views::take(kMaxChoices - 1))) {
+    const std::string_view name(bottle_name);
     g_bottle_choices[static_cast<usize>(i) + 1] = name;
     g_bottle_pictures[static_cast<usize>(i) + 1] = GamePic::Bottle;
     for (const auto& bp : kBottleContentPictures) {
@@ -1094,7 +1092,7 @@ void fill_choice_tables() noexcept {
 }
 
 usize bottle_choice_count() noexcept {
-  return std::min(static_cast<usize>(data_n_bottle_contents) + 1, kMaxChoices);
+  return std::min(game::data::bottle_names().size() + 1, kMaxChoices);
 }
 
 // inventory > items: child, adult and universal items.
@@ -1157,11 +1155,11 @@ void build_items(app::MenuBuilder& items) noexcept {
 
 // inventory > ammo.
 void build_ammo(app::MenuBuilder& m) noexcept {
-  for (int i = 0; i < data_n_ammo; ++i) {
-    const std::string_view label(data_ammo[i].label);
+  for (const ammo_t& ammo : game::data::ammo()) {
+    const std::string_view label(ammo.label);
     add_number(m, label,
                {.get = get_ammo, .set = set_ammo, .max = max_ammo, .fill = fill_ammo,
-                .data = &data_ammo[i]});
+                .data = &ammo});
     picture(m, label);
   }
   m.back("return");
@@ -1261,22 +1259,22 @@ void build_collection(app::MenuBuilder& m) noexcept {
 // inventory > quest items and songs.
 void build_quest_items(app::MenuBuilder& m) noexcept {
   constexpr int kSpiritualStones = 3;  // data_quest_items: the stones, then the medallions
-  for (int i = 0; i < data_n_quest_items; ++i) {
+  for (const auto [i, item] : std::views::enumerate(game::data::quest_items())) {
     if (i == 0)
       m.heading("spiritual stones");
     else if (i == kSpiritualStones)
       m.heading("medallions");
-    add_flag(m, &data_quest_items[i]);
+    add_flag(m, &item);
   }
   m.back("return");
 }
 
 void build_songs(app::MenuBuilder& m) noexcept {
   m.heading("normal songs");
-  for (int i = 0; i < data_n_songs; ++i) {
-    if (std::string_view(data_songs[i].label) == "minuet of forest")  // the warp songs follow
+  for (const flag_t& song : game::data::songs()) {
+    if (std::string_view(song.label) == "minuet of forest")  // the warp songs follow
       m.heading("warp songs");
-    add_flag(m, &data_songs[i]);
+    add_flag(m, &song);
   }
   m.back("return");
 }
@@ -1300,11 +1298,11 @@ void add_small_keys(app::MenuBuilder& m, std::string_view dungeon) noexcept {
   for (const auto& kn : kKeyNames) {
     if (kn.dungeon != dungeon)
       continue;
-    for (int i = 0; i < data_n_small_keys; ++i) {
-      if (std::string_view(data_small_keys[i].label) == kn.keys) {
+    for (const number_t& keys : game::data::small_keys()) {
+      if (std::string_view(keys.label) == kn.keys) {
         add_number(m, "small keys",
                    {.get = get_number, .set = set_number, .max = max_small_keys,
-                    .data = &data_small_keys[i]});
+                    .data = &keys});
       }
     }
   }
@@ -1314,8 +1312,7 @@ void add_small_keys(app::MenuBuilder& m, std::string_view dungeon) noexcept {
 void build_dungeons(app::MenuBuilder& m) noexcept {
   const auto& env = game::active_env();
   const u32 map_screen = env ? static_cast<u32>(env.build->vt_map_screen) : 0;
-  for (int d = 0; d < data_n_dungeons; ++d) {
-    const dungeon_t& dg = data_dungeons[d];
+  for (const dungeon_t& dg : game::data::dungeons()) {
     m.submenu(dg.label, [&](app::MenuBuilder& dm) {
       for (const flag_t& f : dg.items)
         add_flag(dm, &f, map_screen);
