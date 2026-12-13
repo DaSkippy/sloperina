@@ -734,7 +734,7 @@ Each of these was tried and verified not to help:
 - **JS Height reset/lock (0.0.3):** the user supplied the f32 chain
   `[[link_actor() + 0x270] + 0x358] + 0x18E8` and reported `FLT_MAX` on fresh load, with jumps/sidehops
   replacing it with takeoff Y + 0.70. The watch reads it dynamically; optional reset writes `FLT_MAX`
-  once and lock repeats that write in `watches_frame`. Both resolve the current actor and check
+  once and lock repeats that write in `WatchesFeature::on_frame`. Both resolve the current actor and check
   alignment, overflow and read/write mapping before writing only four bytes. Lock is session-only,
   defaults off, and continues independently of HUD visibility. Its interaction with the game's
   threshold setter/check ordering has not been runtime-verified. A per-frame freeze cannot guarantee
@@ -775,7 +775,7 @@ sloperinaGZ yet. Same build as everything else here.
   with the pre request back to 0; closing puts both back to 0 with a one-frame `PostGamePauseRequestCount` and
   `IsPostGamePause`. A dialogue changes none of them. The menu starts to fade in with the pre request, so
   **settings > hide in game menus** hides the HUD from `IsPreGamePause` / `PreGamePauseRequestCount` on
-  (`gd_game_pausing`); waiting for `IsPause` left it over the menu for a few frames. They belong to the sequence graphs `ChangeGamePause.module`,
+  (`GameData::game_pausing`); waiting for `IsPause` left it over the menu for a few frames. They belong to the sequence graphs `ChangeGamePause.module`,
   `ChangePreGamePause.module` and `ChangePostGamePause.module`: on input `IsPause` they add or take 1 from the count,
   at 1 run `SeqOneShotRequestPause` with `PauseType` `GamePause`, back at 0 `SeqOneShotReleasePause`, and below 0
   raise an app error ("[Seq]GamePause underflow, please report"). Callers: `GamePauseOn`/`Off`,
@@ -788,7 +788,7 @@ sloperinaGZ yet. Same build as everything else here.
   (debug > pause research, 2026-11-15): the wheel left it `None`; Plus set `ItemMenu` and Minus `UnopenMap` one
   frame after the pre request, back to `None` with the post request. The wheel's own fields (`UI_IsNeedOpenShortCut`,
   `UI_IsShortCutBCancel`, `UI_CurrentShortCutCategory`, `Sequence_ShortCutOpenHoldCounter`) didn't change.
-  **hide in game menus** now also needs it to be other than `None` (`gd_game_menu_screen`); paused with it `None`
+  **hide in game menus** now also needs it to be other than `None` (`GameData::game_menu_screen`); paused with it `None`
   (the wheel), **hide over item wheel** decides instead.
 - **The pause manager** is `*[main+0x4e97e38]`: `+0x00` the number of pause types (20), `+0x08` the type table,
   sorted by ID, 0x20 bytes per type: `+0x00` name, `+0x08` ID (MurmurHash3 of the name), `+0x0C` and `+0x10`
@@ -973,7 +973,7 @@ Entries 1 to 4 and 14 were empty; 35 and 40 had no name getter.
   present (nxnative keeps textures of different formats apart, so there it stays whole). Read it at the copy.
 - **Conversion:** the camera (`camera()`) holds sead's PerspectiveProjection at `+0x90`: the projection at `+0x9C`,
   device z scale / offset `+0x120` / `+0x124` (1, 0), near `+0x128` (0.1), far `+0x12C` (25000), vertical fov
-  `+0x130`, aspect `+0x140`. Distance ahead = n f / (f - d (f - n)); d = f (1 - n / z) / (f - n) (`view_depth`).
+  `+0x130`, aspect `+0x140`. Distance ahead = n f / (f - d (f - n)); d = f (1 - n / z) / (f - n).
   Link's torso read 3.41 m where the CPU projection put his middle at 3.54.
 - **Memory:** the game's heap gave one 9.6 MB block but not 15 MB (a Depth32F the picture's size at 2560x1440),
   nor a second 5.3 MB block next to the 5.3 MB depth; held 1 MB blocks ran out at about 10 in gameplay. The
@@ -1190,7 +1190,7 @@ the probes' workings, what switches the flags off, and the void areas' shapes.
     the two apart.
   - **Faces in the world on the game's UI shader:** its `view` uniform is a full 4x4, so a second one with a
     perspective matrix (x and y by the half fov's tangents, w the distance ahead, z scaled so z / w is the game's
-    depth) draws a quad whose element matrix puts it in the world (`gpuui_world`, `gpuui_face`), and the scene's
+    depth) draws a quad whose element matrix puts it in the world (`gpu::push_world_face`), and the scene's
     depth hides it. Worked as written.
 
 - **1.0.0** (22nd November 2026, from a memory dump): the ground map's slot is `main+0x4C18258` (v131072's 40 loads
@@ -1387,7 +1387,7 @@ reads every slot's caption once, at boot, and keeps it.
   "Menu" → `SeqOneShotMoveBoxCursorByButton(PlusMenu_00, Pa_System_00/Pa_Button_01)` (the cursor back on Load) →
   "No" → `PlusMenu` opens `PlusMenu_00` again and sets the Enum back to 4 (`SystemMenu`). So backing out of the list
   should let the reload run (unchecked: what the Enum reads after B).
-- **Refreshing an open Load list after a restore (proposal, untested):** on the game's thread (`savebackup_frame`,
+- **Refreshing an open Load list after a restore (proposal, untested):** on the game's thread (`SaveBackupFeature::on_frame`,
   as the map screen's refresh, §5.8), when the Enum is `Load`, the `UISystemLoadListScreen` is in the UI manager's
   list (vtable `main+0x4BEEBA0`, `+0x2B0` not 0) and the `UISystemSaveLoadScreen` (`main+0x4BEF840`) isn't:
   1. hide the rows: `main+0x3773490([screen+0x2B0])`, and keep the controller from the game (sticks too) until the
@@ -1401,7 +1401,7 @@ reads every slot's caption once, at boot, and keeps it.
 - **The fallback (B, reload, A) would work but is clumsier:** B closes the list and puts the cursor on Load (above);
   the A has to wait for `PlusMenu` to take input again, and for the reload to finish (an A while the state is still
   0 after `BB0010` opens the list on empty captions, since 0 counts as stable). Both presses must be edges on the
-  `UI` controller, and `input_block_game` (the mod's menu open) drops forced buttons.
+  `UI` controller, and `InputArbitrator::block_game` (the mod's menu open) drops forced buttons.
 - **To check in game:** the list screen is found by vtable only while the list is loaded, `[+0x2B0]` not 0 and
   `+0x2C0` 1 when idle; the Enum after B; `main+0x3773490` empties the rows and slot 98 alone brings them back
   (before trying it with a reload), with the cursor where it was and A loading that row; a breakpoint at
@@ -1446,7 +1446,7 @@ Disassembly of both `1.0.0` (`v65536`) and `1.1.1` (`v131072`) `main` binaries m
 heap/struct/vtable walk in `sloperinaGZ` to O(1) direct paths (shared struct layouts in both builds):
 
 1. **Link's Havok physics record (`game/phive.cpp`, `features/link/levitate.cpp`):**
-   - `phive_mgr_ptr`: `main+0x4C18258` (`1.0.0`), `main+0x4C7DF00` (`1.1.1`): the same slot as `voxel_mgr_ptr`
+   - `phive_mgr_ptr`: `main+0x4C18258` (`1.0.0`), `main+0x4C7DF00` (`1.1.1`): the slot the void map reads too
      (the ground map hangs off the same manager, at `+0xC0` / `+0x170`).
    - From Link's controller body `cct_body = [[[[[[link_actor()+0x270]+0x50]+0x20]+0x10]+8]+0x20]`:
      - `world_idx = (*(u64 *)(cct_body + 0x70) >> 5) & 1`
@@ -1466,15 +1466,15 @@ heap/struct/vtable walk in `sloperinaGZ` to O(1) direct paths (shared struct lay
      (`1.0.0`: `0x4C18428`, `1.1.1`: `0x4C7E0D0`; vtable `vt_equip_owner`), and `equip_all_fn` reads
      `component = *(owner + 0x470)` (vtable `vt_equip`, `+0x18 == link_actor()`).
 4. **GameData type entries (`game/gamedata.cpp`):**
-   - Verified in the `GameDataMgr` constructor (`1.0.0`: `0x11BCDC0`, `1.1.1`: `0x11FD010`): `GD_BOOL` `+0x08`,
-     `GD_INT` `+0xC8`, `GD_FLOAT` `+0x188`, `GD_ENUM` `+0x248`, `String64` `+0x608`.
+   - Verified in the `GameDataMgr` constructor (`1.0.0`: `0x11BCDC0`, `1.1.1`: `0x11FD010`): Bool `+0x08`,
+     Int `+0xC8`, Float `+0x188`, Enum `+0x248`, String64 `+0x608` (`kGd*Type` in `game/patch_abi.hpp`).
 5. **AutoSaveMgr (`features/views/savepos.cpp`):**
    - Verified in restart-point handoff (`1.0.0`: `0x6DC870..0x6DC8B0`, `1.1.1`: `0x6082C4..0x608304`):
      `AutoSaveMgr` is `scene->components[12]` (`[scene+0x58] + 12 * 8`), checked against `vt_autosave`
      (`1.0.0`: `0x4B3B5F8`, `1.1.1`: `0x4BA0848`).
 - **1.0.0, again** (22nd November 2026): a memory dump of the running game, mapped independently (globals through
   the code that loads them, functions by masked signature, vtables slot by slot), gave the same seven addresses, and
-  `caption_update` `0x4E9760` (what `0x33A95D0`, v131072's `0x340A460` matched whole, calls), so every caption
+  the caption update `0x4E9760` (what `0x33A95D0`, v131072's `0x340A460` matched whole, calls), so every caption
   offset is filled on both builds.
 
 ### 9.13 Quest stages: the ChallengeMgr (v131072; from the disassembly, checked in game 19th November 2026)
@@ -1568,7 +1568,7 @@ and **safety flags** watches read it (`game/safety_mgr.cpp`).
 - **Fix / feature:** `features/link/tpose.cpp` (link > bomb t-pose) writes entry 1 of the Face table as Spine_2 every frame (the
   game rebuilds the table on its next mask change; a single write lasted about a second). Unticking writes
   Face_Root back. It finds the table by its contents (entry 0 Root out, entry 1 Face_Root or Spine_2 in), so the
-  slot it sits in doesn't matter. Face_Root is 0x6B in both skeletons, so the age comes from `age_current`.
+  slot it sits in doesn't matter. Face_Root is 0x6B in both skeletons, so the age comes from `AgeFeature::current`.
   `Face_NoMouth` uses only 2 entries (I`+0x1C` = 2): the Mouth_Root seen in entry 2 is left over past the count,
   and the game doesn't rewrite it. The first build matched on entries 1 and 2 together. After the game put entry 1
   back and left entry 2 at Weapon_L, nothing matched, so it stopped writing ("tpose: no Face mask table found").
@@ -1881,7 +1881,7 @@ Player packs) runs `ExecutePlayerReactionPreAbyss` and the event `DmF_SY_FallDow
     than 5 m outside the box at sensor `+0xEC..+0x100` (the VolumeStats AABB, by its shape).
   - The whole step is skipped while an event runs (`[[main+0x4E94840]+0x68]` ≠ 0), when sensor `+0xA8` bit 1 is
     clear, or when P`+0x1C54` bit 0 is set.
-  - Probe 2 (Probe C) stores its `VolumeStatsHit` at sensor `+0x948..+0xD4F` (vtable `+0x948`, 8 level records `+0x950..+0xB8F`, `max_level` `+0xB90`, `chunk_origin` `+0xB94`, anchor `point` `+0xBA0`, `cell` `+0xBAC`, `hit_face` `+0xBB8`, `has_point` `+0xBBC` bit 0, `extra_flags` `+0xBC0`, `extra_count` `+0xD48`) plus `dist3` `+0x1158`, `dist2` `+0x115C`, and the 10-frame Fibonacci ray rotation counter `ray_phase` `+0x1160` (0..9; identical offsets in 1.0.0 and 1.1.1). When `has_point == 0`, `main+0x38AEF0` (`0x38B554`) resets `ray_phase` to 0 and runs all 64 Fibonacci-sphere rays in a single frame; when `has_point != 0`, it shoots 6–7 rays/frame (stride 10) and only shifts `point` if a ray hits strictly closer in 3D than `|Q - C|`. Every `VolumeStatsHit` reader (`0x388340`, `0x38AEF0`, `0x38E3DC0`, `0x541A20`) skips level/extra record pointers when `max_level < 0` and `extra_count < 0`, so `features/saves/memfile.cpp` safely saves/restores Probe C's anchor/cell/phase (zeroing records and setting both counts to `-1`, and appending under `EXTRA_VOID_RING` in `.szm` `XTRA`), and clears Probe C (`has_point = 0`) while teleporting or loading older `.szm` files without ring data to force a fresh 64-ray scan.
+  - Probe 2 (Probe C) stores its `VolumeStatsHit` at sensor `+0x948..+0xD4F` (vtable `+0x948`, 8 level records `+0x950..+0xB8F`, `max_level` `+0xB90`, `chunk_origin` `+0xB94`, anchor `point` `+0xBA0`, `cell` `+0xBAC`, `hit_face` `+0xBB8`, `has_point` `+0xBBC` bit 0, `extra_flags` `+0xBC0`, `extra_count` `+0xD48`) plus `dist3` `+0x1158`, `dist2` `+0x115C`, and the 10-frame Fibonacci ray rotation counter `ray_phase` `+0x1160` (0..9; identical offsets in 1.0.0 and 1.1.1). When `has_point == 0`, `main+0x38AEF0` (`0x38B554`) resets `ray_phase` to 0 and runs all 64 Fibonacci-sphere rays in a single frame; when `has_point != 0`, it shoots 6–7 rays/frame (stride 10) and only shifts `point` if a ray hits strictly closer in 3D than `|Q - C|`. Every `VolumeStatsHit` reader (`0x388340`, `0x38AEF0`, `0x38E3DC0`, `0x541A20`) skips level/extra record pointers when `max_level < 0` and `extra_count < 0`, so `features/saves/memfile.cpp` safely saves/restores Probe C's anchor/cell/phase (zeroing records and setting both counts to `-1`, and appending under `kExtraVoidRing` in `.szm` `XTRA`), and clears Probe C (`has_point = 0`) while teleporting or loading older `.szm` files without ring data to force a fresh 64-ray scan.
 - **Checked in game** (Sacred Forest Meadow, child; a temporary void-out log, not in the repo, ~50 positions round
   (-31..-28, 122..131, -121..-115), a ledge west of the grid's box, x min -29):
   - Probe 2's distance is **how far the nearest valid grid ground is, not floor below Link.** Link stood on solid
@@ -1961,7 +1961,7 @@ Player packs) runs `ExecutePlayerReactionPreAbyss` and the event `DmF_SY_FallDow
   frames with nothing loading (a minute at most):
   - a map loading or reserved and not yet loaded (see above), the game saving or loading, the module's own warp or
     memfile: wait (a warp armed for the next exit is cancelled);
-  - a game menu up (`gd_game_menu_screen`, or paused / pausing): B for 3 frames in every 6 (given to the game even
+  - a game menu up (`GameData::game_menu_screen`, or paused / pausing): B for 3 frames in every 6 (given to the game even
     while the module's menu or free camera holds the controls);
   - an event running: write "Title" with SetString16 every frame, and after 2 frames end it with the event
     manager's cancel (features/scene/eventskip.cpp), again every 20 frames while one runs; if the flow's name has `GameOver` in it,
@@ -2108,17 +2108,17 @@ Player packs) runs `ExecutePlayerReactionPreAbyss` and the event `DmF_SY_FallDow
 
 ### 9.32 The world overlays over the game's pauses (both builds; checked in game on 1.0.0, 24th November 2026)
 - The overlays drawn in the world (features/views/airwall.cpp: air walls, void out, save positions, the hookshot's hook) were
-  hidden whenever the game paused (`gd_game_paused`), so the item wheel, which pauses the game, made them go and come
+  hidden whenever the game paused (`GameData::game_paused`), so the item wheel, which pauses the game, made them go and come
   back at once each time it opened and closed: flashing when it's opened and closed quickly.
 - **The item wheel turns the game's camera** (the camera angle watch went from 329.5 to 58.3 with it open) and the
   game draws the world behind it from there, but the scene depth the module copies (render/scene_depth.cpp) isn't refreshed
   meanwhile. So with the overlays kept live, the depth-tested faces (the void shading, the fence and columns' sides)
-  were dropped (`gpuui_face` needs a fresh depth), and keeping the last depth with the live overlays tested them
+  were dropped (`gpu::push_world_face` needs a fresh depth), and keeping the last depth with the live overlays tested them
   against the old view and smeared them over the wheel.
 - **What's done instead:** while the game is paused, the last frame built stays as it was, with the depth it was
-  drawn against (`scenedepth_keep_last`), and fades out over 20 frames where the overlays are hidden (the pause
+  drawn against (`scene_depth_set_keep_last`), and fades out over 20 frames where the overlays are hidden (the pause
   screen and map, and the item wheel with **hide world overlays over item wheel**, on at first); they fade in again
-  after (`airwall_fade`, applied in render/gpu/gpu_overlay3d.cpp). Off, they stay over the wheel as they were.
+  after (`g_ov_fade` in app/runtime.cpp, applied in render/gpu/gpu_overlay3d.cpp). Off, they stay over the wheel as they were.
 - **Telling the wheel from the pause screen:** the menu screen Enum (`0x578D41E1`) is `None` (`0xB6EEDE09`) for the
   R item list. When the user opened their wheel, the overlays were hidden as for a menu screen, so the wheel they use
   may set it; the log's pause line now gives the value. Enemy health bars (features/views/enemyhp.cpp) still go and come back at once.
@@ -2199,14 +2199,14 @@ Player packs) runs `ExecutePlayerReactionPreAbyss` and the event `DmF_SY_FallDow
   (names at offset 0x124), seen to last across age changes; at other times the pack was read again.
 - **game/game_patch.cpp (any file of the game):** wraps main's `OpenFile`, `CloseFile`, `GetFileSize` and three
   `ReadFile`s (`got_hook`). A patch names a file, a member and a fix that changes bytes in place. While it's on,
-  opening its file reads it here (`gamefile_read_zs`), runs the fix and answers that handle's size and reads with
+  opening its file reads it here (`romfs_read_zs`), runs the fix and answers that handle's size and reads with
   one zstd frame of stored blocks (no dictionary: the game decodes it; 1.18 MiB for the child's pack). Switching a
   patch also runs its fix on the copies the game kept: the ones found before at once, then a search (a piece each
   frame) for its anchor, a 4-byte aligned word, in memory regions up to the patch's size limit. For these packs
   that's regions up to 1 MiB: 1.1 GiB of the 9.6 GiB of readable and writable memory, about 4 s; all of it took
   20 s and cost frames. The copies found are remembered for the next switch.
-- **features/link/remake.cpp (making Link again):** `remake_start(age)` reloads the map Link is in, as it is named, with his age
-  forced (features/link/age.cpp's `age_reload_map_as`: the age set and DebugParam.IsSetChildhoodManually held through the load, as
+- **features/link/remake.cpp (making Link again):** `RemakeFeature::start(age)` reloads the map Link is in, as it is named, with his age
+  forced (features/link/age.cpp's `AgeFeature::reload_map_as`: the age set and DebugParam.IsSetChildhoodManually held through the load, as
   warps > override age does), so it works in a map with no version for the other age (GerudoFortress_Adult). One
   load when that changes his age, else two, through the other age and back (sword, shield and clothes come back).
   It starts once the search for kept copies has ended and no event runs, waits for each load's arrival event to
@@ -2561,7 +2561,7 @@ Player packs) runs `ExecutePlayerReactionPreAbyss` and the event `DmF_SY_FallDow
   - `DebugPause`'s with the third word's `0x2` (or `0x400`) as well: everything stopped, Link drawn, lighting as
     ever. The game still doesn't build its view, but the free camera builds it itself where the game's call would
     (the camera's own `+0x08`, as its matrix function's out), so its view shows. Used for frame advance's camera
-    tools (app/runtime.cpp, `pausemgr_freeze`).
+    tools (app/runtime.cpp, `game::pause_freeze`).
   - The shared bits alone (`DebugPause` and `GamePause`'s AND) don't stop Link's pose; `GamePause`'s without its two
     `0x10`s leave the actors running. With the second word's `DebugPause`-only bits added to that, everything
     stopped but the lighting went white (its exposure).
@@ -2822,7 +2822,7 @@ Player packs) runs `ExecutePlayerReactionPreAbyss` and the event `DmF_SY_FallDow
   - `Kokko.action.interruptdrown.module` keeps `LandingWaterCount` (S32, jump count `0..3`) and `IsForceWarp` (Bool) in
     the unit's local blackboard `[unit+0x20]`. On `Enter` (node `7`), node `122` sets `IsForceWarp = !IsSafeLandedFromDrown`
     and node `124` clears `IsSafeLandedFromDrown` (Actor Blackboard); node `123` jumps straight to fade-out (`11`) +
-    `CUCCO_SINK` (`14`) when `IsForceWarp` is true. Restoring an early drown stage (`35`/`125`/`77`) therefore requires
+    `kCuccoNodeSink` (`14`) when `IsForceWarp` is true. Restoring an early drown stage (`35`/`125`/`77`) therefore requires
     setting `IsSafeLandedFromDrown = 1` before requesting `InterruptDrown`.
   - **Cucco `InterruptSeq` (`Kokko.interruptseq.root`) and why `InterruptDrown` locks out `InterruptStruggle`:**
     - `BSAComponent::update` (`main+0xC1D20` [`0x95640`]) ticks the `InterruptMgr` subobject at `bsa+0x3018`
@@ -2861,10 +2861,10 @@ Player packs) runs `ExecutePlayerReactionPreAbyss` and the event `DmF_SY_FallDow
       10-frame air timer (`119`): with `WaterContactInfo` still marked in water, each jump ends in `11.0` counts and
       steps cleanly through jumps `1 -> 2 -> 3 -> SINK (14)` in ~2 s; without `WaterContactInfo` restored, jump 1 never
       sees water contact and stalls at `1 of 3` until the 600-count failsafe times out. `features/saves/memfile.cpp` now saves and
-      restores `WaterContactInfo` (`+0x1D0`, `+0x190`, `+0x120`) under `CUCCO_F_WATER`.
+      restores `WaterContactInfo` (`+0x1D0`, `+0x190`, `+0x120`) under `kCuccoFWater`.
   - `ModelComponent` (`[comps+0x260]`) alpha fade update (`main+0x2E1EB10` [`0x2DCA4xx`]; identical offsets in 1.0.0):
     `+0x80` current alpha (`0..1`), `+0x84` previous alpha, `+0x11C` step (`1/FadeFrame`: `1/60` = `0.0167` during
-    `CUCCO_NODE_SINK` fade-out, `1/10` = `0.1000` during `CUCCO_NODE_FADE_IN` fade-in, default `1/6`), `+0x120`
+    `kCuccoNodeSink` fade-out, `1/10` = `0.1000` during `kCuccoNodeFadeIn` fade-in, default `1/6`), `+0x120`
     dirty flags (`0x2500` refreshes renderer), `+0x128` fade flags (bit 2 fade-in `0xe000c7`, bit 3 fade-out `0xe000cb`,
     bits 6–7 sync `+0x84`, bit 14 hide at 0), `+0x134` (`u8`) fade-out active, `[[comps+0x10]+0xB0]` (`u8`: bit 2 normal
     visible, bit 4 hidden, bit 5 fade done). When a Cucco finishes node `14` (`60.0`) while still held (`liftable+0x2C
@@ -2876,7 +2876,7 @@ Player packs) runs `ExecutePlayerReactionPreAbyss` and the event `DmF_SY_FallDow
     `IsPhysicsPauseDuringActorPause: True` (`Animal_Cucco_CatchCucco`) stay paused (`state = 5`) when far from Link
     (e.g. a Kakariko Cucco on the surface ~71 m from the underground grotto), so their physics-to-actor sync never runs
     if `A_POS` isn't also updated immediately. Writing `A_POS`/`A_ROT` alongside `forceSetPosAndRot` lets LOD wake the
-    actor (`state 5 -> 4`) within ~2 frames so `L_ACTORS` and `L_HELD` work cleanly in grottos too.
+    actor (`state 5 -> 4`) within ~2 frames so the load's `Phase::Actors` and `Phase::Held` work cleanly in grottos too.
 
 ### 9.51 Cucco teleport: the hold's pull, Havok substeps, bounces and missed contacts (1.1.1; measured over the GDB stub and with the teleport trail, 29th November–1st December 2026)
 Carrying a drowning Cucco (§9.48) until the drown ends teleports it to its return point while Link still holds it, and
@@ -2937,7 +2937,7 @@ The timing below is from the unmodified game only; the contact and collision res
   its README): `cuccotp.py`, the GDB-stub watcher, and `cuccorun.py`, `cuccofaces.py`, `kerbplan.py` to analyse its log.
 
 ### 9.52 Audio sound groups and BGM mute (`aal::System` / `aal::GroupMgr`)
-- `aal::System*` singleton lives at `*(main + 0x4E83178)` (1.1.1) / `*(main + 0x4E12D18)` (1.0.0) (`z64hd_build.aal_system_ptr`).
+- `aal::System*` singleton lives at `*(main + 0x4E83178)` (1.1.1) / `*(main + 0x4E12D18)` (1.0.0) (`BuildOffsets::aal_system_ptr`).
 - `aal::GroupMgr*` is at `[aal::System + 0x18]`: initialized when `*(u8*)(group_mgr + 0x08) == 1`. It holds a sorted
   array of 16-byte `{u32 crc32, u32 pad, Group* group}` entries (`u32 count` at `+0x840`, pointer at `+0x848`), searched
   by `GroupMgr::findGroup` (`main+0x103360` in 1.1.1 / `main+0xEFA80` in 1.0.0) using standard IEEE CRC-32 (`crc32b`,
@@ -2952,5 +2952,5 @@ The timing below is from the unmodified game only; the contact and collision res
   current gain at `+0x80`). `Sound::calcVolume` (`main+0x1D08E0`, at `0x1D09B4–0x1D09C0`) multiplies each sound's volume
   by both `group+0x15C` (`ManualDucking`) and `group+0x80` (`mMuteFader.current`), so `setMute` is independent of the
   game's own ducking system and resumes seamlessly on unmute. (Note: `Sound::setIgnoreDucking` `main+0x36CEA70` sets
-  `[sound+1] |= 1`, which skips both `+0x15C` and `+0x80` for that sound.) `features/link/cheats.cpp` (`CHEAT_MUTE_BGM`) mutes `Bgm`,
+  `[sound+1] |= 1`, which skips both `+0x15C` and `+0x80` for that sound.) `features/link/cheats.cpp` (`Cheat::MuteBgm`) mutes `Bgm`,
   `BgmInsideWorldFolder`, and `DemoBgmDefault` with a 0.05 s fade while leaving fanfares and all SFX audible.

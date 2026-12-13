@@ -1,14 +1,8 @@
 # Status
 
-Where the work stands, for picking it up again. Last updated 10th December 2026: 0.0.18 released (#61, #64, #66, #68,
-#71, #72, #73, #74); the C++23 rewrite on `experimental/cpp_next`.
-
-## The C++23 rewrite
-
-The module is freestanding C++23 in layers (`src/core`, `platform`, `game`, `render`, `app`, `features`;
-[ARCHITECTURE.md](ARCHITECTURE.md), [BUILDING.md](BUILDING.md)). It replaces the C module (`src/ootgz/`, up to 0.0.18)
-and does what 0.0.18 does. The host tests are `tests/test_*.cpp`, run by `make test` (GCC 13 or newer). The file names
-below are where that code is now.
+Where the work stands, for picking it up again. Last updated 13th December 2026: 0.0.18 released (#61, #64, #66, #68,
+#71, #72, #73, #74). The module is freestanding C++23 in layers ([ARCHITECTURE.md](ARCHITECTURE.md),
+[BUILDING.md](BUILDING.md)); its host tests run with `make test` or `./docker-make test`.
 
 ## Released
 
@@ -162,7 +156,7 @@ The game patches are the same as 0.0.11's (patch v6).
   the actor browser's options (every actor now has options). Seen in game: hidden vs through walls, only Link's,
   fill. Not seen: the actor browser's switch.
 - **Under the HUD: tried, then turned off** at the user's word, as it flashed (FINDINGS 9.40): the world's overlays
-  are drawn at present time, over the HUD, and the game's render target calls aren't wrapped (the C++ tree has no
+  are drawn at present time, over the HUD, and the game's render target calls aren't wrapped (the module has no
   under-the-HUD path). What it would need: a dependable marker for where the game's HUD starts in its 1920x1080
   picture.
 - **Fill** is solid shapes at about 30% opacity, back faces left out (as gz's); from inside a sphere or capsule its
@@ -215,11 +209,12 @@ The game patches are the same as 0.0.11's (patch v6).
 
 ## Open pull requests
 
-- **#24** Air walls: fill their faces, see-through in a checker (tomlube). Based on 0.0.4.2 and conflicts in four
-  files. Master already has most of it: the face type, `airwall_faces`, `gpuui_world` and `gpuui_face` (taken over
-  and reworked by the void view, with faces hidden behind the scenery), and `add_wall_faces`, which only void areas
-  use. What's left is the user-facing part: **fill faces**, **faces of** (near Link / all) and **within (m)** for
-  ordinary air walls, and the checker. Suggested: add those on top of master's face code, credit tomlube, close #24.
+- **#24** Air walls: fill their faces, see-through in a checker (tomlube). Based on 0.0.4.2, whose files the module
+  no longer has. Master already has most of it: faces in the shared overlay lists
+  (`render/overlay3d.hpp`) and the GPU's world faces (`gpu::push_world_face`), used by the void view with faces
+  hidden behind the scenery, and `add_wall_faces` (`features/views/airwall.cpp`), which only void areas use. What's
+  left is the user-facing part: **fill faces**, **faces of** (near Link / all) and **within (m)** for ordinary air
+  walls, and the checker. Suggested: add those on top of master's face code, credit tomlube, close #24.
 
 ## Unfinished or not checked
 
