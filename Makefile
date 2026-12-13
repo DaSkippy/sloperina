@@ -10,8 +10,11 @@
 #
 # Needs devkitA64 (DEVKITPRO set) and a host C++23 compiler (GCC 13 or newer for the tests), or ./docker-make.
 
+# "<VERSION> (<git describe>)", or "<VERSION>" alone on its own tag v<VERSION> (as ./docker-make makes it).
 ifeq ($(origin PACKAGE_VERSION), undefined)
-PACKAGE_VERSION      := $(shell cat VERSION 2>/dev/null || echo 0) ($(shell git describe --tags --always --dirty 2>/dev/null || echo unknown))
+VERSION_NUMBER       := $(shell cat VERSION 2>/dev/null || echo 0)
+VERSION_DESCRIBE     := $(shell git describe --tags --always --dirty 2>/dev/null || echo unknown)
+PACKAGE_VERSION      := $(if $(filter v$(VERSION_NUMBER),$(VERSION_DESCRIBE)),$(VERSION_NUMBER),$(VERSION_NUMBER) ($(VERSION_DESCRIBE)))
 endif
 DEVKITPRO            ?= /opt/devkitpro
 TOOLS                 = $(DEVKITPRO)/devkitA64/bin/aarch64-none-elf-
