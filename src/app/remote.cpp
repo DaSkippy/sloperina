@@ -41,7 +41,9 @@ constexpr i32 kTalkQuiet = 10;  // ... frames with no event and no window before
 constexpr i32 kFireHoldMax = 60000;
 constexpr usize kResultMax = 512;   // a result's "<line> ok|err <text>"
 constexpr usize kOutLineMax = 480;  // a line of out.txt, its frame and tag included
-static_assert(RemoteController::kDirectShortMax == RemoteController::kOutMax - kOutLineMax);
+// The reply buffer's room less the longest line: a line always fits behind an answer this long.
+static_assert(RemoteController::kDirectShortMax ==
+              (RemoteController::kOutMax - 1) - (kOutLineMax - 1));
 constexpr usize kActorsMax = 24;
 constexpr usize kTagHeadMax = 1024;  // the start of a cmd.txt that isn't run, read for its id line
 
