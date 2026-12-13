@@ -79,7 +79,7 @@ constexpr u8 kWideRest = 0x03;
 constexpr u8 kPicture = 0x0E;  // the game's picture of an item, its number in the next character
 
 enum Dir : int { kDirRight, kDirLeft, kDirUp, kDirDown };
-constexpr int kDirs[4] = {kDirRight, kDirLeft, kDirUp, kDirDown};
+constexpr std::array<int, 4> kDirs = {kDirRight, kDirLeft, kDirUp, kDirDown};
 
 // Coverage of a shape by 4 x 4 samples a pixel; `inside(x, y, w, h, arg)` at a sample.
 template <typename Inside>

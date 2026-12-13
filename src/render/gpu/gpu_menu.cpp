@@ -1,6 +1,7 @@
 #include "render/gpu/gpu_context.hpp"
 
 #include <algorithm>
+#include <array>
 #include <string_view>
 
 #include "core/string.hpp"
@@ -34,18 +35,18 @@ enum Kind : u8 { kText, kTitle, kGap, kHeading, kItem, kLine, kHint, kSkip, kKin
 struct RowFp {
   f32 height, text;
 };
-constexpr RowFp kRowFp[kKinds] = {{10, 9}, {15, 11}, {7, 0}, {13, 8}, {13, 9}, {11, 8.5f}, {11, 8.5f}, {0, 0}};
+constexpr std::array<RowFp, kKinds> kRowFp = {{{10, 9}, {15, 11}, {7, 0}, {13, 8}, {13, 9}, {11, 8.5f}, {11, 8.5f}, {0, 0}}};
 
 enum Style : u8 { kNormal, kSelected, kTitleStyle, kDim, kFaint, kStyles };
 struct StyleDef {
   u32 rgb;
   FontFace face;
 };
-constexpr StyleDef kStyleDefs[kStyles] = {{0xECE8DEu, FontFace::Regular},
-                                          {0xFFFFFFu, FontFace::Bold},
-                                          {0xF5D685u, FontFace::Bold},
-                                          {0x969187u, FontFace::Regular},
-                                          {0x5A5752u, FontFace::Regular}};
+constexpr std::array<StyleDef, kStyles> kStyleDefs = {{{0xECE8DEu, FontFace::Regular},
+                                                       {0xFFFFFFu, FontFace::Bold},
+                                                       {0xF5D685u, FontFace::Bold},
+                                                       {0x969187u, FontFace::Regular},
+                                                       {0x5A5752u, FontFace::Regular}}};
 constexpr u32 kBandLightRgb = 0xFFF4DCu;
 
 constexpr u8 kCheckOff = 0x01, kCheckOn = 0x02, kWideRest = 0x03, kPicture = 0x0E, kFiller = 0x7F;
@@ -379,7 +380,7 @@ void faded_strip(f32 x0, f32 x1, f32 y, f32 h, f32 in, f32 out, u32 rgb, f32 alp
   const f32 w = x1 - x0;
   if (w <= 0.0f || h <= 0.0f)
     return;
-  const f32 stops[4] = {0.0f, in, 1.0f - out, 1.0f};
+  const std::array<f32, 4> stops = {0.0f, in, 1.0f - out, 1.0f};
   for (int k = 0; k < 3; ++k) {
     const f32 a0 = k == 0 ? 0.0f : alpha, a1 = k == 2 ? 0.0f : alpha;
     const f32 xa = x0 + stops[k] * w, xb = x0 + stops[k + 1] * w;
@@ -425,7 +426,7 @@ struct ButtonWord {
   std::string_view word;
   u32 glyph, other;
 };
-constexpr ButtonWord kButtons[] = {
+constexpr auto kButtons = std::to_array<ButtonWord>({
     {"L/R", glyph::kBtnL, glyph::kBtnR},      {"ZL/ZR", glyph::kBtnZL, glyph::kBtnZR},
     {"d-left/right", glyph::kDpadLeftRight, 0}, {"d-l/r", glyph::kDpadLeftRight, 0},
     {"d-up/down", glyph::kDpadUpDown, 0},       {"d-u/d", glyph::kDpadUpDown, 0},
@@ -443,7 +444,7 @@ constexpr ButtonWord kButtons[] = {
     {"ls-up", glyph::kLStick, 0},               {"ls-left", glyph::kLStick, 0},
     {"ls-right", glyph::kLStick, 0},            {"LS", glyph::kLStick, 0},
     {"RS", glyph::kRStick, 0},
-};
+});
 
 // the button the word (less an opening bracket and a closing ':', ',', ')' or '.') names: its glyph, 0
 // if none (*other: a second one, as in "L/R"); *pre and *post: the characters around it
@@ -918,17 +919,17 @@ void picture_frame(GamePic pic, f32 x, f32 y, f32 w, f32 h, f32 border, f32 px, 
     b = w / 2.0f;
   if (2.0f * b > h)
     b = h / 2.0f;
-  const f32 xs[4] = {x, x + b, x + w - b, x + w}, ys[4] = {y, y + b, y + h - b, y + h};
-  const f32 ss[4] = {0.0f, border / tw, 1.0f - border / tw, 1.0f}, ts[4] = {0.0f, border / th, 1.0f - border / th, 1.0f};
+  const std::array<f32, 4> xs = {x, x + b, x + w - b, x + w}, ys = {y, y + b, y + h - b, y + h};
+  const std::array<f32, 4> ss = {0.0f, border / tw, 1.0f - border / tw, 1.0f}, ts = {0.0f, border / th, 1.0f - border / th, 1.0f};
   for (int j = 0; j < 3; ++j) {
     for (int i = 0; i < 3; ++i) {
       if (i == 1 && j == 1)
         continue;
-      const f32 crop[4] = {ss[i], ts[j], ss[i + 1], ts[j + 1]};
+      const std::array<f32, 4> crop = {ss[i], ts[j], ss[i + 1], ts[j + 1]};
       if (map)
-        push_game_pic_mapped(pic, xs[i], ys[j], xs[i + 1] - xs[i], ys[j + 1] - ys[j], crop, map[0], map[1], col.a);
+        push_game_pic_mapped(pic, xs[i], ys[j], xs[i + 1] - xs[i], ys[j + 1] - ys[j], crop.data(), map[0], map[1], col.a);
       else
-        push_game_pic(pic, xs[i], ys[j], xs[i + 1] - xs[i], ys[j + 1] - ys[j], crop, col);
+        push_game_pic(pic, xs[i], ys[j], xs[i + 1] - xs[i], ys[j + 1] - ys[j], crop.data(), col);
     }
   }
 }
@@ -948,9 +949,9 @@ void cursor_shape(f32 x0, f32 y0, f32 x1, f32 y1, f32 thin, f32 glow_thin, f32 a
   // the line: kLineLevel's place at its outer edge, the cut `line` in; the alpha climbing over a pixel there
   const f32 level_at = kLineFrom + kLineLevel * kLineRamp, lpx = line / (kLineCut - level_at);
   const f32 l = level_at * lpx, k = kLineRamp * lpx;
-  const GpuColor map[2] = {{1.0f, 1.0f, 1.0f, -k * kLineLevel}, {1.0f, 1.0f, 1.0f, k * (1.0f - kLineLevel)}};
+  const std::array<GpuColor, 2> map = {{{1.0f, 1.0f, 1.0f, -k * kLineLevel}, {1.0f, 1.0f, 1.0f, k * (1.0f - kLineLevel)}}};
   picture_frame(GamePic::CursorLine, x0 - l, y0 - l, x1 - x0 + 2.0f * l, y1 - y0 + 2.0f * l, kLineCut, lpx, 640.0f,
-                173.0f, GpuColor{1.0f, 1.0f, 1.0f, alpha * gpu_fade}, map);
+                173.0f, GpuColor{1.0f, 1.0f, 1.0f, alpha * gpu_fade}, map.data());
 }
 
 // The cursor's motion, after the game's options cursor (PaOptionBtnL_00's animations, in frames of 1/60 s).
@@ -1300,7 +1301,7 @@ f32 draw_controls(const Grid& g, MRow& r, f32 x, bool draw) noexcept {
   r.em = game_font_em_for_height(FontFace::Regular, text_h);
   const f32 cap = cap_height(FontFace::Regular, r.em);
   r.baseline = static_cast<i32>((r.h + cap) / 2.0f + 0.5f);
-  static constexpr std::string_view kWhat[3] = {"select", "return", "close"};
+  static constexpr std::array<std::string_view, 3> kWhat = {"select", "return", "close"};
   const u32 dim = kStyleDefs[kDim].rgb, bright = kStyleDefs[kNormal].rgb;
   const f32 gap = static_cast<f32>(r.em) * 0.3f;
   f32 end = x;
@@ -1369,10 +1370,11 @@ bool ornament_line(f32 x0, f32 x1, f32 y, f32 h, GpuColor colour) noexcept {
   const f32 cap = 240.0f * kLineCap * h / 43.0f, top = y - kLineAt * h;
   if (!game_pic_ready(GamePic::Line) || 2.0f * cap > x1 - x0)
     return false;
-  const f32 left[4] = {0.0f, 0.0f, kLineCap, 1.0f}, line[4] = {0.75f, 0.0f, 0.9f, 1.0f}, right[4] = {kLineCap, 0.0f, 0.0f, 1.0f};
-  push_game_pic(GamePic::Line, x0, top, cap, h, left, colour);
-  push_game_pic(GamePic::Line, x0 + cap, top, x1 - x0 - 2.0f * cap, h, line, colour);
-  push_game_pic(GamePic::Line, x1 - cap, top, cap, h, right, colour);
+  const std::array<f32, 4> left = {0.0f, 0.0f, kLineCap, 1.0f}, line = {0.75f, 0.0f, 0.9f, 1.0f},
+                           right = {kLineCap, 0.0f, 0.0f, 1.0f};
+  push_game_pic(GamePic::Line, x0, top, cap, h, left.data(), colour);
+  push_game_pic(GamePic::Line, x0 + cap, top, x1 - x0 - 2.0f * cap, h, line.data(), colour);
+  push_game_pic(GamePic::Line, x1 - cap, top, cap, h, right.data(), colour);
   return true;
 }
 
@@ -1387,13 +1389,13 @@ void picture_bar_down(GamePic pic, f32 tw, f32 th, f32 x, f32 y, f32 w, f32 h, f
   if (2.0f * end > h)
     end = h / 2.0f;
   const f32 c = cap / th;  // an end in the picture
-  const f32 at[4] = {0.0f, end, h - end, h}, st[4] = {0.0f, c, 1.0f - c, 1.0f};
+  const std::array<f32, 4> at = {0.0f, end, h - end, h}, st = {0.0f, c, 1.0f - c, 1.0f};
   for (int k = 0; k < 3; ++k) {
-    const f32 crop[4] = {0.0f, st[k], 1.0f, st[k + 1]};
+    const std::array<f32, 4> crop = {0.0f, st[k], 1.0f, st[k + 1]};
     if (map)
-      push_game_pic_mapped(pic, x, y + at[k], w, at[k + 1] - at[k], crop, map[0], map[1], colour.a);
+      push_game_pic_mapped(pic, x, y + at[k], w, at[k + 1] - at[k], crop.data(), map[0], map[1], colour.a);
     else
-      push_game_pic(pic, x, y + at[k], w, at[k + 1] - at[k], crop, colour);
+      push_game_pic(pic, x, y + at[k], w, at[k + 1] - at[k], crop.data(), colour);
   }
 }
 
@@ -1414,9 +1416,9 @@ void scroll_bar(f32 bx, f32 y, const f32* row_top, int row, int rows, int items,
   const f32 th = std::max(3.0f * tw, run * share);
   const int last = items - rows;
   const f32 ty = by + inset + (run - th) * (last > 0 ? static_cast<f32>(top) / static_cast<f32>(last) : 0.0f);
-  static constexpr GpuColor kGold[2] = {{0.62f, 0.48f, 0.22f, 0.0f}, {1.0f, 0.93f, 0.70f, 1.0f}};
+  static constexpr std::array<GpuColor, 2> kGold = {{{0.62f, 0.48f, 0.22f, 0.0f}, {1.0f, 0.93f, 0.70f, 1.0f}}};
   picture_bar_down(GamePic::ScrollBar, 22.0f, 136.0f, bx + inset, ty, tw, th, 12.0f, GpuColor{1.0f, 1.0f, 1.0f, gpu_fade},
-                   kGold);
+                   kGold.data());
 }
 
 // the menu's rows in its grid's place (x, y, w, h), at alpha
@@ -1642,8 +1644,10 @@ void emit_guide_band_gpu(std::string_view text, i32 tex_w, i32 tex_h, f32 fp, f3
   r.h = kGuideRowFp * fp_px;
   row_metrics(r);
   gpu_fade = alpha;  // the band and its words fade in and out together
-  int from[kGuideLines]{}, to[kGuideLines]{}, lines = 0;
-  f32 line_w[kGuideLines]{}, text_w = 0.0f;
+  std::array<int, kGuideLines> from{}, to{};
+  int lines = 0;
+  std::array<f32, kGuideLines> line_w{};
+  f32 text_w = 0.0f;
   const int len = static_cast<int>(text.size());
   for (int i = 0; i <= len && lines < kGuideLines;) {
     int e = i;

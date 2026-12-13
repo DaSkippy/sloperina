@@ -1,6 +1,7 @@
 #include "render/gpu/gpu_hud_internal.hpp"
 
 #include <algorithm>
+#include <array>
 #include <string_view>
 
 #include "core/string.hpp"
@@ -120,7 +121,7 @@ void draw_watches_at_gpu(const WatchFrame& watches, f32 x, f32 y, f32 band_w, f3
              rgb_to_gpu(kTitleRgb, 1.0f));
     const f32 line = fp_px * 0.5f < 1.0f ? 1.0f : static_cast<f32>(static_cast<i32>(fp_px * 0.5f + 0.5f));
     const f32 ly = row_y() + cap_h - 2.5f * fp_px, w = rx - cx;
-    const f32 stops[4] = {0.0f, 0.0f, 0.65f, 1.0f};
+    const std::array<f32, 4> stops = {0.0f, 0.0f, 0.65f, 1.0f};
     for (int k = 1; k < 3; ++k) {  // its line under it, fading out at its end
       const f32 a1 = k == 2 ? 0.0f : 0.55f;
       push_rect_alphas(cx + stops[k] * w, ly, (stops[k + 1] - stops[k]) * w, line, kTitleRgb, {0.55f, a1, 0.55f, a1});
@@ -227,17 +228,17 @@ void emit_splash_and_logs_gpu(const SplashState& splash, const LogFrame& logs, f
   // the longest kept while any is shown
   static constinit usize kept_cols = 0, kept_rows = 0;
   if (splash.visible) {
-    const std::string_view lines[5] = {splash.title.data(), splash.date.data(), splash.url.data(), {},
-                                       splash.prompt.data()};
-    const u32 rgbs[5] = {kDimRgb, kDimRgb, kLogRgb, kLogRgb, kNormalRgb};
+    const std::array<std::string_view, 5> lines = {splash.title.data(), splash.date.data(), splash.url.data(), {},
+                                                   splash.prompt.data()};
+    const std::array<u32, 5> rgbs = {kDimRgb, kDimRgb, kLogRgb, kLogRgb, kNormalRgb};
     const f32 alpha = static_cast<f32>(static_cast<u8>(splash.alpha * 255.0f)) / 255.0f;
-    GzRow rows[5]{};
+    std::array<GzRow, 5> rows{};
     int cols = 0;
     for (int i = 0; i < 5; ++i) {
       rows[i] = GzRow{lines[i], rgbs[i], alpha, false};
       cols = std::max(cols, static_cast<int>(lines[i].size()));
     }
-    emit_gz_rows_gpu(rows, 5, cols, above, tex_w, tex_h, fp_px);
+    emit_gz_rows_gpu(rows.data(), 5, cols, above, tex_w, tex_h, fp_px);
     return;
   }
   usize cols = 0, n = 0;
@@ -254,7 +255,7 @@ void emit_splash_and_logs_gpu(const SplashState& splash, const LogFrame& logs, f
   }
   kept_cols = std::max(kept_cols, cols);
   kept_rows = std::max(kept_rows, n);
-  GzRow rows[8]{};
+  std::array<GzRow, 8> rows{};
   const usize shown = kept_rows < 8 ? kept_rows : 8;
   for (usize i = 0; i < n && i < shown; ++i) {
     const auto& e = logs.entries[i];
@@ -263,7 +264,7 @@ void emit_splash_and_logs_gpu(const SplashState& splash, const LogFrame& logs, f
     const u32 a = e.age_frames <= solid ? 255u : 255u - (e.age_frames - solid) * 255u / (e.max_frames - solid);
     rows[shown - 1 - i] = GzRow{e.text.data(), e.rgb ? e.rgb : kLogRgb, static_cast<f32>(a) / 255.0f, true};
   }
-  emit_gz_rows_gpu(rows, static_cast<int>(shown), static_cast<int>(kept_cols), above, tex_w, tex_h, fp_px);
+  emit_gz_rows_gpu(rows.data(), static_cast<int>(shown), static_cast<int>(kept_cols), above, tex_w, tex_h, fp_px);
 }
 
 }  // namespace

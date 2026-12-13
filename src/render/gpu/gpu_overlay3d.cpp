@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <array>
 
 #include "core/string.hpp"
 #include "render/gpu/gpu_context.hpp"
@@ -50,12 +51,12 @@ bool outside(const View& v, const Vec2& a, const Vec2& b, const Vec2& c) noexcep
 // A world triangle as 2D triangles, clipped at the near plane.
 void push_soft_tri(const View& v, Vec3 a, Vec3 b, Vec3 c, GpuColor col) noexcept {
   constexpr f32 kNearW = 0.05f;
-  const Vec4 clip[3] = {
+  const std::array<Vec4, 3> clip = {
       v.ov.view_proj.mul({a.x, a.y, a.z, 1.0f}),
       v.ov.view_proj.mul({b.x, b.y, b.z, 1.0f}),
       v.ov.view_proj.mul({c.x, c.y, c.z, 1.0f}),
   };
-  Vec4 poly[4]{};
+  std::array<Vec4, 4> poly{};
   int n_out = 0;
   for (int i = 0; i < 3; ++i) {
     const Vec4& cur = clip[i];
@@ -249,7 +250,7 @@ f32 drained(const OverlayBar& b, f32 share, u64 now) noexcept {
 usize project_bars(const View& v, std::span<ProjectedBar, kMaxOverlayBars> out) noexcept {
   const auto& ov = v.ov;
   usize n = 0;
-  DepthBarProbe probes[64]{};
+  std::array<DepthBarProbe, 64> probes{};
   usize n_probes = 0;
   const Vec3 cam_fwd{ov.view_proj.m[3][0], ov.view_proj.m[3][1], ov.view_proj.m[3][2]};
 
@@ -304,7 +305,7 @@ usize project_bars(const View& v, std::span<ProjectedBar, kMaxOverlayBars> out) 
   for (usize i = n; i-- > 0;)
     for (u8 k = 0; k < bar_n[out[i].probes] && n_probes < 64u; ++k)
       probes[n_probes++] = bar_probes[out[i].probes][k];
-  scene_depth_ask_bars({probes, n_probes});
+  scene_depth_ask_bars({probes.data(), n_probes});
   return n;
 }
 
@@ -312,7 +313,7 @@ usize project_bars(const View& v, std::span<ProjectedBar, kMaxOverlayBars> out) 
 // step that keeps them within it (a Stalfos' 18 in 9 of 2).
 i32 life_step(i32 max) noexcept {
   constexpr i32 kMaxSegments = 12;
-  constexpr i32 kSteps[] = {1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000};
+  constexpr auto kSteps = std::to_array<i32>({1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000});
   for (const i32 step : kSteps)
     if ((max + step - 1) / step <= kMaxSegments)
       return step;
@@ -338,11 +339,11 @@ void fill_piece(f32 x, f32 y, f32 w, f32 h, f32 s0, f32 s1, f32 lo, f32 hi, GpuC
   const f32 a = std::max(lo, x), b = std::min(hi, x + w);
   if (w <= 0.0f || b - a < 0.01f)
     return;
-  const f32 crop[4] = {s0 + (s1 - s0) * (a - x) / w, 0.0f, s0 + (s1 - s0) * (b - x) / w, 1.0f};
+  const std::array<f32, 4> crop = {s0 + (s1 - s0) * (a - x) / w, 0.0f, s0 + (s1 - s0) * (b - x) / w, 1.0f};
   if (map)
-    push_game_pic_mapped(GamePic::GaugeFill, a, y, b - a, h, crop, map[0], map[1], tint.a);
+    push_game_pic_mapped(GamePic::GaugeFill, a, y, b - a, h, crop.data(), map[0], map[1], tint.a);
   else
-    push_game_pic(GamePic::GaugeFill, a, y, b - a, h, crop, tint);
+    push_game_pic(GamePic::GaugeFill, a, y, b - a, h, crop.data(), tint);
 }
 
 // The fill's segments over the shares lo..hi of the meter (fx, fy, fw x fh), each a step of the
@@ -401,11 +402,11 @@ void stretched(GamePic pic, f32 x, f32 y, f32 w, f32 h, f32 cap, f32 aspect, Gpu
   f32 end = cap * h / aspect;
   if (2.0f * end > w)
     end = w / 2.0f;
-  const f32 xs[4] = {x, x + end, x + w - end, x + w}, ss[4] = {0.0f, cap, 1.0f - cap, 1.0f};
+  const std::array<f32, 4> xs = {x, x + end, x + w - end, x + w}, ss = {0.0f, cap, 1.0f - cap, 1.0f};
   for (int i = 0; i < 3; ++i) {
-    const f32 crop[4] = {ss[i], 0.0f, ss[i + 1], 1.0f};
+    const std::array<f32, 4> crop = {ss[i], 0.0f, ss[i + 1], 1.0f};
     if (xs[i + 1] > xs[i])
-      push_game_pic(pic, xs[i], y, xs[i + 1] - xs[i], h, crop, colour);
+      push_game_pic(pic, xs[i], y, xs[i + 1] - xs[i], h, crop.data(), colour);
   }
 }
 
@@ -438,17 +439,17 @@ void draw_bar(const View& v, const ProjectedBar& pb, f32 occ, f32 low_glow, u64 
     // reaches as far past the meter's ends as past its top and bottom.
     const f32 k = bh / 21.0f, sh = 80.0f * k, sy = y + bh / 2.0f - sh / 2.0f, end = 40.0f * k;
     const f32 sx = x - 23.5f * k, sw = bw + 2.0f * 23.5f * k;
-    static constexpr f32 kLeft[4] = {0.0f, 0.0f, 0.25f, 1.0f}, kMid[4] = {0.5f, 0.0f, 0.9f, 1.0f},
-                         kRight[4] = {0.25f, 0.0f, 0.0f, 1.0f};
+    static constexpr std::array<f32, 4> kLeft = {0.0f, 0.0f, 0.25f, 1.0f}, kMid = {0.5f, 0.0f, 0.9f, 1.0f},
+                                        kRight = {0.25f, 0.0f, 0.0f, 1.0f};
     const GpuColor shadow{0.0f, 0.0f, 0.0f, 0.35f * occ};
-    push_game_pic(GamePic::GaugeShadow, sx, sy, end, sh, kLeft, shadow);
-    push_game_pic(GamePic::GaugeShadow, sx + end, sy, sw - 2.0f * end, sh, kMid, shadow);
-    push_game_pic(GamePic::GaugeShadow, sx + sw - end, sy, end, sh, kRight, shadow);
+    push_game_pic(GamePic::GaugeShadow, sx, sy, end, sh, kLeft.data(), shadow);
+    push_game_pic(GamePic::GaugeShadow, sx + end, sy, sw - 2.0f * end, sh, kMid.data(), shadow);
+    push_game_pic(GamePic::GaugeShadow, sx + sw - end, sy, end, sh, kRight.data(), shadow);
   }
-  static constexpr f32 kAll[4] = {0.0f, 0.0f, 1.0f, 1.0f};
+  static constexpr std::array<f32, 4> kAll = {0.0f, 0.0f, 1.0f, 1.0f};
   const GpuColor track{0.16f, 0.13f, 0.11f, 0.92f * occ}, rim{0.93f, 0.88f, 0.76f, occ};
   if (pictures)
-    push_game_pic(GamePic::GaugeBase, x, y, bw, bh, kAll, track);
+    push_game_pic(GamePic::GaugeBase, x, y, bw, bh, kAll.data(), track);
   else
     push_rect(x, y, bw, bh, track);
   const f32 inset = bh * 0.16f;
@@ -456,8 +457,8 @@ void draw_bar(const View& v, const ProjectedBar& pb, f32 occ, f32 low_glow, u64 
   const f32 share = std::clamp(bar.hp_frac, 0.0f, 1.0f);
   const f32 lost = std::clamp(drained(bar, share, now), 0.0f, 1.0f);
   if (lost > share) {  // the lost part, pale gold, draining
-    const GpuColor pale[2] = {{0.86f, 0.70f, 0.42f, 0.0f}, {1.0f, 0.95f, 0.78f, 1.0f}};
-    segments(fx, fy, fw, fh, bar.max_hp, share, lost, GpuColor{0.96f, 0.86f, 0.62f, occ}, pale, pictures);
+    const std::array<GpuColor, 2> pale = {{{0.86f, 0.70f, 0.42f, 0.0f}, {1.0f, 0.95f, 0.78f, 1.0f}}};
+    segments(fx, fy, fw, fh, bar.max_hp, share, lost, GpuColor{0.96f, 0.86f, 0.62f, occ}, pale.data(), pictures);
   }
   if (share > 0.0f) {
     const f32 g = share < 0.25f ? low_glow : 1.0f;
@@ -467,7 +468,7 @@ void draw_bar(const View& v, const ProjectedBar& pb, f32 occ, f32 low_glow, u64 
     segments(fx, fy, fw, fh, bar.max_hp, 0.0f, share, red, nullptr, pictures);
   }
   if (pictures)
-    push_game_pic(GamePic::GaugeFrame, x, y, bw, bh, kAll, rim);
+    push_game_pic(GamePic::GaugeFrame, x, y, bw, bh, kAll.data(), rim);
   else
     push_rect_outline(x, y, bw, bh, std::max(1.0f, inset * 0.6f), rim);
 

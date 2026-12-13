@@ -214,8 +214,8 @@ i32 stick_percent(i32 raw) noexcept {
   return p;
 }
 
-constinit f32 g_stick_press_amt[2]{};
-constinit u64 g_stick_press_last[2]{};
+constinit std::array<f32, 2> g_stick_press_amt{};
+constinit std::array<u64, 2> g_stick_press_last{};
 
 f32 stick_pressed_ease(int s, bool clicked) noexcept {
   const u64 now = platform::monotonic_ms();
@@ -361,7 +361,7 @@ struct InputCtx {
   int dev;
   bool have_pic;
   f32 ix, iy, iw;      // gz's grid: its left, top and width
-  i32 sticks[4];       // lx, ly, rx, ry in -100..100 (0 when the stick is hidden)
+  std::array<i32, 4> sticks;  // lx, ly, rx, ry in -100..100 (0 when the stick is hidden)
   i32 em, gem;         // text / glyph pixel sizes
   bool shadow;
 };
@@ -467,9 +467,9 @@ void draw_minimal_buttons(const InputCtx& c, f32 ox, f32 oy, GpuColor line_col,
 void draw_minimal_sticks(const InputCtx& c, f32 ox, f32 oy, GpuColor line_col,
                          GpuColor lit_col) noexcept {
   const f32 sc = c.sc;
-  constexpr f32 kStickX[2] = {62.0f, 90.0f};
+  constexpr std::array<f32, 2> kStickX = {62.0f, 90.0f};
   constexpr f32 kStickY = 19.0f, kStickR = 10.0f, kDot = 3.0f;
-  constexpr u32 kClickBit[2] = {btn::L3, btn::R3};
+  constexpr std::array<u32, 2> kClickBit = {btn::L3, btn::R3};
   for (int k = 0; k < 2; ++k) {
     const f32 cx = kStickX[k];
     if ((c.pad.buttons & kClickBit[k]) != 0) {
@@ -498,7 +498,7 @@ void draw_minimal_readouts(const InputCtx& c, f32 ox, f32 oy, f32 grid_w) noexce
   const f32 label_w = std::max(rw, lw);
   const f32 total_w = label_w + 2.0f * (gap + slot_w);
   const f32 grid_right = ox + grid_w;
-  const bool show_s[2] = {c.pad.show_lstick, c.pad.show_rstick};
+  const std::array<bool, 2> show_s = {c.pad.show_lstick, c.pad.show_rstick};
   for (int s = 0; s < 2; ++s) {
     if (!show_s[s]) continue;
     const f32 left = s ? (grid_right - total_w) : ox;
@@ -534,7 +534,7 @@ void draw_pic_sticks(const InputCtx& c, const PicView& v) noexcept {
   const CtrlPictureGeom& geom = v.geom;
   const f32 k = v.k;
   const int dev = c.dev;
-  constexpr u32 kClickBit[2] = {btn::L3, btn::R3};
+  constexpr std::array<u32, 2> kClickBit = {btn::L3, btn::R3};
   for (int s = 0; s < 2; ++s) {
     const f32 press = stick_pressed_ease(s, (c.pad.buttons & kClickBit[s]) != 0);
     const i32 tx = c.sticks[2 * s];
@@ -562,8 +562,8 @@ void draw_pic_sticks(const InputCtx& c, const PicView& v) noexcept {
       const f32 sx1 = cx + half / (k * scale);
       const f32 sy0 = cy + (top - my) / (k * scale);
       const f32 sy1 = cy + (top + h - my) / (k * scale);
-      const f32 st[4] = {sx0 / kCtrlPicW, sy0 / kCtrlPicH, sx1 / kCtrlPicW, sy1 / kCtrlPicH};
-      push_ctrl_image(dev, mx - half, top, 2.0f * half, h, st,
+      const std::array<f32, 4> st = {sx0 / kCtrlPicW, sy0 / kCtrlPicH, sx1 / kCtrlPicW, sy1 / kCtrlPicH};
+      push_ctrl_image(dev, mx - half, top, 2.0f * half, h, st.data(),
                       GpuColor{shade, shade, shade, 1.0f});
     }
     const i32 ring = static_cast<i32>(2.0f * R + 0.5f);
@@ -588,7 +588,7 @@ void light_pic_spot(const PicView& v, CtrlSpot sp) noexcept {
 void draw_pic_dpad(const InputCtx& c, const PicView& v) noexcept {
   const CtrlPictureGeom& geom = v.geom;
   const f32 k = v.k;
-  constexpr u32 kDpadBits[4] = {btn::DUp, btn::DDown, btn::DLeft, btn::DRight};
+  constexpr std::array<u32, 4> kDpadBits = {btn::DUp, btn::DDown, btn::DLeft, btn::DRight};
   for (int dir = 0; dir < 4; ++dir) {
     if ((c.pad.buttons & kDpadBits[dir]) == 0) continue;
     if (geom.cross) {
@@ -664,7 +664,7 @@ void draw_pic_shoulders(const InputCtx& c, const PicView& v) noexcept {
 void draw_pic_buttons(const InputCtx& c, const PicView& v) noexcept {
   const CtrlPictureGeom& geom = v.geom;
   const u32 buttons = c.pad.buttons;
-  constexpr u32 kAbxyBits[4] = {btn::A, btn::B, btn::X, btn::Y};
+  constexpr std::array<u32, 4> kAbxyBits = {btn::A, btn::B, btn::X, btn::Y};
   for (int i = 0; i < 4; ++i) {
     if ((buttons & kAbxyBits[i]) != 0)
       light_pic_spot(v, geom.abxy[i]);
@@ -684,13 +684,13 @@ void draw_pic_readouts(const InputCtx& c, const PicView& v, f32 readouts_top) no
                                     game_font_ascent(FontFace::Regular, em) / 2);
   const f32 widest = measure_text("-100, -100", FontFace::Regular, em);
   const f32 gap = static_cast<f32>(em) * 1.2f;
-  f32 at[2] = {v.on_x(geom.stick_x[0]), v.on_x(geom.stick_x[1])};
+  std::array<f32, 2> at = {v.on_x(geom.stick_x[0]), v.on_x(geom.stick_x[1])};
   if (c.pad.show_lstick && c.pad.show_rstick && at[1] - at[0] < widest + gap) {
     const f32 mid = v.on_x(static_cast<f32>(geom.crop[0] + geom.crop[2]) * 0.5f);
     at[0] = mid - (widest + gap) * 0.5f;
     at[1] = mid + (widest + gap) * 0.5f;
   }
-  const bool show_s[2] = {c.pad.show_lstick, c.pad.show_rstick};
+  const std::array<bool, 2> show_s = {c.pad.show_lstick, c.pad.show_rstick};
   for (int s = 0; s < 2; ++s) {
     if (!show_s[s]) continue;
     FixedString<16> txt;
@@ -721,13 +721,13 @@ void draw_input_picture(const InputCtx& c, f32 readouts_top) noexcept {
   const PicView v{geom, k, px, py, area_x, area_w, shoulder_row};
 
   // Base controller picture.
-  const f32 pic_st[4] = {
+  const std::array<f32, 4> pic_st = {
       static_cast<f32>(geom.crop[0]) / kCtrlPicW,
       static_cast<f32>(geom.crop[1]) / kCtrlPicH,
       static_cast<f32>(geom.crop[2]) / kCtrlPicW,
       static_cast<f32>(geom.crop[3]) / kCtrlPicH,
   };
-  push_ctrl_image(c.dev, px, py, cw * k, ch * k, pic_st, GpuColor{1.0f, 1.0f, 1.0f, 1.0f});
+  push_ctrl_image(c.dev, px, py, cw * k, ch * k, pic_st.data(), GpuColor{1.0f, 1.0f, 1.0f, 1.0f});
 
   draw_pic_sticks(c, v);
   if (c.pad.show_buttons) draw_pic_buttons(c, v);
@@ -760,10 +760,10 @@ void draw_fallback_buttons(const InputCtx& c, f32 ox, f32 oy) noexcept {
   if ((pad.buttons & dmask) == 0) {
     draw_centred_glyph(glyph::kDpad, gem * 2, dx, dy, rgb_to_gpu(kNormalRgb, 0.38f), c.shadow);
   } else {
-    constexpr std::pair<u32, u32> kArms[4] = {{btn::DUp, glyph::kDpadUp},
-                                              {btn::DDown, glyph::kDpadDown},
-                                              {btn::DLeft, glyph::kDpadLeft},
-                                              {btn::DRight, glyph::kDpadRight}};
+    constexpr std::array<std::pair<u32, u32>, 4> kArms = {{{btn::DUp, glyph::kDpadUp},
+                                                           {btn::DDown, glyph::kDpadDown},
+                                                           {btn::DLeft, glyph::kDpadLeft},
+                                                           {btn::DRight, glyph::kDpadRight}}};
     for (const auto& [bit, cp] : kArms)
       if (pad.buttons & bit)
         draw_centred_glyph(cp, gem * 2, dx, dy, rgb_to_gpu(kNormalRgb, 1.0f), c.shadow);
@@ -773,7 +773,7 @@ void draw_fallback_buttons(const InputCtx& c, f32 ox, f32 oy) noexcept {
 void draw_fallback_sticks(const InputCtx& c, f32 ox, f32 oy) noexcept {
   const f32 sc = c.sc;
   constexpr f32 kFallbackSticks[2][2] = {{36.0f, 36.0f}, {96.0f, 56.0f}};
-  constexpr u32 kClickBit[2] = {btn::L3, btn::R3};
+  constexpr std::array<u32, 2> kClickBit = {btn::L3, btn::R3};
   for (int k = 0; k < 2; ++k) {
     const f32 cx = kFallbackSticks[k][0], cy = kFallbackSticks[k][1];
     if ((c.pad.buttons & kClickBit[k]) != 0)

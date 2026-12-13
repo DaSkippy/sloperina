@@ -106,22 +106,22 @@ void push_rect_outline(f32 x, f32 y, f32 w, f32 h, f32 t, GpuColor c) noexcept {
 }
 
 void push_rect_alphas(f32 x, f32 y, f32 w, f32 h, u32 rgb, const std::array<f32, 4>& alpha) noexcept {
-  const GpuColor c[4] = {rgb_to_gpu(rgb, alpha[0]), rgb_to_gpu(rgb, alpha[1]), rgb_to_gpu(rgb, alpha[2]),
-                         rgb_to_gpu(rgb, alpha[3])};
-  push_rect_corners(x, y, w, h, c);
+  const std::array<GpuColor, 4> c = {rgb_to_gpu(rgb, alpha[0]), rgb_to_gpu(rgb, alpha[1]), rgb_to_gpu(rgb, alpha[2]),
+                                     rgb_to_gpu(rgb, alpha[3])};
+  push_rect_corners(x, y, w, h, c.data());
 }
 
 void push_rect(f32 x, f32 y, f32 w, f32 h, GpuColor c) noexcept {
-  const GpuColor corners[4] = {c, c, c, c};
-  push_rect_corners(x, y, w, h, corners);
+  const std::array<GpuColor, 4> corners = {c, c, c, c};
+  push_rect_corners(x, y, w, h, corners.data());
 }
 
 // Soft-edged dark band with smoothstep alpha fade on all four sides.
 void draw_band(f32 x, f32 y, f32 w, f32 h, f32 fl, f32 fr, f32 ft, f32 fb, f32 alpha) noexcept {
   constexpr int kN = kFadeRampStops;
-  f32 xs[kN]{}, ax[kN]{}, ys[kN]{}, ay[kN]{};
-  fade_ramp(xs, ax, x, x + w, fl, fr);
-  fade_ramp(ys, ay, y, y + h, ft, fb);
+  std::array<f32, kN> xs{}, ax{}, ys{}, ay{};
+  fade_ramp(xs.data(), ax.data(), x, x + w, fl, fr);
+  fade_ramp(ys.data(), ay.data(), y, y + h, ft, fb);
   for (int j = 0; j + 1 < kN; ++j) {
     for (int i = 0; i + 1 < kN; ++i) {
       if (xs[i + 1] <= xs[i] || ys[j + 1] <= ys[j])
