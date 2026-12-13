@@ -28,9 +28,9 @@ constexpr u32 kOverrideMaxFrames = 2400;
 constexpr std::array<std::string_view, 3> kOverrideLabels = {{"disabled", "child", "adult"}};
 
 const warp_map_t* find_warp_map(std::string_view name) noexcept {
-  for (int i = 0; i < data_n_warp_maps; ++i) {
-    if (name == data_warp_maps[i].name)
-      return &data_warp_maps[i];
+  for (const warp_map_t& wm : game::data::warp_maps()) {
+    if (name == wm.name)
+      return &wm;
   }
   return nullptr;
 }
@@ -86,22 +86,22 @@ ReloadTarget listed_spawn(const spawn_t& sp, std::string_view map) noexcept {
 bool find_reload_spawn(const warp_map_t& wm, std::string_view last_start, ReloadTarget& out) noexcept {
   if (wm.n <= 0)
     return false;
+  const auto spawns = game::data::spawns().subspan(wm.first, wm.n);
   if (!last_start.empty()) {
-    for (int k = 0; k < wm.n; ++k) {
-      const auto& sp = data_spawns[wm.first + k];
+    for (const spawn_t& sp : spawns) {
       if (last_start == sp.pos) {
         out = listed_spawn(sp, wm.name);
         return true;
       }
     }
   }
-  for (int k = 0; k < wm.n; ++k) {
-    if (data_spawns[wm.first + k].starter != 0) {
-      out = listed_spawn(data_spawns[wm.first + k], wm.name);
+  for (const spawn_t& sp : spawns) {
+    if (sp.starter != 0) {
+      out = listed_spawn(sp, wm.name);
       return true;
     }
   }
-  out = listed_spawn(data_spawns[wm.first], wm.name);
+  out = listed_spawn(spawns.front(), wm.name);
   return true;
 }
 
@@ -122,8 +122,7 @@ bool last_warp_target(std::string_view map_name, ReloadTarget& out) noexcept {
     return false;
   out = {map_name, spawn, false, {}};
   if (const warp_map_t* wm = find_warp_map(map_name)) {
-    for (int k = 0; k < wm->n; ++k) {
-      const auto& sp = data_spawns[wm->first + k];
+    for (const spawn_t& sp : game::data::spawns().subspan(wm->first, wm->n)) {
       if (spawn == sp.pos) {
         out = listed_spawn(sp, map_name);
         break;

@@ -1,5 +1,6 @@
 #include "features/link/levitate.hpp"
 
+#include <algorithm>
 #include <array>
 #include <bit>
 #include <cmath>
@@ -67,7 +68,7 @@ constexpr u32 kFloatExpMask = 0x7F800000u;
 constexpr f32 kMotionFloatMax = 10000.0f;
 
 // Motion state captured from Link mid-run.
-constexpr u8 kCapturedMotion[kMotionSize] = {
+constexpr std::array<u8, kMotionSize> kCapturedMotion = {
     0x00, 0x00, 0x00, 0x00, 0x25, 0x67, 0x15, 0x41, 0x00, 0x00, 0x00, 0x00,
     0xce, 0xcf, 0x8d, 0x40, 0xfb, 0xf9, 0x9f, 0x3e, 0x26, 0x3c, 0xa1, 0xbf,
     0x00, 0x00, 0x00, 0x00, 0x24, 0x67, 0x15, 0x41, 0x00, 0x00, 0x00, 0x00,
@@ -76,8 +77,8 @@ constexpr u8 kCapturedMotion[kMotionSize] = {
 
 constexpr f64 approach(f64 v, f64 target, f64 step) noexcept {
   if (v < target)
-    return v + step < target ? v + step : target;
-  return v - step > target ? v - step : target;
+    return std::min(target, v + step);
+  return std::max(target, v - step);
 }
 
 bool same_way(f64 ax, f64 az, f64 bx, f64 bz) noexcept {
@@ -228,14 +229,13 @@ void LevitateFeature::write_record(uptr addr, f64 x, f64 y, f64 z, f32 vx, f32 v
       vz = static_cast<f32>(facing->y * kTinyVelocity);
     }
   }
-  u8 motion[kMotionSize];
-  std::memcpy(motion, kCapturedMotion, sizeof(motion));
-  const f32 velocity[3] = {vz, vx, vy};
+  std::array<u8, kMotionSize> motion = kCapturedMotion;
+  const std::array<f32, 3> velocity = {vz, vx, vy};
   const f32 no_turn = 0.0f;
-  std::memcpy(motion + (kRecordRequestedVel - kRecordPosSize), velocity, sizeof(velocity));
-  std::memcpy(motion + (kRecordTurn - kRecordPosSize), &no_turn, sizeof(no_turn));
-  std::memcpy(motion + (kRecordCollidedVel - kRecordPosSize), velocity, sizeof(velocity));
-  std::memcpy(reinterpret_cast<void*>(addr + kRecordPosSize), motion, sizeof(motion));
+  std::memcpy(motion.data() + (kRecordRequestedVel - kRecordPosSize), velocity.data(), sizeof(velocity));
+  std::memcpy(motion.data() + (kRecordTurn - kRecordPosSize), &no_turn, sizeof(no_turn));
+  std::memcpy(motion.data() + (kRecordCollidedVel - kRecordPosSize), velocity.data(), sizeof(velocity));
+  std::memcpy(reinterpret_cast<void*>(addr + kRecordPosSize), motion.data(), sizeof(motion));
 }
 
 LinkRecordStatus LevitateFeature::record_status() noexcept {
@@ -262,8 +262,7 @@ bool LevitateFeature::record_move(f64 x, f64 y, f64 z, f32 face_vx, f32 face_vz,
     mark_written();
   }
   speed_known_ = false;
-  if (settle_frames > hold_frames_)
-    hold_frames_ = settle_frames;
+  hold_frames_ = std::max(hold_frames_, settle_frames);
   return true;
 }
 
@@ -367,7 +366,7 @@ void LevitateFeature::float_start() noexcept {
   pos_z_ = r[2];
   vel_x_ = vel_y_ = vel_z_ = heading_x_ = heading_z_ = wall_x_ = wall_z_ = 0.0;
   wall_until_ = next_heading_sample_ = float_clock_ = 0.0;
-  std::memset(past_headings_, 0, sizeof(past_headings_));
+  past_headings_ = {};
   frozen_frames_ = 0;
   float_trace_ = 0;
   const auto drawn = ops_->link_drawn_pos();
