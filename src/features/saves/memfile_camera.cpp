@@ -1,5 +1,6 @@
 #include "features/saves/memfile.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstring>
@@ -69,7 +70,7 @@ uptr camera_component(uptr actor, const char*& why) noexcept {
   }
   const uptr camera_c = ptr(comps + game::off::kPlayerCameraComponent);
   const usize state_span = game::off::kPlayerCameraState + kCameraEnd;
-  const usize need = state_span > kCameraCompHead ? state_span : kCameraCompHead;
+  const usize need = std::max(state_span, kCameraCompHead);
   if (!camera_c || (camera_c & 7u) || !mapped(camera_c, need, true)) {
     why = "no camera component";
     return 0;
@@ -370,8 +371,8 @@ bool memfile_camera_at_gap(const f32* a, std::array<f32, 3>& last_at, f32& gap, 
   for (usize i = 0; i < 3; i++) {
     const f32 d = v[3 + i] > a[i] ? v[3 + i] - a[i] : a[i] - v[3 + i];
     const f32 m = v[3 + i] > last_at[i] ? v[3 + i] - last_at[i] : last_at[i] - v[3 + i];
-    gap = d > gap ? d : gap;
-    moved = m > moved ? m : moved;
+    gap = std::max(gap, d);
+    moved = std::max(moved, m);
     last_at[i] = v[3 + i];
   }
   return true;
