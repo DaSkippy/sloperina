@@ -126,7 +126,7 @@ font (`1`) were removed from the menu in 0.0.6.1: a saved `1` loads as the game'
     down]";
   - lines whose columns matter (the memory viewer, the keyboard, typed digits: a row's `grid`) keep the cell grid.
   The menu sits in a box as the game's info boxes: near black, solid, hard edges, a padding round what's in it.
-  Its opacity is the background opacity setting on a curve (1 - (1 - o)^2) that puts the default 60% at 84%,
+  Its opacity is the background opacity setting on a curve (1 - (1 - o)^2) that puts 60% at 84%,
   about the game's box. The menu is as wide as what's in it.
   The watches: labels dim, values right-aligned. The log fades row by row. The watches sit on a band as the game's
   control guide (`CtrlGuideBG`): fading out left and right, its top and bottom straight, at the background

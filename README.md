@@ -40,7 +40,7 @@ goes back. As in gz, every control can be rebound in **settings > rebind command
 - **save / memfile management**:
   - **save management**: a copy of the game's save folder on the SD card after each save, named and numbered
     archives on demand, and restoring one in place of the save.
-  - **memfiles**: 4 in-memory snapshot slots (full GameData, unsaved session flags, map, time, Link and camera), with fast in-place same-map reloads.
+  - **memfiles**: 5 in-memory snapshot slots (full GameData, unsaved session flags, map, time, Link and camera), with fast in-place same-map reloads.
 - **debug**: heap, gz's memory viewer (edit, add watches, follow pointers), flag logging, the log and story (quest stages, tutorials).
 - **settings**: language, menu size and background, the input display (gz's row or a Switch 2 Pro Controller),
   levitate (L3 toggle, held X/B up/down, release to hover), frame advance (L, L + L3 to run) with gz's pause icons, and gz's commands menu (**rebind commands**) to rebind every control
