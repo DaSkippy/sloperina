@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <span>
 #include <string_view>
 
 #include "core/string.hpp"
@@ -1206,10 +1207,8 @@ f32 row_height_fp(const Grid& g, int row) noexcept {
 }
 
 bool shows_controls(const Grid& g) noexcept {
-  for (int r = 0; r < g.n; ++r)
-    if (kind_of(g, r) == kItem)
-      return true;
-  return false;
+  return std::ranges::any_of(std::span(g.rows).first(static_cast<usize>(g.n)),
+                             [](const GRow& r) noexcept { return r.kind == kItem; });
 }
 
 f32 menu_height_fp(const Grid& g) noexcept {
