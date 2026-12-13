@@ -491,7 +491,7 @@ void MemfileFeature::add_file_row(app::MenuBuilder& b, i32 i) noexcept {
          const int n = std::snprintf(buf.data(), buf.size(), "- %-*.*s %c", kW, kW, name.c_str(),
                                      render::gfx_icon::kRemove);
          if (n > 0) {
-           const usize len = static_cast<usize>(n) < buf.size() ? static_cast<usize>(n) : buf.size() - 1;
+           const usize len = std::min(static_cast<usize>(n), buf.size() - 1);
            out.append({buf.data(), len});
          }
        })
