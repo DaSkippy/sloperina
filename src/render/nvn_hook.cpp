@@ -191,7 +191,7 @@ void after_set_rt(NvnCommandBuffer* cmd, const NvnTexture* target) noexcept {
     g_hud_picture.store(before, std::memory_order_relaxed);
   const bool hud = target && target == g_hud_picture.load(std::memory_order_relaxed);
   if (r.run && !(hud && before == target))
-    ++g_run_hist[static_cast<usize>(r.run) < kRunHist - 1 ? static_cast<usize>(r.run) : kRunHist - 1];
+    ++g_run_hist[std::min(static_cast<usize>(r.run), kRunHist - 1)];
   r.run = hud ? (before == target ? r.run + 1 : 1) : 0;
   const uptr test_target = g_hud_test_target.load(std::memory_order_relaxed);
   const int k = test_target && target_addr == test_target ? ++r.k : 0;
@@ -201,10 +201,10 @@ void after_set_rt(NvnCommandBuffer* cmd, const NvnTexture* target) noexcept {
   const uptr test_cmd = g_hud_test_cmd.load(std::memory_order_relaxed);
   if (k && k == bind && (!test_cmd || test_cmd == cmd_addr) && g_fn.cmd_clear_color &&
       g_fn.cmd_scissor && g_fn.tex_width && g_fn.tex_height) {
-    static constexpr f32 kMagenta[4] = {1.0f, 0.0f, 1.0f, 1.0f};
+    static constexpr std::array<f32, 4> kMagenta = {1.0f, 0.0f, 1.0f, 1.0f};
     const int w = g_fn.tex_width(target), h = g_fn.tex_height(target);
     g_fn.cmd_scissor(cmd, 0, 0, w / 2, h / 2);
-    g_fn.cmd_clear_color(cmd, 0, kMagenta, 0xF);
+    g_fn.cmd_clear_color(cmd, 0, kMagenta.data(), 0xF);
     g_fn.cmd_scissor(cmd, 0, 0, w, h);
   }
 }
@@ -430,7 +430,7 @@ NvnRect visible_area(const NvnWindow* window, i32 tw, i32 th) noexcept {
 i32 gz_menu_scale_units(const CpuUiFrame& frame, i32 area_h) noexcept {
   const i32 most = gz_auto_scale(g_fn.tex_height(g_swapchain[0])) * kScaleOne;
   const i32 chosen = frame.scale_units >= kScaleOne ? frame.scale_units : gz_auto_scale(area_h) * kScaleOne;
-  return chosen > most ? most : chosen;
+  return std::min(chosen, most);
 }
 
 // --- the world overlays without the GPU UI: cleared rectangles ------------------------------------
@@ -446,18 +446,19 @@ bool clear_rects(NvnCommandBuffer* cmd, NvnTexture* tex, NvnRect area, i32 tex_h
                  i32 dot) noexcept {
   if (rects.empty())
     return false;
-  NvnTexture* const targets[1] = {tex};
-  g_fn.cmd_targets(cmd, 1, targets, nullptr, nullptr, nullptr);
+  const std::array<NvnTexture*, 1> targets = {tex};
+  g_fn.cmd_targets(cmd, 1, targets.data(), nullptr, nullptr, nullptr);
   for (usize i = 0; i < rects.size(); ++i) {
     if (i % kCmdCheckEvery == 0 && g_fn.cmd_free(cmd) < kCmdFreeMin)
       break;
     const CpuRectPx r = cpu_rect_on_screen(rects[i], area.w, area.h, dot);
     const u32 rgb = rects[i].rgb;
-    const f32 rgba[4] = {static_cast<f32>(rgb >> 16 & 0xFFu) / 255.0f, static_cast<f32>(rgb >> 8 & 0xFFu) / 255.0f,
-                         static_cast<f32>(rgb & 0xFFu) / 255.0f, 1.0f};
+    const std::array<f32, 4> rgba = {static_cast<f32>(rgb >> 16 & 0xFFu) / 255.0f,
+                                     static_cast<f32>(rgb >> 8 & 0xFFu) / 255.0f, static_cast<f32>(rgb & 0xFFu) / 255.0f,
+                                     1.0f};
     const i32 y = area.y + r.y;
     g_fn.cmd_scissor(cmd, area.x + r.x, g_origin_lower_left ? tex_h - y - r.h : y, r.w, r.h);
-    g_fn.cmd_clear_color(cmd, 0, rgba, kClearAllChannels);
+    g_fn.cmd_clear_color(cmd, 0, rgba.data(), kClearAllChannels);
   }
   g_fn.cmd_scissor(cmd, 0, 0, kScissorAll, kScissorAll);
   return true;
@@ -620,9 +621,9 @@ void draw_overlay(NvnQueue* queue, const NvnWindow* window, int tex_index) noexc
         return;
       PanelPos at = place(sz.w, sz.h);
       // kept on screen: not above the margin, cut at the right and bottom margins
-      at.y = at.y < margin ? margin : at.y;
-      const i32 w = sz.w < area.w - at.x - margin ? sz.w : area.w - at.x - margin;
-      const i32 h = sz.h < area.h - at.y - margin ? sz.h : area.h - at.y - margin;
+      at.y = std::max(at.y, margin);
+      const i32 w = std::min(sz.w, area.w - at.x - margin);
+      const i32 h = std::min(sz.h, area.h - at.y - margin);
       if (at.x < 0 || w <= 0 || h <= 0 || (w < sz.w && !g_fn.cmd_copy_stride))
         return;
       if (w < sz.w)
@@ -736,8 +737,8 @@ void draw_overlay(NvnQueue* queue, const NvnWindow* window, int tex_index) noexc
 // own .bss (kCleanMaxBytes), outside the game's heap; a larger picture (or a format of more than 4
 // bytes a pixel) isn't drawn on while paused.
 constexpr usize kCleanMaxBytes = 2560u * 1440u * 4u;
-alignas(kPage) constinit u8 g_clean_storage[kCleanMaxBytes + kPage];  // + a page of commands
-alignas(16) constinit u8 g_clean_control[kCtrlMemSize];
+alignas(kPage) constinit std::array<u8, kCleanMaxBytes + kPage> g_clean_storage{};  // + a page of commands
+alignas(16) constinit std::array<u8, kCtrlMemSize> g_clean_control{};
 
 using WindowAcquireFn = int (*)(NvnWindow*, NvnSync*, int*);
 using QueueWaitSyncFn = void (*)(NvnQueue*, const NvnSync*);
@@ -831,7 +832,7 @@ bool clean_ready() noexcept {
   }
   if (!g_clean_pool_made) {
     const int pool_flags = (NvnPoolFlag::CpuUncached | NvnPoolFlag::GpuCached).raw();
-    if (!g_fn.pool.make_pool(g_device, &g_clean_pool, g_clean_storage, sizeof(g_clean_storage),
+    if (!g_fn.pool.make_pool(g_device, &g_clean_pool, g_clean_storage.data(), g_clean_storage.size(),
                              pool_flags)) {
       held_fail("memory pool");
       return false;
@@ -850,7 +851,7 @@ void clean_copy(NvnQueue* queue, NvnTexture* tex, bool out) noexcept {
   const NvnAddr addr = g_fn.pool.address(&g_clean_pool);
   const NvnRegion whole{0, 0, 0, g_clean_w, g_clean_h, 1};
   g_fn.cmd_add_command(&g_clean_cmd, &g_clean_pool, static_cast<isize>(kCleanMaxBytes), kPage);
-  g_fn.cmd_add_control(&g_clean_cmd, g_clean_control, sizeof(g_clean_control));
+  g_fn.cmd_add_control(&g_clean_cmd, g_clean_control.data(), g_clean_control.size());
   g_fn.cmd_begin(&g_clean_cmd);
   if (out)
     g_fn.cmd_copy_to_buffer(&g_clean_cmd, tex, nullptr, &whole, addr, 0);
@@ -908,12 +909,12 @@ void texdump_present(NvnQueue* queue) noexcept {
   }
   const int bpp = g_texdump_bpp.load(std::memory_order_relaxed);
   int rows = static_cast<int>(kCleanMaxBytes / (static_cast<usize>(w) * static_cast<usize>(bpp)));
-  rows = rows < h ? rows : h;
+  rows = std::min(rows, h);
   const NvnAddr addr = g_fn.pool.address(&g_clean_pool);
   const NvnRegion part{0, 0, 0, w, rows, 1};
   g_clean_valid = false;  // the kept picture's memory holds the rows now
   g_fn.cmd_add_command(&g_clean_cmd, &g_clean_pool, static_cast<isize>(kCleanMaxBytes), kPage);
-  g_fn.cmd_add_control(&g_clean_cmd, g_clean_control, sizeof(g_clean_control));
+  g_fn.cmd_add_control(&g_clean_cmd, g_clean_control.data(), g_clean_control.size());
   g_fn.cmd_begin(&g_clean_cmd);
   g_fn.cmd_copy_to_buffer(&g_clean_cmd, const_cast<NvnTexture*>(tex), nullptr, &part, addr, 0);
   const NvnHandle handle = g_fn.cmd_end(&g_clean_cmd);
@@ -958,7 +959,7 @@ void hook_present(NvnQueue* queue, NvnWindow* window, int index) {
 
 void hook_set_textures(void* builder, int count, NvnTexture* const* textures) {
   g_swapchain_count = 0;  // none usable while the list is being rewritten
-  const int n = count < static_cast<int>(kMaxTextures) ? count : static_cast<int>(kMaxTextures);
+  const int n = std::min(count, static_cast<int>(kMaxTextures));
   for (int i = 0; i < n; ++i)
     g_swapchain[static_cast<usize>(i)] = textures[i];
   g_swapchain_count = n;
@@ -1073,7 +1074,7 @@ void nvn_texdump_write() noexcept {
   if (file.has_value()) {
     (void)file->write_at(0, {reinterpret_cast<const u8*>(head.data()), sizeof(head)});
     (void)file->write_at(static_cast<i64>(sizeof(head)),
-                         {g_clean_storage, static_cast<usize>(g_texdump_rows_bytes)});
+                         {g_clean_storage.data(), static_cast<usize>(g_texdump_rows_bytes)});
     platform::log_printf("texdump: %dx%d format %#x, %d rows of %d bytes a pixel", head[0], head[1], head[2],
                          head[3], bpp);
   }
