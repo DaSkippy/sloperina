@@ -577,18 +577,27 @@ int main() {
     frame();
   assert(!cmd_there() && !rc.running());
   out_has(" - 0 err cmd.txt is over 65535 bytes: not run\n");
+  out_has(" - end\n");
+  // ... answered under its id, read from its start, so tools/remote.py sees the answer and the end
+  clear_out();
+  send("id big\n" + std::string(RemoteController::kScriptMax, 'x'));
+  for (u32 i = 0; i < 2 * RemoteController::kPollCalls; ++i)
+    frame();
+  assert(!cmd_there() && !rc.running());
+  out_has(" big 0 err cmd.txt is over 65535 bytes: not run\n");
+  out_has(" big end\n");
   clear_out();
   g_fs.cmd_locked = true;
   send("echo twice\n");
   for (u32 i = 0; i < 5 * RemoteController::kPollCalls; ++i)
     frame();
   out_has(" - 0 err cmd.txt can't be deleted: not run\n");
-  assert(count("err") == 1 && out_lacks("twice"));
+  assert(count("err") == 1 && count(" - end\n") == 1 && out_lacks("twice"));
   g_fs.cmd_locked = false;
   (void)g_fs.fs.delete_file(kToolCmdPath);  // the sender takes it away: the next is run again
   for (u32 i = 0; i < 2 * RemoteController::kPollCalls; ++i)
     frame();
-  // one that can't be read is taken away and not run (not run as an empty script)
+  // one that can't be read is taken away and not run (not run as an empty script); the script ends
   clear_out();
   g_fs.unreadable = true;
   send("echo unread\n");
@@ -597,7 +606,8 @@ int main() {
   g_fs.unreadable = false;
   assert(!cmd_there() && !rc.running());
   out_has(" - 0 err cmd.txt can't be read: not run\n");
-  assert(out_lacks("unread") && out_lacks(" end\n"));
+  out_has(" - end\n");
+  assert(out_lacks("unread") && count(" end\n") == 1);
 
   // A long script: at most kLinesPerTick lines a frame, all of them in the end.
   std::string many;

@@ -70,6 +70,23 @@ constexpr std::string_view take_word(std::string_view& rest) noexcept {
   return word;
 }
 
+// The tag of a script's "id <tag>" line when its first line with something on it is one, else "-".
+constexpr std::string_view script_tag(std::string_view text) noexcept {
+  while (!text.empty()) {
+    const usize nl = text.find('\n');
+    std::string_view line = trim_end(skip_spaces(sv_slice(text, 0, nl)));
+    text = nl == std::string_view::npos ? std::string_view{} : sv_slice(text, nl + 1);
+    if (line.empty() || line.front() == '#')
+      continue;
+    if (!iequals(take_word(line), "id"))
+      return "-";
+    line = trim_end(skip_spaces(line));
+    return line.empty() ? std::string_view("-") : take_word(line);
+  }
+  return "-";
+}
+static_assert(script_tag("\n# a\nid c0ffee\necho\n") == "c0ffee" && script_tag("echo\nid x") == "-");
+
 // `s` starts with the word `w` (case kept), then a space or the end.
 constexpr bool starts_word(std::string_view s, std::string_view w) noexcept {
   return s.starts_with(w) && (s.size() == w.size() || s[w.size()] == ' ' || s[w.size()] == '\t');
@@ -986,6 +1003,15 @@ void RemoteController::poll(platform::IFileSystem& fs) noexcept {
     read = n.has_value();
     got = n.value_or(0);
   }
+  // The tag a script that can't run is answered under, from its start if the whole can't be read.
+  std::array<char, 128> head{};
+  FixedString<24> tag;
+  if (fits && read) {
+    tag.assign(script_tag(std::string_view(script_.data(), got)));
+  } else {
+    const auto n = fs.read_at(*file, 0, bytes_of(head.data(), head.size()));
+    tag.assign(script_tag(std::string_view(head.data(), n.value_or(0))));
+  }
   fs.close_file(*file);
   if (stuck_)
     return;
@@ -994,20 +1020,26 @@ void RemoteController::poll(platform::IFileSystem& fs) noexcept {
   tag_.assign("-");
   if (!fs.delete_file(kToolCmdPath).has_value()) {
     stuck_ = true;
-    result(false, "cmd.txt can't be deleted: not run");
+    refuse(tag.view(), "cmd.txt can't be deleted: not run");
     return;
   }
   if (!fits) {
     FixedString<64> text;
     text.cat("cmd.txt is over ", kScriptMax - 1, " bytes: not run");
-    result(false, text.view());
+    refuse(tag.view(), text.view());
     return;
   }
   if (!read) {
-    result(false, "cmd.txt can't be read: not run");
+    refuse(tag.view(), "cmd.txt can't be read: not run");
     return;
   }
   start_script(got);
+}
+
+void RemoteController::refuse(std::string_view tag, std::string_view text) noexcept {
+  tag_.assign(tag);
+  result(false, text);
+  out_line("end");
 }
 
 std::optional<std::string_view> RemoteController::next_line() noexcept {
