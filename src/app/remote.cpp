@@ -359,7 +359,7 @@ bool RemoteController::verb_fire(std::string_view args, StringSink& out) noexcep
   }
   const usize i = std::to_underlying(cmd->id);
   if (held_)  // on the next frame let through
-    fire_pending_[i] = static_cast<u16>(1 + (hold > kFireHoldMax ? kFireHoldMax : hold));
+    fire_pending_[i] = static_cast<u16>(1 + std::min(hold, kFireHoldMax));
   else
     binds().fire(cmd->id, static_cast<u32>(hold));
   out.cat("fire ", cmd->bare_key(), '\n');
