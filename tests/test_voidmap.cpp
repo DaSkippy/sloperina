@@ -2,7 +2,8 @@
 // cells, with Intersect, IntersectWater, deadly and depth fields) round Link, against FakeMemory laid
 // out as the game's 1.1.1 build keeps the ground map manager, the record formats and Link's probe.
 // Link walks, steps off, stands in a deadly column and leaves the map's box; each frame's lines and
-// faces and the status text are hashed (the edge and wall caps and the draw budget included).
+// faces and the status text are hashed (the edge and wall caps and the draw budget included), and how
+// many lines and faces each frame draws is checked.
 #include <array>
 #include <bit>
 #include <cassert>
@@ -275,7 +276,12 @@ std::map<Key, Cell> make_ground() {
   return cells;
 }
 
-void frame(Hash& h, features::VoidMapFeature& vm) {
+// What a frame drew.
+struct Drawn {
+  usize lines = 0, faces = 0;
+};
+
+Drawn frame(Hash& h, features::VoidMapFeature& vm) {
   static render::Overlay3DList list{};
   list.clear();
   render::Overlay3D ov(list);
@@ -290,6 +296,7 @@ void frame(Hash& h, features::VoidMapFeature& vm) {
   auto out = text.sink();
   vm.status_text(out);
   h.s(text.view());
+  return {list.lines.size(), list.tris.size()};
 }
 
 }  // namespace
@@ -306,34 +313,39 @@ int main() {
                  .landed = {0.4f, 10.0f, 0.6f}, .point = {0.5f, 11.5f, 0.5f},
                  .aabb_min = {-40.0f, -80.0f, -40.0f}, .aabb_max = {70.0f, 40.0f, 40.0f}};
   wd.link(p);
-  frame(h, vm);
+  Drawn d = frame(h, vm);
+  assert(d.lines == 59 && d.faces == 32);  // no ground yet: what the probe alone draws
   wd.ground(make_ground());
-  for (int k = 0; k < 30; ++k)  // an empty map is read again 30 frames on
-    frame(h, vm);
+  for (int k = 0; k < 30; ++k) {  // an empty map is read again 30 frames on: 43 faces more from then on
+    d = frame(h, vm);
+    assert(d.lines == 59 && d.faces == (k < 28 ? 32u : 75u));
+  }
   struct Step {
     Vec3 at;
     bool on_map;
     u32 flags, pflags;
     std::array<bool, 7> show;  // ground, deadly, ring, shift, bounds, areas, xray
+    usize lines, faces;        // drawn
   };
   constexpr u32 kFar = 0x2000000u, kDeadly = 0x80000u, kOutside = 0x40000u;
   const std::array<Step, 16> steps = {{
-      {{0.4f, 11.0f, 0.6f}, true, 0, 0, {true, true, true, true, true, true, false}},
-      {{1.6f, 11.0f, 0.6f}, true, 0, 0, {true, true, true, true, true, true, false}},
-      {{3.2f, 11.0f, -1.4f}, true, 0, 0, {true, false, true, true, false, true, true}},
-      {{7.5f, 11.0f, 0.5f}, false, 0, 0, {true, true, true, true, true, true, false}},     // over the gap
-      {{7.5f, 8.0f, 0.5f}, false, kFar, 0, {true, true, true, true, true, true, false}},   // falling in it
-      {{-10.0f, 13.0f, 2.0f}, true, 0, 0, {true, true, false, true, true, true, false}},   // on the step
-      {{-14.0f, 11.0f, 9.0f}, true, 0, 0, {false, true, true, true, true, true, false}},
-      {{18.0f, 11.0f, 0.0f}, true, 0, 0, {true, true, true, true, true, true, false}},     // by the deadly cells
-      {{26.3f, 11.0f, 0.2f}, true, kDeadly, 0, {true, true, true, true, true, true, true}},
-      {{40.0f, 11.0f, 5.0f}, true, kDeadly, 0, {true, true, true, false, true, true, false}},
-      {{-24.0f, 11.0f, 0.0f}, false, 0, 0, {true, true, true, true, true, true, false}},   // off the floor
-      {{-33.0f, -30.0f, 0.0f}, false, kFar, 0, {true, true, true, true, true, true, false}},  // over the deep ones
-      {{-33.0f, -60.0f, 0.0f}, false, kDeadly, 0, {true, true, true, true, true, true, false}},
-      {{68.0f, 11.0f, 30.0f}, false, kDeadly, kOutside, {true, true, true, true, true, true, false}},
-      {{0.4f, 11.0f, 0.6f}, true, 0, 0, {true, true, true, true, true, true, false}},
-      {{0.4f, 11.0f, 0.6f}, true, 0, 0, {true, true, true, true, true, true, false}},
+      {{0.4f, 11.0f, 0.6f}, true, 0, 0, {true, true, true, true, true, true, false}, 51, 75},
+      {{1.6f, 11.0f, 0.6f}, true, 0, 0, {true, true, true, true, true, true, false}, 77, 75},
+      {{3.2f, 11.0f, -1.4f}, true, 0, 0, {true, false, true, true, false, true, true}, 156, 69},
+      {{7.5f, 11.0f, 0.5f}, false, 0, 0, {true, true, true, true, true, true, false}, 422, 262},  // over the gap
+      {{7.5f, 8.0f, 0.5f}, false, kFar, 0, {true, true, true, true, true, true, false}, 439, 262},  // falling in it
+      {{-10.0f, 13.0f, 2.0f}, true, 0, 0, {true, true, false, true, true, true, false}, 19, 53},  // on the step
+      {{-14.0f, 11.0f, 9.0f}, true, 0, 0, {false, true, true, true, true, true, false}, 8, 41},
+      {{18.0f, 11.0f, 0.0f}, true, 0, 0, {true, true, true, true, true, true, false}, 449, 875},  // by the deadly cells
+      {{26.3f, 11.0f, 0.2f}, true, kDeadly, 0, {true, true, true, true, true, true, true}, 435, 960},
+      {{40.0f, 11.0f, 5.0f}, true, kDeadly, 0, {true, true, true, false, true, true, false}, 640, 960},
+      {{-24.0f, 11.0f, 0.0f}, false, 0, 0, {true, true, true, true, true, true, false}, 87, 60},  // off the floor
+      // over the deep ones
+      {{-33.0f, -30.0f, 0.0f}, false, kFar, 0, {true, true, true, true, true, true, false}, 82, 60},
+      {{-33.0f, -60.0f, 0.0f}, false, kDeadly, 0, {true, true, true, true, true, true, false}, 61, 61},
+      {{68.0f, 11.0f, 30.0f}, false, kDeadly, kOutside, {true, true, true, true, true, true, false}, 741, 422},
+      {{0.4f, 11.0f, 0.6f}, true, 0, 0, {true, true, true, true, true, true, false}, 77, 75},
+      {{0.4f, 11.0f, 0.6f}, true, 0, 0, {true, true, true, true, true, true, false}, 51, 75},
   }};
   for (usize k = 0; k < steps.size(); ++k) {
     const Step& s = steps[k];
@@ -356,9 +368,13 @@ int main() {
     vm.show_bounds = s.show[4];
     vm.show_areas = s.show[5];
     vm.xray = s.show[6];
-    frame(h, vm);
+    d = frame(h, vm);
+    if (d.lines != s.lines || d.faces != s.faces)
+      std::printf("step %zu: %zu lines %zu faces, not %zu %zu\n", k, d.lines, d.faces, s.lines, s.faces);
+    assert(d.lines == s.lines && d.faces == s.faces);
   }
-  // the frames go by: rebuilt after kRebuildFrames
+  // the frames go by: rebuilt after kRebuildFrames (on the 93rd), the ground round him drawn from then on
+  Drawn walked{};
   for (int k = 0; k < 130; ++k) {
     p.pos = {0.4f + 0.05f * static_cast<f32>(k), 11.0f, 0.6f};
     p.probe_pos = p.pos + Vec3{0.0f, 0.6f, 0.0f};
@@ -366,8 +382,12 @@ int main() {
     p.flags = 0;
     p.pflags = 0;
     wd.link(p);
-    frame(h, vm);
+    d = frame(h, vm);
+    assert(k < 92 ? d.lines == 51 : d.lines > 400);
+    walked.lines += d.lines;
+    walked.faces += d.faces;
   }
+  assert(walked.lines == 21417 && walked.faces == 12795);
   std::printf("voidmap hash %#llx\n", static_cast<unsigned long long>(h.h));
   std::fflush(stdout);
   assert(h.h == 0x7d4bd1807a8627cfull);
