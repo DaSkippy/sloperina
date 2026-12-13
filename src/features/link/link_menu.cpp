@@ -1393,7 +1393,7 @@ void format_worn_name(std::string_view game_name, StringSink& out) noexcept {
     std::string_view game;
     std::string_view shown;
   };
-  static constexpr WornMap kWornNames[] = {
+  static constexpr auto kWornNames = std::to_array<WornMap>({
       {"Weapon_Sword_Kokiri", "kokiri sword"},
       {"Weapon_Sword_Master", "master sword"},
       {"Weapon_Sword_Giant", "giant's knife"},
@@ -1411,7 +1411,7 @@ void format_worn_name(std::string_view game_name, StringSink& out) noexcept {
       {"Item_Arrow_Fire", "fire arrow"},
       {"Item_Arrow_Ice", "ice arrow"},
       {"Item_Arrow_Light", "light arrow"},
-  };
+  });
   for (const auto& w : kWornNames) {
     if (game_name == w.game) {
       out.cat(w.shown);
@@ -1420,9 +1420,9 @@ void format_worn_name(std::string_view game_name, StringSink& out) noexcept {
   }
   // Anything else: drop the Weapon_/Armor_/Item_ prefix and its category, split the words, lower
   // case.
-  static constexpr std::string_view kPrefixes[] = {
+  static constexpr auto kPrefixes = std::to_array<std::string_view>({
       "Weapon_Sword_", "Weapon_Shield_", "Weapon_", "Armor_Adult_", "Armor_Child_", "Armor_", "Item_",
-  };
+  });
   for (const auto p : kPrefixes) {
     if (game_name.starts_with(p)) {
       game_name.remove_prefix(p.size());
