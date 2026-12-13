@@ -1,6 +1,7 @@
 #include "features/saves/memfile_actors.hpp"
 
 #include <algorithm>
+#include <algorithm>
 #include <array>
 #include <bit>
 #include <cmath>
@@ -337,17 +338,11 @@ bool bb_write_bool(uptr bb, const char* name, u8 val) noexcept {
 bool starts_with(std::string_view s, std::string_view prefix) noexcept { return s.starts_with(prefix); }
 
 bool finite_vec3(const std::array<f32, 3>& v) noexcept {
-  for (f32 x : v)
-    if (!(x > -100000.0f && x < 100000.0f))
-      return false;
-  return true;
+  return std::ranges::all_of(v, [](f32 x) { return x > -100000.0f && x < 100000.0f; });
 }
 
 bool finite_mat33(const std::array<f32, 9>& m) noexcept {
-  for (f32 x : m)
-    if (!(x > -10.0f && x < 10.0f))
-      return false;
-  return true;
+  return std::ranges::all_of(m, [](f32 x) { return x > -10.0f && x < 10.0f; });
 }
 
 u32 fnv1a_str(std::string_view s) noexcept {
