@@ -1,7 +1,8 @@
 // Host test for the air walls: every map of the generated table drawn round Link standing in each of
 // its first walls, with the kinds ticked in turn and the void areas shown or not, against FakeMemory
 // laid out as the game's 1.1.1 build keeps the current map's name, Link and the camera. Hashes the
-// lines and faces drawn (the overlay's cap of lines included), the link text and the wall geometry.
+// lines and faces drawn (the overlay's cap of lines included), the link text and the wall geometry;
+// checks that each map's walls are built, all of them, and how many lines and faces are drawn.
 #include <array>
 #include <cassert>
 #include <cstdio>
@@ -10,6 +11,7 @@
 #include <string_view>
 
 #include "core/string.hpp"
+#include "fakes/fake_log.hpp"
 #include "fakes/fake_memory.hpp"
 #include "features/views/airwall.hpp"
 #include "features/views/airwall_geom.hpp"
@@ -132,8 +134,30 @@ struct World {
   }
 };
 
-// `taken`: lines other features drew first; the walls get the room left.
-void frame(Hash& h, features::AirwallFeature& aw, usize taken = 0) {
+// The geometry built for a map, as the feature logs it ("air walls: <map>: <built> of <listed> walls, ..."):
+// how many times, and the last one's counts.
+struct Built {
+  usize times = 0;
+  int walls = -1, listed = -1;
+};
+constinit Built g_built{};
+
+void on_printed(std::string_view line) noexcept {
+  const usize walls = line.find(" walls, ");
+  if (!line.starts_with("air walls: ") || walls == std::string_view::npos)
+    return;
+  const FixedString<32> counts(sv_slice(line, line.rfind(": ", walls) + 2, walls));
+  if (std::sscanf(counts.c_str(), "%d of %d", &g_built.walls, &g_built.listed) == 2)
+    ++g_built.times;
+}
+
+// What a frame drew.
+struct Drawn {
+  usize lines = 0, faces = 0;
+};
+
+// `taken`: lines other features drew first; the walls get the room left (and are what's counted).
+Drawn frame(Hash& h, features::AirwallFeature& aw, usize taken = 0) {
   aw.on_frame(false);
   static render::Overlay3DList list{};
   list.clear();
@@ -147,6 +171,7 @@ void frame(Hash& h, features::AirwallFeature& aw, usize taken = 0) {
   auto out = text.sink();
   aw.link_text(out);
   h.s(text.view());
+  return {list.lines.size() - taken, list.tris.size()};
 }
 
 }  // namespace
@@ -156,12 +181,16 @@ int main() {
   game::set_active_env({&wd.mem, kMain, &build});
   auto& aw = features::airwall_feature();
   auto& vm = features::voidmap_feature();
+  test::fake_log().printed = on_printed;
   Hash h;
   // no map name: nothing
   aw.shown = true;
-  frame(h, aw);
+  Drawn d = frame(h, aw);
+  assert(d.lines == 0 && d.faces == 0 && g_built.times == 0);
   const auto maps = game::data::airmaps();
   usize walls_seen = 0;
+  Drawn all{};                           // lines and faces drawn by the walls over every stand
+  usize with_lines = 0, with_faces = 0;  // stands that drew any
   for (usize m = 0; m < maps.size(); ++m) {
     wd.map(maps[m].map);
     const auto walls = game::data::airwalls_for(maps[m]);
@@ -182,8 +211,15 @@ int main() {
       vm.shown = pass != 1;
       vm.show_areas = pass != 2;
       vm.xray = pass == 0;
-      frame(h, aw, k % 3 == 1 ? 1700 : k % 3 == 2 ? 2040 : 0);
+      d = frame(h, aw, k % 3 == 1 ? 1700 : k % 3 == 2 ? 2040 : 0);
+      all.lines += d.lines;
+      all.faces += d.faces;
+      with_lines += d.lines != 0;
+      with_faces += d.faces != 0;
     }
+    // built once on the map, every wall of the table
+    assert(g_built.times == m + 1 && g_built.walls == static_cast<int>(walls.size()) &&
+           g_built.listed == static_cast<int>(walls.size()));
     walls_seen += walls.size();
     // the geometry the levitation check uses, at the first wall's centre and round it
     for (const airwall_t& wall : walls.first(walls.size() < 4 ? walls.size() : 4)) {
@@ -196,9 +232,17 @@ int main() {
       }
     }
   }
-  // the same map again: its geometry is kept
+  std::printf("airwall stands: %zu lines, %zu faces; %zu with lines, %zu with faces\n", all.lines, all.faces,
+              with_lines, with_faces);
+  assert(maps.size() == 71 && walls_seen == 3635);
+  assert(all.lines == 11110 && all.faces == 1638 && with_lines == 170 && with_faces == 82);
+  // the first map again: built again; nothing of it drawn where Link was left
   wd.map(maps[0].map);
-  frame(h, aw);
+  d = frame(h, aw);
+  assert(d.lines == 0 && d.faces == 0);
+  assert(g_built.times == maps.size() + 1 &&
+         g_built.walls == static_cast<int>(game::data::airwalls_for(maps[0]).size()));
+  test::fake_log().printed = nullptr;
   std::printf("airwall maps %zu walls %zu hash %#llx\n", maps.size(), walls_seen,
               static_cast<unsigned long long>(h.h));
   std::fflush(stdout);

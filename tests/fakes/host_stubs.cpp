@@ -1,5 +1,10 @@
 // Minimal host-only stubs for Switch-2-only symbols referenced by app/ & features/
 // when linking real .cpp files into host unit tests.
+#include <algorithm>
+#include <array>
+#include <cstdarg>
+#include <cstdio>
+
 #include "app/runtime.hpp"
 #include "game/romfs.hpp"
 #include "game/zstd.hpp"
@@ -64,7 +69,18 @@ uptr got_module_of(uptr addr) noexcept {
 }
 
 void log_raw(std::string_view) noexcept {}
-void log_printf(const char*, ...) noexcept {}
+void log_printf(const char* fmt, ...) noexcept {
+  const auto printed = test::fake_log().printed;
+  if (!printed)
+    return;
+  std::array<char, 256> buf{};
+  va_list args;
+  va_start(args, fmt);
+  const int n = std::vsnprintf(buf.data(), buf.size(), fmt, args);
+  va_end(args);
+  if (n >= 0)
+    printed(std::string_view(buf.data(), std::min(static_cast<usize>(n), buf.size() - 1)));
+}
 std::string_view log_line(usize index) noexcept {
   const auto lines = test::fake_log().lines;
   return index < lines.size() ? lines[index] : std::string_view{};
