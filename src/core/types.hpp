@@ -50,6 +50,14 @@ inline constexpr u32 kGameFps = 60;
 
 }  // namespace gz
 
+// A function kept as one out-of-line copy in the module: never inlined into a caller or specialised
+// for one. For helpers large enough that a copy per call site, or per unit, costs code size.
+#if defined(__GNUC__) && !defined(__clang__)
+#define GZ_OUTLINE [[gnu::noinline, gnu::noipa]]
+#else
+#define GZ_OUTLINE [[gnu::noinline]]
+#endif
+
 #define GZ_TRY(var, expr)                  \
   auto _gz_res_##var = (expr);             \
   if (!_gz_res_##var.has_value())          \
