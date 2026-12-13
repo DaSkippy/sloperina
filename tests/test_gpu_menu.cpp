@@ -191,6 +191,9 @@ void test_menu() {
 int main() {
   test_rows_for();
   test_menu();
+  // The menu's sizing fillers (0x7F) are never drawn, and no padlock (0x80) appears unasked for.
+  assert(g_calls.find('\x7F') == std::string::npos && g_calls.find("U+007F") == std::string::npos);
+  assert(g_calls.find('\x80') == std::string::npos && g_calls.find("U+0080") == std::string::npos);
   check_golden(g_calls);
   std::printf("test_gpu_menu: all checks passed (%zu draw lines)\n",
               static_cast<usize>(std::count(g_calls.begin(), g_calls.end(), '\n')));
