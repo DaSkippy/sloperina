@@ -4,6 +4,7 @@
 #include <array>
 #include <limits>
 #include <optional>
+#include <ranges>
 #include <span>
 #include <utility>
 
@@ -11,6 +12,7 @@
 #include "app/job_queue.hpp"
 #include "app/remote_args.hpp"
 #include "app/ui/builder.hpp"
+#include "core/containers.hpp"
 #include "core/hash.hpp"
 #include "core/string.hpp"
 #include "features/link/age.hpp"
@@ -116,9 +118,9 @@ u32 is_get_hash(std::string_view item) noexcept { return prefixed_hash("IsGet.",
 
 // --- queued pouch work (one game call a frame, as the game's own event nodes) -----------------
 
-enum JobKind : u8 { kJobGear = 2, kJobUnequip, kJobRefresh, kJobUpgrade, kJobOcarina, kJobContainers = 0x20 };
+enum class JobKind : u8 { Gear = 2, Unequip, Refresh, Upgrade, Ocarina, Containers = 0x20 };
 
-app::JobKey job_key(JobKind kind, u32 n) noexcept { return app::make_job_key(kind, n); }
+app::JobKey job_key(JobKind kind, u32 n) noexcept { return app::make_job_key(std::to_underlying(kind), n); }
 
 constexpr i32 kEquipSlotOcarina = 0xD;  // EquipOcarina
 
@@ -134,7 +136,7 @@ app::JobStatus job_refresh(app::JobState& st) noexcept {
 }
 
 void refresh_screen(u32 vtable_off) noexcept {
-  (void)app::job_queue().submit(job_key(kJobRefresh, vtable_off), job_refresh, {vtable_off, 0, 0, 0});
+  (void)app::job_queue().submit(job_key(JobKind::Refresh, vtable_off), job_refresh, {vtable_off, 0, 0, 0});
 }
 
 void refresh_hud_screen() noexcept {
@@ -192,7 +194,7 @@ app::JobStatus job_gear(app::JobState& st) noexcept {
 }
 
 void pouch_gear(const char* item, bool remove) noexcept {
-  (void)app::job_queue().submit(job_key(kJobGear, murmur3(item)), job_gear,
+  (void)app::job_queue().submit(job_key(JobKind::Gear, murmur3(item)), job_gear,
                                 {job_arg(item), remove ? 1u : 0u, 0, 0});
 }
 
@@ -207,9 +209,9 @@ constinit i32 g_ocarina_wanted = 0;
 
 bool ocarina_busy() noexcept {
   const auto& q = app::job_queue();
-  return q.is_pending(job_key(kJobOcarina, 0)) ||
-         q.is_pending(job_key(kJobGear, murmur3(kOcarinaItems[kOcarinaFairy]))) ||
-         q.is_pending(job_key(kJobGear, murmur3(kOcarinaItems[kOcarinaTime])));
+  return q.is_pending(job_key(JobKind::Ocarina, 0)) ||
+         q.is_pending(job_key(JobKind::Gear, murmur3(kOcarinaItems[kOcarinaFairy]))) ||
+         q.is_pending(job_key(JobKind::Gear, murmur3(kOcarinaItems[kOcarinaTime])));
 }
 
 i32 pouch_ocarina() noexcept {
@@ -240,7 +242,7 @@ void set_ocarina(i32 choice) noexcept {
   if (choice > 0)
     set_bool(data_action_guide_navi, true);
   g_ocarina_wanted = choice;
-  (void)app::job_queue().submit(job_key(kJobOcarina, 0), job_ocarina,
+  (void)app::job_queue().submit(job_key(JobKind::Ocarina, 0), job_ocarina,
                                 {static_cast<u64>(choice), 0, 0, 0});
 }
 
@@ -267,7 +269,7 @@ app::JobStatus job_unequip(app::JobState& st) noexcept {
 }
 
 void pouch_unequip(u32 str_slot, const char* item) noexcept {
-  (void)app::job_queue().submit(job_key(kJobUnequip, murmur3(item)), job_unequip,
+  (void)app::job_queue().submit(job_key(JobKind::Unequip, murmur3(item)), job_unequip,
                                 {str_slot, job_arg(item), 0, 0});
 }
 
@@ -350,7 +352,7 @@ constexpr usize kUpgradeCount = static_cast<usize>(game::UpgradeKind::Count);
 constinit std::array<i32, kUpgradeCount> g_pending_level{};
 
 app::JobKey upgrade_key(game::UpgradeKind u) noexcept {
-  return job_key(kJobUpgrade, std::to_underlying(u));
+  return job_key(JobKind::Upgrade, std::to_underlying(u));
 }
 
 // The level last asked for if still queued, else the pouch's.
@@ -434,13 +436,12 @@ struct NumberRow {
   i32 min = 0;
 };
 
-constinit std::array<NumberRow, 32> g_numbers{};
-constinit usize g_n_numbers = 0;
+constinit FixedVec<NumberRow, 32> g_numbers{};
 
 app::MenuBuilder& add_number(app::MenuBuilder& m, std::string_view label, const NumberRow& spec) noexcept {
-  if (g_n_numbers >= g_numbers.size())
+  if (!g_numbers.push_back(spec))
     return m;
-  const NumberRow* r = &(g_numbers[g_n_numbers++] = spec);
+  const NumberRow* r = &g_numbers.back();
   app::SmallFn<i32(), 16> max{};
   if (r->max)
     max = [r]() noexcept { return r->max(r->data); };
@@ -647,16 +648,15 @@ i32 get_trade(const TradeSlot* s) noexcept {
 }
 
 void set_trade(const TradeSlot* s, i32 choice) noexcept {
-  std::array<u32, kMaxChoices> old_buttons{};
-  usize n_old = 0;
+  FixedVec<u32, kMaxChoices> old_buttons{};
   for (i32 i = 0; i < s->n; ++i) {
     const pouch_one_t& it = s->items[i];
     const i32 stock = int_or_unknown(stock_hash(it.item));
     if (i + 1 != choice && stock != kUnknown && stock > 0) {
       set_int(stock_hash(it.item), 0);
       set_bool(is_get_hash(it.item), false);
-      if (it.button && n_old < old_buttons.size())
-        old_buttons[n_old++] = murmur3(std::string_view(it.button));
+      if (it.button && !old_buttons.full())
+        old_buttons.push_back(murmur3(std::string_view(it.button)));
     }
   }
   const pouch_one_t* chosen = choice > 0 && choice <= s->n ? &s->items[choice - 1] : nullptr;
@@ -666,7 +666,7 @@ void set_trade(const TradeSlot* s, i32 choice) noexcept {
   }
   const u32 replacement =
       murmur3(chosen && chosen->button ? std::string_view(chosen->button) : "Empty");
-  if (n_old && replace_on_item_buttons({old_buttons.data(), n_old}, replacement))
+  if (!old_buttons.empty() && replace_on_item_buttons(old_buttons, replacement))
     refresh_hud_screen();
 }
 
@@ -736,9 +736,9 @@ i32 get_bottle(usize b) noexcept {
   const auto contents = get_enum(bottle.contents);
   if (!contents.has_value())
     return -1;
-  for (int i = 0; i < data_n_bottle_contents; ++i) {
-    if (data_bottle_values[i] == *contents)
-      return i + 1;
+  for (const auto [i, value] : std::views::enumerate(game::data::bottle_values())) {
+    if (value == *contents)
+      return static_cast<i32>(i) + 1;
   }
   return -1;
 }
@@ -833,7 +833,7 @@ constexpr u32 kLogFrames = 4;  // frames on which the game's values are logged i
 constexpr u32 kHudFrame = 2;   // the frame (counting from Link found) the HUD is first redrawn
 constexpr u32 kMaxHeartsField = 0xFBE01DA1u;  // save field, quarter hearts
 constexpr u32 kLifeField = 0x31AB5580u;       // PlayerStatus.Life, quarter hearts
-constexpr app::JobKey kContainersJob = app::make_job_key(kJobContainers, 0);
+constexpr app::JobKey kContainersJob = app::make_job_key(std::to_underlying(JobKind::Containers), 0);
 constinit i32 g_pending_containers = 0;
 
 void log_health_object(const char* what, uptr value) noexcept {
@@ -977,13 +977,13 @@ void fill_magic(const void*) noexcept {
 
 // An item by its data label (data_items, then data_gear).
 const inv_item_t* find_item(std::string_view label) noexcept {
-  for (int i = 0; i < data_n_items; ++i) {
-    if (std::string_view(data_items[i].label) == label)
-      return &data_items[i];
+  for (const inv_item_t& item : game::data::items()) {
+    if (std::string_view(item.label) == label)
+      return &item;
   }
-  for (int i = 0; i < data_n_gear; ++i) {
-    if (std::string_view(data_gear[i].label) == label)
-      return &data_gear[i];
+  for (const inv_item_t& item : game::data::gear()) {
+    if (std::string_view(item.label) == label)
+      return &item;
   }
   platform::log_printf("menus: no item \"%.*s\"", static_cast<int>(label.size()), label.data());
   return nullptr;
@@ -1049,16 +1049,12 @@ void add_upgrade(app::MenuBuilder& m, std::string_view label, game::UpgradeKind 
 }
 
 void fill_choice_tables() noexcept {
-  const std::array<std::pair<const pouch_one_t*, int>, kSlotCount> sources = {{
-      {data_trade_child, data_n_trade_child},
-      {data_trade_adult, data_n_trade_adult},
-      {data_masks, data_n_masks},
-      {data_amiibo_masks, data_n_amiibo_masks},
-  }};
+  const std::array<std::span<const pouch_one_t>, kSlotCount> sources = {
+      game::data::trade_child(), game::data::trade_adult(), game::data::masks(), game::data::amiibo_masks()};
   for (usize k = 0; k < kSlotCount; ++k) {
     TradeSlot& s = g_slots[k];
-    s.items = sources[k].first;
-    s.n = std::min(sources[k].second, static_cast<int>(kMaxChoices) - 1);
+    s.items = sources[k].data();
+    s.n = std::min(static_cast<int>(sources[k].size()), static_cast<int>(kMaxChoices) - 1);
     s.names[0] = "none";
     for (i32 i = 0; i < s.n; ++i) {
       s.names[static_cast<usize>(i) + 1] = s.items[i].label;
@@ -1082,8 +1078,9 @@ void fill_choice_tables() noexcept {
   }
   g_bottle_choices[0] = "none";
   g_bottle_pictures[0] = GamePic::Bottle;
-  for (int i = 0; i < data_n_bottle_contents && i < static_cast<int>(kMaxChoices) - 1; ++i) {
-    const std::string_view name(data_bottle_names[i]);
+  for (const auto [i, bottle_name] :
+       std::views::enumerate(game::data::bottle_names() | std::views::take(kMaxChoices - 1))) {
+    const std::string_view name(bottle_name);
     g_bottle_choices[static_cast<usize>(i) + 1] = name;
     g_bottle_pictures[static_cast<usize>(i) + 1] = GamePic::Bottle;
     for (const auto& bp : kBottleContentPictures) {
@@ -1094,7 +1091,7 @@ void fill_choice_tables() noexcept {
 }
 
 usize bottle_choice_count() noexcept {
-  return std::min(static_cast<usize>(data_n_bottle_contents) + 1, kMaxChoices);
+  return std::min(game::data::bottle_names().size() + 1, kMaxChoices);
 }
 
 // inventory > items: child, adult and universal items.
@@ -1157,11 +1154,11 @@ void build_items(app::MenuBuilder& items) noexcept {
 
 // inventory > ammo.
 void build_ammo(app::MenuBuilder& m) noexcept {
-  for (int i = 0; i < data_n_ammo; ++i) {
-    const std::string_view label(data_ammo[i].label);
+  for (const ammo_t& ammo : game::data::ammo()) {
+    const std::string_view label(ammo.label);
     add_number(m, label,
                {.get = get_ammo, .set = set_ammo, .max = max_ammo, .fill = fill_ammo,
-                .data = &data_ammo[i]});
+                .data = &ammo});
     picture(m, label);
   }
   m.back("return");
@@ -1261,22 +1258,22 @@ void build_collection(app::MenuBuilder& m) noexcept {
 // inventory > quest items and songs.
 void build_quest_items(app::MenuBuilder& m) noexcept {
   constexpr int kSpiritualStones = 3;  // data_quest_items: the stones, then the medallions
-  for (int i = 0; i < data_n_quest_items; ++i) {
+  for (const auto [i, item] : std::views::enumerate(game::data::quest_items())) {
     if (i == 0)
       m.heading("spiritual stones");
     else if (i == kSpiritualStones)
       m.heading("medallions");
-    add_flag(m, &data_quest_items[i]);
+    add_flag(m, &item);
   }
   m.back("return");
 }
 
 void build_songs(app::MenuBuilder& m) noexcept {
   m.heading("normal songs");
-  for (int i = 0; i < data_n_songs; ++i) {
-    if (std::string_view(data_songs[i].label) == "minuet of forest")  // the warp songs follow
+  for (const flag_t& song : game::data::songs()) {
+    if (std::string_view(song.label) == "minuet of forest")  // the warp songs follow
       m.heading("warp songs");
-    add_flag(m, &data_songs[i]);
+    add_flag(m, &song);
   }
   m.back("return");
 }
@@ -1300,11 +1297,11 @@ void add_small_keys(app::MenuBuilder& m, std::string_view dungeon) noexcept {
   for (const auto& kn : kKeyNames) {
     if (kn.dungeon != dungeon)
       continue;
-    for (int i = 0; i < data_n_small_keys; ++i) {
-      if (std::string_view(data_small_keys[i].label) == kn.keys) {
+    for (const number_t& keys : game::data::small_keys()) {
+      if (std::string_view(keys.label) == kn.keys) {
         add_number(m, "small keys",
                    {.get = get_number, .set = set_number, .max = max_small_keys,
-                    .data = &data_small_keys[i]});
+                    .data = &keys});
       }
     }
   }
@@ -1314,8 +1311,7 @@ void add_small_keys(app::MenuBuilder& m, std::string_view dungeon) noexcept {
 void build_dungeons(app::MenuBuilder& m) noexcept {
   const auto& env = game::active_env();
   const u32 map_screen = env ? static_cast<u32>(env.build->vt_map_screen) : 0;
-  for (int d = 0; d < data_n_dungeons; ++d) {
-    const dungeon_t& dg = data_dungeons[d];
+  for (const dungeon_t& dg : game::data::dungeons()) {
     m.submenu(dg.label, [&](app::MenuBuilder& dm) {
       for (const flag_t& f : dg.items)
         add_flag(dm, &f, map_screen);
@@ -1397,7 +1393,7 @@ void format_worn_name(std::string_view game_name, StringSink& out) noexcept {
     std::string_view game;
     std::string_view shown;
   };
-  static constexpr WornMap kWornNames[] = {
+  static constexpr auto kWornNames = std::to_array<WornMap>({
       {"Weapon_Sword_Kokiri", "kokiri sword"},
       {"Weapon_Sword_Master", "master sword"},
       {"Weapon_Sword_Giant", "giant's knife"},
@@ -1415,7 +1411,7 @@ void format_worn_name(std::string_view game_name, StringSink& out) noexcept {
       {"Item_Arrow_Fire", "fire arrow"},
       {"Item_Arrow_Ice", "ice arrow"},
       {"Item_Arrow_Light", "light arrow"},
-  };
+  });
   for (const auto& w : kWornNames) {
     if (game_name == w.game) {
       out.cat(w.shown);
@@ -1424,9 +1420,9 @@ void format_worn_name(std::string_view game_name, StringSink& out) noexcept {
   }
   // Anything else: drop the Weapon_/Armor_/Item_ prefix and its category, split the words, lower
   // case.
-  static constexpr std::string_view kPrefixes[] = {
+  static constexpr auto kPrefixes = std::to_array<std::string_view>({
       "Weapon_Sword_", "Weapon_Shield_", "Weapon_", "Armor_Adult_", "Armor_Child_", "Armor_", "Item_",
-  };
+  });
   for (const auto p : kPrefixes) {
     if (game_name.starts_with(p)) {
       game_name.remove_prefix(p.size());
@@ -1520,7 +1516,7 @@ void InventoryFeature::on_frame(bool /*menu_open*/) noexcept {
 }
 
 void InventoryFeature::on_menu(app::MenuBuilder& root) noexcept {
-  g_n_numbers = 0;
+  g_numbers.clear();
   fill_choice_tables();
   root.submenu("link", build_link);
   root.submenu("inventory", [](app::MenuBuilder& inv) {

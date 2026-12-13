@@ -24,7 +24,7 @@ jobs:
           fetch-depth: 0
 
       - name: Run host tests and checks
-        run: make -j"$(nproc)" test
+        run: ./docker-make test
 
       - name: Build and stage install trees
         run: ./docker-make dist DEBUG_INFO=

@@ -1,31 +1,31 @@
 #!/bin/sh
-# Run make inside a pinned image (no local devkitPro install or host compiler needed).
+# Run make inside a pinned Docker image (no local devkitPro or GCC install needed).
 #   ./docker-make            build                                   (devkitpro/devkita64)
 #   ./docker-make dist       build and stage install trees in dist/  (devkitpro/devkita64)
-#   ./docker-make test       layer check, host syntax check, host unit tests  (gcc 13)
-#   ./docker-make test-asan  host unit tests under ASan and UBSan             (gcc 13)
-# The host tests need GCC 13 or newer, which the devkitA64 image's host compiler is not, so they run in
-# the gcc image. Host test goals and module goals go in separate calls.
+#   ./docker-make test       the layer check, the host syntax check and the host tests (gcc:13: the devkitA64
+#                            image's host GCC is too old for them)
+#   ./docker-make test-asan  the host tests under AddressSanitizer and UndefinedBehaviorSanitizer (gcc:13)
 set -e
 cd "$(dirname "$0")"
 DEVKIT_IMAGE="devkitpro/devkita64@sha256:1fc388c3a0d34bd2045a6dadcb1020e069d5f876a187fd705de14b4440c00282"
-HOST_IMAGE="gcc@sha256:923dc680fad02d5dd652b722bd0db26a616aa017d6674389bcaa6141c2e0e872"  # gcc:13, GCC 13.5.0
+HOST_IMAGE="gcc:13@sha256:923dc680fad02d5dd652b722bd0db26a616aa017d6674389bcaa6141c2e0e872"
+IMAGE=$DEVKIT_IMAGE
 host=0
 module=0
-[ $# -eq 0 ] && module=1
 for a in "$@"; do
-  case "$a" in
-    test|test-run|test-asan|syntax-check|check-layers) host=1 ;;
-    -*|*=*) ;;
+  case $a in
+    test|test-run|test-asan|syntax-check) host=1 ;;
+    check-layers|clean|-*|*=*|[0-9]*) ;;
     *) module=1 ;;
   esac
 done
-if [ $host = 1 ] && [ $module = 1 ]; then
-  echo "docker-make: run host test goals and module goals in separate calls" >&2
-  exit 2
+if [ $host = 1 ]; then
+  if [ $module = 1 ]; then
+    echo "docker-make: run test, test-asan and syntax-check on their own: they use another image" >&2
+    exit 2
+  fi
+  IMAGE=$HOST_IMAGE
 fi
-IMAGE=$DEVKIT_IMAGE
-[ $host = 1 ] && IMAGE=$HOST_IMAGE
 exec docker run --rm -u "$(id -u):$(id -g)" -v "$PWD":/src -w /src \
   -e PACKAGE_VERSION="$(v=$(cat VERSION 2>/dev/null || echo 0); d=$(git describe --tags --always --dirty 2>/dev/null || echo unknown); [ "$d" = "v$v" ] && echo "$v" || echo "$v ($d)")" \
   "$IMAGE" sh -c '

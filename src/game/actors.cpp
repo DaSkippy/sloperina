@@ -311,7 +311,7 @@ bool spawn_request(std::string_view name, Vec3 pos, f32 yaw_degrees, uptr* handl
   arg.pos[0] = pos.x;
   arg.pos[1] = pos.y;
   arg.pos[2] = pos.z;
-  const f32 rot[9] = {c, 0.0f, s, 0.0f, 1.0f, 0.0f, -s, 0.0f, c};
+  const std::array<f32, 9> rot = {c, 0.0f, s, 0.0f, 1.0f, 0.0f, -s, 0.0f, c};
   std::ranges::copy(rot, arg.rot);
   arg.instance_name = "";
   arg.flags = kCreatePos | kCreateRot;
@@ -399,7 +399,7 @@ usize actors_near_point(Vec3 center, f32 radius, std::span<ActorNear> out) noexc
     };
 
     // Insertion-sort by distance into `out`.
-    usize ins = count < out.size() ? count : out.size() - 1;
+    usize ins = std::min(count, out.size() - 1);
     if (count == out.size() && entry.distance >= out[ins].distance)
       return true;
     if (count < out.size())

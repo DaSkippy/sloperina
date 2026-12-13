@@ -1,5 +1,6 @@
 #include "platform/fs.hpp"
 
+#include <algorithm>
 #include <cstdint>
 #include <limits>
 
@@ -60,10 +61,10 @@ bool range_fits(i64 offset, usize size) noexcept {
          static_cast<u64>(std::numeric_limits<i64>::max()) - static_cast<u64>(offset);
 }
 
-u32 path_call(u32 session, u32 command, const char path[0x301], const void* input, usize size,
+u32 path_call(u32 session, u32 command, const SdWirePath& path, const void* input, usize size,
               u32* out_handle) noexcept {
   return sd_ipc_call(session, {.command = command,
-                               .path = path,
+                               .path = path.data(),
                                .input = input,
                                .input_size = size,
                                .out_handle = out_handle});
@@ -86,7 +87,7 @@ void SdFs::unlock() noexcept { lock_flag_.clear(std::memory_order_release); }
 
 u32 SdFs::session() const noexcept { return kaihen_session_.load(std::memory_order_acquire); }
 
-Result<PathRoute, FsError> SdFs::route(std::string_view path, char (&wire)[0x301]) noexcept {
+Result<PathRoute, FsError> SdFs::route(std::string_view path, SdWirePath& wire) noexcept {
   if (is_sd_mount_path(path) && !mounted_ && !mount())
     return Err(FsError::NotMounted);
   const PathRoute r = route_sd_path(path, session() != 0, wire);
@@ -95,13 +96,13 @@ Result<PathRoute, FsError> SdFs::route(std::string_view path, char (&wire)[0x301
   return r;
 }
 
-u32 SdFs::private_path_call(u32 command, const char (&wire)[0x301], const void* input,
+u32 SdFs::private_path_call(u32 command, const SdWirePath& wire, const void* input,
                             usize input_size, u32* out_handle) noexcept {
   const auto guard = locked();
   return path_call(session(), command, wire, input, input_size, out_handle);
 }
 
-void* SdFs::private_open(u32 command, const char (&wire)[0x301], int mode, u8 kind) noexcept {
+void* SdFs::private_open(u32 command, const SdWirePath& wire, int mode, u8 kind) noexcept {
   const auto guard = locked();
   u32 ipc_handle = 0;
   const u32 rc = path_call(session(), command, wire, &mode, sizeof(mode), &ipc_handle);
@@ -122,19 +123,18 @@ bool SdFs::is_tagged(void* p) const noexcept {
 }
 
 void* SdFs::alloc_slot(u32 ipc_handle, u8 kind) noexcept {
-  for (usize i = 0; i < kMaxPrivateHandles; ++i) {
-    if (!slots_[i].handle) {
-      slots_[i].handle = ipc_handle;
-      slots_[i].kind = kind;
-      if (!++slots_[i].generation)
-        ++slots_[i].generation;
-      const uptr token =
-          (static_cast<uptr>(slots_[i].generation) << 16) | (static_cast<uptr>(i) << 1) | 1u;
-      return reinterpret_cast<void*>(token);
-    }
+  const auto free_slot = std::ranges::find(slots_, 0u, &HandleSlot::handle);
+  if (free_slot == slots_.end()) {
+    sd_ipc_close(ipc_handle);
+    return nullptr;
   }
-  sd_ipc_close(ipc_handle);
-  return nullptr;
+  free_slot->handle = ipc_handle;
+  free_slot->kind = kind;
+  if (!++free_slot->generation)
+    ++free_slot->generation;
+  const auto index = static_cast<uptr>(free_slot - slots_.begin());
+  const uptr token = (static_cast<uptr>(free_slot->generation) << 16) | (index << 1) | 1u;
+  return reinterpret_cast<void*>(token);
 }
 
 SdFs::HandleSlot* SdFs::lookup_slot(void* p, u8 kind) noexcept {
@@ -239,7 +239,7 @@ bool SdFs::mount() noexcept {
 }
 
 Result<void, FsError> SdFs::create_dir(std::string_view path) noexcept {
-  char wire[0x301];
+  SdWirePath wire;
   GZ_TRY(r, route(path, wire));
   if (r == PathRoute::PrivateSd) {
     const u32 rc = note(private_path_call(2, wire));
@@ -254,7 +254,7 @@ Result<void, FsError> SdFs::create_dir(std::string_view path) noexcept {
 Result<void, FsError> SdFs::create_file(std::string_view path, i64 size) noexcept {
   if (size < 0)
     return Err(FsError::InvalidPath);
-  char wire[0x301];
+  SdWirePath wire;
   GZ_TRY(r, route(path, wire));
   if (r == PathRoute::PrivateSd) {
     struct CreateIn {
@@ -272,7 +272,7 @@ Result<void, FsError> SdFs::create_file(std::string_view path, i64 size) noexcep
 }
 
 Result<void, FsError> SdFs::delete_file(std::string_view path) noexcept {
-  char wire[0x301];
+  SdWirePath wire;
   GZ_TRY(r, route(path, wire));
   if (r == PathRoute::PrivateSd) {
     const u32 rc = note(private_path_call(1, wire));
@@ -284,7 +284,7 @@ Result<void, FsError> SdFs::delete_file(std::string_view path) noexcept {
 }
 
 Result<void, FsError> SdFs::delete_tree(std::string_view path) noexcept {
-  char wire[0x301];
+  SdWirePath wire;
   GZ_TRY(r, route(path, wire));
   if (r == PathRoute::PrivateSd) {
     return ok_or(note(private_path_call(4, wire)) == 0, FsError::IoError);
@@ -299,7 +299,7 @@ Result<void, FsError> SdFs::delete_tree(std::string_view path) noexcept {
 
 Result<FsFileHandle, FsError> SdFs::open_file(std::string_view path, OpenModes mode) noexcept {
   const int raw_mode = static_cast<int>(mode.raw());
-  char wire[0x301];
+  SdWirePath wire;
   GZ_TRY(r, route(path, wire));
   if (r == PathRoute::PrivateSd) {
     void* token = private_open(8, wire, raw_mode, kKindFile);
@@ -421,7 +421,7 @@ void SdFs::close_file(FsFileHandle h) noexcept {
 
 Result<FsDirHandle, FsError> SdFs::open_dir(std::string_view path, OpenDirMode mode) noexcept {
   const int raw_mode = static_cast<int>(mode);
-  char wire[0x301];
+  SdWirePath wire;
   GZ_TRY(r, route(path, wire));
   if (r == PathRoute::PrivateSd) {
     void* token = private_open(9, wire, raw_mode, kKindDir);

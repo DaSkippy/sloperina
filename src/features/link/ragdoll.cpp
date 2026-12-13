@@ -246,7 +246,7 @@ void RagdollFeature::carry_momentum(const Held& l, u32 reaction) noexcept {
       n = count;
     }
   }
-  char did[64] = "";
+  std::array<char, 64> did{};
   if (carry_) {
     carry_ = 0;
     if (have_pre_ && (pre_velocity_.y < -kCarryMin || pre_velocity_.y > kCarryMin)) {
@@ -261,11 +261,11 @@ void RagdollFeature::carry_momentum(const Held& l, u32 reaction) noexcept {
         }
       }
       if (added) {
-        std::snprintf(did, sizeof(did), " -> %+.2f added to %u/%u bones (bone %d vy was %.2f)", static_cast<double>(pre_velocity_.y),
+        std::snprintf(did.data(), did.size(), " -> %+.2f added to %u/%u bones (bone %d vy was %.2f)", static_cast<double>(pre_velocity_.y),
                    added, n, first, static_cast<double>(before.y));
       } else {
         const uptr vt = n && bodies[0] ? env.read_ptr(bodies[0]) : 0;
-        std::snprintf(did, sizeof(did), " -> no bone body to add to (%u bones, vt %#lx)", n,
+        std::snprintf(did.data(), did.size(), " -> no bone body to add to (%u bones, vt %#lx)", n,
                    static_cast<unsigned long>(vt ? vt - env.main_base : 0));
       }
     }
@@ -282,7 +282,7 @@ void RagdollFeature::carry_momentum(const Held& l, u32 reaction) noexcept {
                          static_cast<unsigned>(u32_at(env, l.controller + kCState)), v ? "" : "? ",
                          static_cast<double>(vv.x), static_cast<double>(vv.y), static_cast<double>(vv.z),
                          bone ? "" : "? ", static_cast<double>(bone.value_or(Vec3{}).y), drawn ? "" : "? ",
-                         static_cast<double>(drawn.value_or(Vec3{}).y), did);
+                         static_cast<double>(drawn.value_or(Vec3{}).y), did.data());
   }
 }
 

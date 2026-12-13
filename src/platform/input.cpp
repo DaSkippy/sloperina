@@ -1,5 +1,6 @@
 #include "platform/input.hpp"
 
+#include <algorithm>
 #include <array>
 
 #include "platform/got.hpp"
@@ -65,7 +66,7 @@ struct HidHookSlot {
 
   static int wrapper(StateT* out, int count, const u32& id) {
     const int n = next(out, count, id);
-    g_npad_input.filter_game_states(out, n < count ? n : count);
+    g_npad_input.filter_game_states(out, std::min(n, count));
     return n;
   }
 };

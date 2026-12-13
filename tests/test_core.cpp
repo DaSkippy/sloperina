@@ -5,6 +5,9 @@
 #include <cstdio>
 #include <cstring>
 #include <limits>
+#include <ranges>
+#include <span>
+#include <utility>
 #include <variant>
 
 #include "core/alloc.hpp"
@@ -103,6 +106,172 @@ static void test_fixed_string_and_parse() {
   std::array<char, 6> arr{};
   copy_to_array(arr, "abcdefg");
   assert(cstr_view(arr.data(), arr.size()) == "abcde");
+}
+
+// Integers through StringSink are printf's, digit for digit, and a full buffer keeps printf's prefix.
+static void test_sink_numbers() {
+  const auto same = [](std::string_view ours, const char* fmt, auto... args) {
+    std::array<char, 128> want{};
+    std::snprintf(want.data(), want.size(), fmt, args...);
+    if (ours != std::string_view(want.data())) {
+      std::printf("%s: %.*s, printf %s\n", fmt, static_cast<int>(ours.size()), ours.data(), want.data());
+      assert(false);
+    }
+  };
+  const i64 kValues[] = {0, 1, -1, 7, -7, 9, 10, -10, 99, 100, 255, -128, 127, 32767, -32768, 65535,
+                         123456789, -123456789, 2147483647, -2147483647 - 1, 4294967295ll,
+                         std::numeric_limits<i64>::max(), std::numeric_limits<i64>::min()};
+  for (const i64 v : kValues) {
+    for (int w = 0; w <= 22; w += (w < 6 ? 1 : 8)) {
+      FixedString<128> s;
+      const auto fresh = [&]() -> FixedString<128>& {
+        s.clear();
+        return s;
+      };
+      const usize width = static_cast<usize>(w);
+      fresh().cat(v);
+      same(s, "%lld", static_cast<long long>(v));
+      fresh().cat(static_cast<u64>(v));
+      same(s, "%llu", static_cast<unsigned long long>(v));
+      fresh().cat(static_cast<i32>(v));
+      same(s, "%d", static_cast<int>(v));
+      fresh().cat(static_cast<u32>(v));
+      same(s, "%u", static_cast<unsigned>(v));
+      fresh().cat(static_cast<i16>(v), ' ', static_cast<u16>(v), ' ', static_cast<i8>(v), ' ', static_cast<u8>(v));
+      same(s, "%d %u %d %u", static_cast<i16>(v), static_cast<u16>(v), static_cast<i8>(v), static_cast<u8>(v));
+      fresh().cat(Pad{v, width});
+      same(s, "%*lld", w, static_cast<long long>(v));
+      fresh().cat(Pad{v, width, '0'});
+      same(s, "%0*lld", w, static_cast<long long>(v));
+      fresh().cat(Pad{static_cast<i32>(v), width}, '|', Pad{static_cast<u32>(v), width, '0'});
+      same(s, "%*d|%0*u", w, static_cast<int>(v), w, static_cast<unsigned>(v));
+      fresh().cat(Hex{static_cast<u64>(v), width});
+      same(s, "%0*llX", w, static_cast<unsigned long long>(v));
+      fresh().cat(Hex{static_cast<u32>(v), width, false}, ' ', Hex{static_cast<u8>(v)});
+      same(s, "%0*x %X", w, static_cast<unsigned>(v), static_cast<unsigned>(static_cast<u8>(v)));
+      fresh().sink().append_int(static_cast<u32>(v), 2);
+      FixedString<128> bits;
+      for (int b = 31; b >= 0; --b)
+        if (!bits.empty() || b == 0 || (static_cast<u32>(v) >> b & 1u))
+          bits.push_back((static_cast<u32>(v) >> b & 1u) ? '1' : '0');
+      assert(s == bits.view());
+      // a buffer of every size up to the whole text holds its start, and cat says how much it took
+      FixedString<128> whole;
+      whole.cat("v=", Pad{v, width, '0'}, " x=", Hex{static_cast<u64>(v), width}, " end");
+      for (usize cap = 0; cap <= whole.size() + 2; ++cap) {
+        std::array<char, 130> small{};
+        small.fill('#');
+        StringSink sink(std::span<char>(small.data(), cap));
+        const usize n = sink.cat("v=", Pad{v, width, '0'}, " x=", Hex{static_cast<u64>(v), width}, " end");
+        const usize fits = cap == 0 ? 0 : std::min(cap - 1, whole.size());
+        assert(n == fits && sink.size() == fits);
+        assert(sink.view() == sv_slice(whole.view(), 0, fits));
+        assert(cap == 0 || small[fits] == '\0');
+        assert(small[cap] == '#');
+      }
+    }
+  }
+  {
+    FixedString<16> z;
+    z.sink().append_int(35u, 36);
+    z.sink().append_int(-71, 36);
+    assert(z == "z-1z");
+  }
+  // the same at compile time
+  constexpr auto text = [] {
+    FixedString<48> s;
+    s.cat("a", -42, ' ', Hex{0xBEEFu, 6}, ' ', Pad{-7, 4, '0'}, ' ', Fixed{2.5, 1}, 'z');
+    return s;
+  }();
+  static_assert(text.view() == "a-42 00BEEF -007 2.5z");
+}
+
+// FixedVec: what a full one does, removal in order, and that it is a plain contiguous range.
+static void test_fixed_vec() {
+  struct P {
+    int a = 0;
+    int b = 0;
+    constexpr bool operator==(const P&) const noexcept = default;
+  };
+  using V = FixedVec<P, 4>;
+  static_assert(std::is_trivially_destructible_v<V> && std::is_trivially_copyable_v<V>);
+  static_assert(std::ranges::contiguous_range<V> && std::ranges::sized_range<V>);
+  static_assert(std::convertible_to<V&, std::span<P>> && std::convertible_to<const V&, std::span<const P>>);
+  static_assert(!std::convertible_to<const V&, std::span<P>>);
+  // an empty one is all zero bytes, so a constinit global of it stays in .bss
+  {
+    constexpr V kEmpty{};
+    std::array<u8, sizeof(V)> zero{};
+    assert(std::memcmp(&kEmpty, zero.data(), sizeof(V)) == 0);
+  }
+
+  V v;
+  assert(v.empty() && !v.full() && v.capacity() == 4 && v.begin() == v.end());
+  assert((v.push_back({1, 10}) && v.emplace_back(2, 20) != nullptr && v.push_back(P{3, 30})));
+  P* last = v.emplace_back(4, 40);
+  assert(last == &v.back() && v.full() && v.size() == 4);
+  // full: nothing is added and nothing changes
+  assert((!v.push_back({5, 50}) && v.emplace_back(5, 50) == nullptr));
+  assert((v.size() == 4 && v.front() == P{1, 10} && v.back() == P{4, 40}));
+  assert(!v.resize(5) && v.size() == 4);
+
+  const std::span<const P> view = v;
+  assert(view.size() == 4 && view.data() == v.data() && v.span().data() == v.data());
+  int sum = 0;
+  for (const P& p : v)
+    sum += p.b;
+  assert(sum == 100);
+  assert((std::ranges::contains(v, P{3, 30}) && !std::ranges::contains(v, P{3, 31})));
+  assert(std::ranges::find(v, 2, &P::a) == v.begin() + 1);
+  assert((v.find([](const P& p) { return p.b == 30; }) == &v[2]));
+  assert((std::as_const(v).find([](const P& p) { return p.b == 99; }) == nullptr));
+
+  v.remove_at(1);  // order kept
+  assert(v.size() == 3 && v[0].a == 1 && v[1].a == 3 && v[2].a == 4);
+  v.remove_at(7);  // out of range: nothing
+  assert(v.size() == 3);
+  assert((v.erase_if([](const P& p) { return p.a != 3; }) == 2 && v.size() == 1 && v[0] == P{3, 30}));
+  assert((v.erase_if([](const P&) { return false; }) == 0));
+  v.pop_back();
+  v.pop_back();  // empty: nothing
+  assert(v.empty());
+
+  // resize: new elements are value-initialized, even over ones dropped earlier
+  v.push_back({7, 70});
+  v.push_back({8, 80});
+  v.truncate(1);
+  v.truncate(3);  // never grows
+  assert(v.size() == 1);
+  assert((v.resize(3) && v.size() == 3 && v[0] == P{7, 70} && v[1] == P{} && v[2] == P{}));
+  assert(v.resize(0) && v.empty());
+
+  // insert_evict_front: the oldest goes when full
+  for (int i = 1; i <= 6; ++i)
+    assert((v.insert_evict_front({i, 0}).a == i));
+  assert(v.size() == 4 && v.front().a == 3 && v.back().a == 6);
+
+  V w;
+  w.push_back({9, 9});
+  v.assign_active(w);
+  assert((v.size() == 1 && v[0] == P{9, 9}));
+  v.clear();
+  assert(v.empty() && v.span().empty());
+
+  // all of it at compile time
+  constexpr int kSum = [] {
+    FixedVec<int, 3> c;
+    c.push_back(1);
+    c.push_back(2);
+    c.emplace_back(3);
+    c.push_back(4);
+    c.remove_at(0);
+    c.resize(3);
+    int total = 0;
+    for (const int x : c)
+      total += x;
+    return total * 10 + static_cast<int>(c.size());
+  }();
+  static_assert(kSum == 53);
 }
 
 static void test_containers() {
@@ -283,7 +452,7 @@ static void test_cpp23_refactors() {
   assert(vec.emplace_back(20) != nullptr);
   assert(vec.front() == 10 && vec.back() == 20);
 
-  // PT-08: StringSink <charconv> formatting
+  // PT-08: StringSink formatting
   std::array<char, 64> buf{};
   StringSink sink(buf);
   sink.cat("v=", -12345, " hex=0x", Hex{0xABu, 4});
@@ -311,6 +480,8 @@ static void test_cpp23_refactors() {
 int main() {
   test_murmur3();
   test_fixed_string_and_parse();
+  test_sink_numbers();
+  test_fixed_vec();
   test_containers();
   test_allocators();
   test_binary();

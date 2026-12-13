@@ -147,9 +147,9 @@ const ZstdDict* load_dict(u32 id) noexcept {
 }
 
 const ZstdDict* dict_for(u32 id) noexcept {
-  for (usize i = 0; i < g_dict_count; ++i) {
-    if (g_dicts[i].id == id)
-      return &g_dicts[i].dict;
+  for (const LoadedDict& d : std::span(g_dicts).first(g_dict_count)) {
+    if (d.id == id)
+      return &d.dict;
   }
   return load_dict(id);
 }

@@ -48,11 +48,9 @@ make test
 isn't Switch-only, plus the fakes in `tests/fakes/`: file system, memory, input, svc). The tests compile with
 `-std=c++23 -Wall -Wextra -Werror`.
 
-They need GCC 13 or newer. The devkitA64 image's host GCC is older, so with Docker run them in a `gcc` image:
-
-```
-docker run --rm -u "$(id -u):$(id -g)" -v "$PWD":/src -w /src gcc:14 make test
-```
+They need GCC 13 or newer. The devkitA64 image's host GCC is older, so `./docker-make test` runs them in a pinned
+`gcc:13` image, as CI does. Run it on its own (not with `dist` in the same command); after switching host compilers,
+delete `obj/host_lib`, `obj/host_syntax` and `obj/tests`, which Make doesn't rebuild for a new compiler.
 
 The suites, one per file: `test_core` (strings, containers, math), `test_memory` (memory checks, pointer chains),
 `test_gamedata` (GameData fields), `test_settings` (settings.ini round trip and the move from `sd:/ootgz`, the menu
@@ -69,8 +67,8 @@ memfile save and load phases), `test_views` (the shared overlay lists, hitbox se
 `test_watches` (the watches' values, the jump height's pointer chain, `watch_list`, the box, locks). They model the
 game; none of them runs it.
 
-`make nativepreview` renders a menu panel to `obj/host/nativepreview.ppm` on the PC, to check drawing without the
-game.
+`make nativepreview` writes a PC preview of a sample frame to `obj/host/nativepreview.ppm`. It draws with a layout
+of its own, not the module's drawing code ([NATIVE_UI.md](NATIVE_UI.md#status)).
 
 ## Layout
 
