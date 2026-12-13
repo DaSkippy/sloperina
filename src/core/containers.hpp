@@ -9,7 +9,10 @@
 
 namespace gz {
 
-// Fixed-capacity vector (zero heap allocation, trivially usable in .bss / stack).
+// Fixed-capacity vector (zero heap allocation, trivially usable in .bss / stack): an array and a
+// count, all zero when empty. A contiguous range, so it converts to std::span and works with
+// range-for and std::ranges algorithms. Adding to a full one fails (push_back false, emplace_back
+// nullptr) and changes nothing.
 template <typename T, usize Capacity>
   requires std::is_trivially_destructible_v<T>
 class FixedVec {
@@ -69,6 +72,17 @@ class FixedVec {
       count_ = n;
   }
 
+  // Makes the size n: drops the elements from index n on, or appends value-initialized ones.
+  // False (and nothing changed) when n is over the capacity.
+  constexpr bool resize(usize n) noexcept {
+    if (n > Capacity)
+      return false;
+    for (usize i = count_; i < n; ++i)
+      data_[i] = T{};
+    count_ = n;
+    return true;
+  }
+
   // Removes every element matching `pred` (order preserved); returns how many were removed.
   template <typename Pred>
   constexpr usize erase_if(Pred pred) noexcept {
@@ -116,6 +130,9 @@ class FixedVec {
 
   constexpr T& operator[](usize i) noexcept { return data_[i]; }
   constexpr const T& operator[](usize i) const noexcept { return data_[i]; }
+
+  constexpr T* data() noexcept { return data_.data(); }
+  constexpr const T* data() const noexcept { return data_.data(); }
 
   constexpr T* begin() noexcept { return data_.data(); }
   constexpr T* end() noexcept { return data_.data() + count_; }
