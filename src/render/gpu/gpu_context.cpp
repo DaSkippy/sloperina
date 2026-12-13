@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cstring>
 #include <optional>
 #include <utility>
@@ -64,7 +65,7 @@ bool make_pool(NvnMemoryPool* pool, void* mem, usize size, int flags) noexcept {
 
 
 void write_element(u8* dst, const Quad& q) noexcept {
-  f32 e[kElementWords]{};
+  std::array<f32, kElementWords> e{};
   e[0] = q.custom_xform ? q.m00 : 1.0f;
   e[1] = q.custom_xform ? q.m01 : 0.0f;
   e[2] = q.m02;
@@ -93,7 +94,7 @@ void write_element(u8* dst, const Quad& q) noexcept {
   }
   e[40] = 1.0f;
   e[43] = 1.0f;
-  std::memcpy(dst, e, sizeof(e));
+  std::memcpy(dst, e.data(), sizeof(e));
 }
 
 void ensure_ctrl_textures() noexcept {
@@ -144,8 +145,8 @@ namespace {
 // Shader code pool + NVN programs.
 bool init_shader_programs(NvnDevice* device, const UiShaderProgram* p_solid,
                           const UiShaderProgram* p_tex) noexcept {
-  const UiShaderProgram* progs[2] = {p_solid, p_tex};
-  usize code_off[2][2]{};
+  const std::array<const UiShaderProgram*, 2> progs = {p_solid, p_tex};
+  std::array<std::array<usize, 2>, 2> code_off{};
   usize code_total = 0;
   for (int i = 0; i < 2; ++i) {
     code_total = round_up(code_total, kCodeAlign);
@@ -171,11 +172,11 @@ bool init_shader_programs(NvnDevice* device, const UiShaderProgram* p_solid,
                 progs[i]->vertex.code_size);
     std::memcpy(g_code_mem.data() + code_off[i][1], progs[i]->fragment.code,
                 progs[i]->fragment.code_size);
-    const ShaderData sd[2] = {
+    const std::array<ShaderData, 2> sd = {{
         {code_gpu + code_off[i][0], progs[i]->vertex.control},
         {code_gpu + code_off[i][1], progs[i]->fragment.control},
-    };
-    if (!g.program_init(&g_programs[i], device) || !g.program_set_shaders(&g_programs[i], 2, sd)) {
+    }};
+    if (!g.program_init(&g_programs[i], device) || !g.program_set_shaders(&g_programs[i], 2, sd.data())) {
       g_failed = true;
       platform::log_raw("gpu_ui: nvnProgramSetShaders failed");
       return false;
@@ -224,9 +225,9 @@ bool init_data_pool(AtlasInit& ai) noexcept {
   g_off_elements = at; at += kSlots * kMaxQuads * kElementSize;
   g_off_staging = at; at += kAtlasStride * static_cast<usize>(kAtlasH);
   g_off_icon_staging = at; at += kSlots * static_cast<usize>(kIconSizePx * kIconSizePx * 4);
-  at = round_up(at, atlas_align > kPage ? atlas_align : kPage);
+  at = round_up(at, std::max(kPage, atlas_align));
   g_off_atlas = at; at += atlas_size;
-  at = round_up(at, icon_atlas_align > kPage ? icon_atlas_align : kPage);
+  at = round_up(at, std::max(kPage, icon_atlas_align));
   g_off_icon_atlas = at; at += icon_atlas_size;
   const usize data_size = round_up(at, kPage);
 
@@ -244,16 +245,16 @@ bool init_data_pool(AtlasInit& ai) noexcept {
               kSlots * static_cast<usize>(kIconSizePx * kIconSizePx * 4));
   g_data_gpu = g.pool.address(&g_data_pool);
 
-  static constexpr f32 kCorners[8] = {0, 0, 1, 0, 0, 1, 1, 1};
-  std::memcpy(g_data_mem.data() + g_off_vertices, kCorners, sizeof(kCorners));
-  f32 mat[16] = {1, 1, 1, 1, 0, 0, 0, 0, 1, 1};
+  static constexpr std::array<f32, 8> kCorners = {0, 0, 1, 0, 0, 1, 1, 1};
+  std::memcpy(g_data_mem.data() + g_off_vertices, kCorners.data(), sizeof(kCorners));
+  std::array<f32, 16> mat = {1, 1, 1, 1, 0, 0, 0, 0, 1, 1};
   const u32 discard_clear = 0x2u;
-  std::memcpy(&mat[10], &discard_clear, 4);
-  std::memcpy(g_data_mem.data() + g_off_material, mat, sizeof(mat));
+  mat[10] = std::bit_cast<f32>(discard_clear);
+  std::memcpy(g_data_mem.data() + g_off_material, mat.data(), sizeof(mat));
   // The Link mask (the layer, sampled as 1, 1, 1, R) to its opposite's alpha: discarded on him.
-  f32 mask[16] = {0, 0, 0, -1, 1, 1, 1, 1, 1, 1};
-  std::memcpy(&mask[10], &discard_clear, 4);
-  std::memcpy(g_data_mem.data() + g_off_mask, mask, sizeof(mask));
+  std::array<f32, 16> mask = {0, 0, 0, -1, 1, 1, 1, 1, 1, 1};
+  mask[10] = std::bit_cast<f32>(discard_clear);
+  std::memcpy(g_data_mem.data() + g_off_mask, mask.data(), sizeof(mask));
 
   g.tb_storage(&ai.tb, &g_data_pool, static_cast<isize>(g_off_atlas));
   g.tb_storage(&ai.icon_tb, &g_data_pool, static_cast<isize>(g_off_icon_atlas));
@@ -306,8 +307,8 @@ void init_pipeline_states() noexcept {
   g.depth_test(&g_depth, false);
   g.depth_write(&g_depth, false);
   if (g_depth_usable) {
-    NvnObj* states[3] = {&g_depth_tested, &g_depth_beyond, &g_depth_far};
-    static constexpr int kFuncs[3] = {kDepthFuncLequal, kDepthFuncLess, kDepthFuncAlways};
+    const std::array<NvnObj*, 3> states = {&g_depth_tested, &g_depth_beyond, &g_depth_far};
+    static constexpr std::array<int, 3> kFuncs = {kDepthFuncLequal, kDepthFuncLess, kDepthFuncAlways};
     for (int i = 0; i < 3; ++i) {
       g.depth_defaults(states[i]);
       g.depth_test(states[i], true);
@@ -379,9 +380,7 @@ bool make_layer(i32 w, i32 h) noexcept {
   g.tb_size(&tb, w, h);
   g.tb_levels(&tb, 1);
   g.tb_flags(&tb, kTextureCompressible);
-  usize align = g.tb_storage_align(&tb);
-  if (align < kPage)
-    align = kPage;
+  const usize align = std::max(g.tb_storage_align(&tb), kPage);
   const usize size = round_up(g.tb_storage_size(&tb), align);
   g_layer_mem = GameBuf::alloc(size, align);
   if (!g_layer_mem ||
@@ -553,8 +552,8 @@ void bind_frame(NvnCommandBuffer* cmd, usize view_at) noexcept {
   g.cmd_multisample(cmd, &g_multisample);
   g.cmd_polygon(cmd, &g_polygon);
   g.cmd_depth(cmd, &g_depth);
-  g.cmd_attribs(cmd, 2, g_attribs);
-  g.cmd_streams(cmd, 1, g_streams);
+  g.cmd_attribs(cmd, 2, g_attribs.data());
+  g.cmd_streams(cmd, 1, g_streams.data());
   g.cmd_vertex_buffer(cmd, 0, g_data_gpu + g_off_vertices, 32);
   g.cmd_uniform(cmd, kStageVertex, 1, g_data_gpu + view_at, kUniformSize);
   g.cmd_uniform(cmd, kStageVertex, 2, g_data_gpu + g_off_shadow, 64);
@@ -644,13 +643,13 @@ void plane_z(Quad& q, const std::array<f32, 3>& p, f32 sw, f32 sh) noexcept {
 
 // Binds the layer and the scene depth as targets, cleared to transparent.
 void target_layer(LayerPass& pass) noexcept {
-  static constexpr f32 kClear[4] = {0, 0, 0, 0};
+  static constexpr std::array<f32, 4> kClear = {0, 0, 0, 0};
   auto* layer_target = reinterpret_cast<NvnTexture*>(&g_layer);
   g.cmd_targets(pass.cmd, 1, &layer_target, nullptr, g_frame_depth, nullptr);
   g.cmd_viewport(pass.cmd, 0, 0, g_layer_w, g_layer_h);
   g.cmd_scissor(pass.cmd, 0, 0, g_layer_w, g_layer_h);
   g.cmd_depth_range(pass.cmd, 0.0f, 1.0f);
-  g.cmd_clear_colour(pass.cmd, 0, kClear, kClearAllChannels);
+  g.cmd_clear_colour(pass.cmd, 0, kClear.data(), kClearAllChannels);
   if (pass.clear_depth) {
     g.cmd_clear_depth(pass.cmd, 1.0f, true, 0, 0);
     pass.clear_depth = false;
@@ -752,11 +751,11 @@ void record_quad_draws(NvnCommandBuffer* cmd, const GpuTarget& tgt, usize slot) 
   const i32 vy = lower_left ? tgt.tex_h - tgt.area.y - tgt.area.h : tgt.area.y;
   const f32 sw = static_cast<f32>(tex_w);
   const f32 sh = static_cast<f32>(tex_h);
-  const f32 view[16] = {2.0f / sw, 0, 0, 0, 0, -2.0f / sh, 0, 0, 0, 0, 1, 0, -1, 1, 0, 1};
+  const std::array<f32, 16> view = {2.0f / sw, 0, 0, 0, 0, -2.0f / sh, 0, 0, 0, 0, 1, 0, -1, 1, 0, 1};
   const usize view_at = g_off_view + slot * kUniformSize;
-  std::memcpy(g_data_mem.data() + view_at, view, sizeof(view));
+  std::memcpy(g_data_mem.data() + view_at, view.data(), sizeof(view));
   const usize world_at = g_off_world + slot * kUniformSize;
-  std::memcpy(g_data_mem.data() + world_at, g_world, sizeof(g_world));
+  std::memcpy(g_data_mem.data() + world_at, g_world.data(), sizeof(g_world));
 
   const usize elems_base = g_off_elements + slot * kMaxQuads * kElementSize;
   for (usize i = 0; i < g_n_quads; ++i)
@@ -765,10 +764,10 @@ void record_quad_draws(NvnCommandBuffer* cmd, const GpuTarget& tgt, usize slot) 
   const usize materials = g_off_materials + slot * kMaxMaterials * kUniformSize;
   for (usize m = 0; m < g_n_mappings; ++m) {
     const GpuColor b = g_mappings[m].black, w = g_mappings[m].white;
-    f32 words[16] = {w.r - b.r, w.g - b.g, w.b - b.b, w.a - b.a, b.r, b.g, b.b, b.a, 1, 1};
+    std::array<f32, 16> words = {w.r - b.r, w.g - b.g, w.b - b.b, w.a - b.a, b.r, b.g, b.b, b.a, 1, 1};
     const u32 discard_clear = 0x2u;
-    std::memcpy(&words[10], &discard_clear, 4);
-    std::memcpy(g_data_mem.data() + materials + m * kUniformSize, words, sizeof(words));
+    words[10] = std::bit_cast<f32>(discard_clear);
+    std::memcpy(g_data_mem.data() + materials + m * kUniformSize, words.data(), sizeof(words));
   }
 
   g.cmd_render_enable(cmd, true);

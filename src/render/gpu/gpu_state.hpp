@@ -172,7 +172,7 @@ inline constinit std::atomic<bool> g_failed{false};
 
 inline constinit NvnMemoryPool g_code_pool{};
 inline constinit GameBuf g_code_mem{};
-inline constinit NvnProgram g_programs[2]{};
+inline constinit std::array<NvnProgram, 2> g_programs{};
 
 inline constinit NvnMemoryPool g_data_pool{};
 inline constinit GameBuf g_data_mem{};
@@ -201,9 +201,9 @@ inline constinit int g_our_tex_id = 0;
 inline constinit int g_our_smp_id = 0;
 inline constinit NvnMemoryPool g_ctrl_pool{};
 // The game's pictures (game_image.hpp's shared batch: the controllers first), by shared index.
-inline constinit NvnObj g_ctrl_tex[kSharedPics]{};
-inline constinit NvnHandle g_ctrl_handle[kSharedPics]{};
-inline constinit bool g_ctrl_ok[kSharedPics]{};
+inline constinit std::array<NvnObj, kSharedPics> g_ctrl_tex{};
+inline constinit std::array<NvnHandle, kSharedPics> g_ctrl_handle{};
+inline constinit std::array<bool, kSharedPics> g_ctrl_ok{};
 inline constinit bool g_ctrl_init_tried = false;
 inline constinit bool g_descriptors_dirty = true;
 inline constinit std::array<bool, kIconAtlasSlots> g_icon_uploaded{};
@@ -215,8 +215,8 @@ inline constinit NvnObj g_channels{};
 inline constinit NvnObj g_multisample{};
 inline constinit NvnObj g_polygon{};
 inline constinit NvnObj g_depth{};
-inline constinit NvnVertexAttribState g_attribs[2]{};
-inline constinit NvnVertexStreamState g_streams[1]{};
+inline constinit std::array<NvnVertexAttribState, 2> g_attribs{};
+inline constinit std::array<NvnVertexStreamState, 1> g_streams{};
 
 // gz's glyph map: 2048 hash slots (a power of two), filled to 3/4 at most.
 inline constexpr usize kAtlasSlots = 2048;
@@ -264,7 +264,7 @@ inline constinit std::array<GpuColor, kLayerColours> g_layer_colours{};
 inline constinit std::array<bool, kLayerColours> g_layer_scene{};
 inline constinit std::optional<OverlayLinkBox> g_frame_link{};
 inline constinit usize g_n_layer_colours = 0;
-inline constinit f32 g_world[16]{};  // world points to clip space, column-major
+inline constinit std::array<f32, 16> g_world{};  // world points to clip space, column-major
 inline constexpr f32 kFaceNearer = 0.05f;  // units a face is tested nearer than it is
 inline constexpr u8 kTexSlotLayer = 5;
 // A game picture's texture slot (and id after g_our_tex_id): the controllers 2..4, the rest from 6.
