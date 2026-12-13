@@ -1973,8 +1973,8 @@ bool MemfileFeature::remote_memfile(std::string_view args, StringSink& out) noex
     out.cat("ok");
     return true;
   }
-  const std::pair<std::string_view, bool*> toggles[] = {
-      {"fast", &fast_reload_}, {"session", &session_}, {"actors", &actors_}};
+  const std::array<std::pair<std::string_view, bool*>, 3> toggles = {{
+      {"fast", &fast_reload_}, {"session", &session_}, {"actors", &actors_}}};
   for (const auto& [key, flag] : toggles) {
     if (sub != key)
       continue;
