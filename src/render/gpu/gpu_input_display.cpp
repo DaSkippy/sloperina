@@ -165,15 +165,15 @@ struct MiniPaintArg {
 };
 
 f32 mini_box_sdf(f32 px, f32 py, f32 w, f32 h) noexcept {
-  const f32 r = (w < h ? w : h) * 0.5f;
+  const f32 r = std::min(h, w) * 0.5f;
   const f32 ax = px - w * 0.5f;
   const f32 ay = py - h * 0.5f;
   const f32 qx = (ax < 0.0f ? -ax : ax) - (w * 0.5f - r);
   const f32 qy = (ay < 0.0f ? -ay : ay) - (h * 0.5f - r);
-  const f32 ox = qx > 0.0f ? qx : 0.0f;
-  const f32 oy = qy > 0.0f ? qy : 0.0f;
-  const f32 in = qx > qy ? qx : qy;
-  return fast_sqrtf(ox * ox + oy * oy) + (in < 0.0f ? in : 0.0f) - r;
+  const f32 ox = std::max(0.0f, qx);
+  const f32 oy = std::max(0.0f, qy);
+  const f32 in = std::max(qy, qx);
+  return fast_sqrtf(ox * ox + oy * oy) + std::min(0.0f, in) - r;
 }
 
 void paint_mini_shape(u8* base, i32 ax, i32 ay, i32 w, i32 h, const void* arg) noexcept {
@@ -193,9 +193,9 @@ void paint_mini_shape(u8* base, i32 ax, i32 ay, i32 w, i32 h, const void* arg) n
       const f32 down = ady - arm_w * 0.5f;
       const f32 along_x = adx - fw * 0.5f;
       const f32 along_y = ady - fh * 0.5f;
-      const f32 bar_v = across > along_y ? across : along_y;
-      const f32 bar_h = down > along_x ? down : along_x;
-      d = bar_v < bar_h ? bar_v : bar_h;
+      const f32 bar_v = std::max(along_y, across);
+      const f32 bar_h = std::max(along_x, down);
+      d = std::min(bar_h, bar_v);
     } else {
       d = mini_box_sdf(px, py, fw, fh);
     }
@@ -214,8 +214,8 @@ i32 stick_percent(i32 raw) noexcept {
   return p;
 }
 
-constinit f32 g_stick_press_amt[2]{};
-constinit u64 g_stick_press_last[2]{};
+constinit std::array<f32, 2> g_stick_press_amt{};
+constinit std::array<u64, 2> g_stick_press_last{};
 
 f32 stick_pressed_ease(int s, bool clicked) noexcept {
   const u64 now = platform::monotonic_ms();
@@ -231,9 +231,7 @@ f32 stick_pressed_ease(int s, bool clicked) noexcept {
 
 void draw_mini_shape(int kind, bool filled, f32 ox, f32 oy, f32 x0, f32 y0, f32 x1, f32 y1,
                      f32 sc, GpuColor col, bool shadow) noexcept {
-  i32 line = static_cast<i32>(1.1f * sc + 0.5f);
-  if (line < 1) line = 1;
-  if (line > 15) line = 15;
+  const i32 line = std::clamp(static_cast<i32>(1.1f * sc + 0.5f), 1, 15);
   const i32 w = static_cast<i32>((x1 - x0 + 1.0f) * sc + 0.5f);
   const i32 h = static_cast<i32>((y1 - y0 + 1.0f) * sc + 0.5f);
   if (w < 2 || h < 2)
@@ -290,7 +288,7 @@ f32 input_display_scale(const InputDisplayFrame& pad, f32 fp_px) noexcept {
                           ? 0.50f
                           : (pad.size == InputDisplaySize::Medium ? 0.75f : 1.00f);
   const f32 sc = fp_px * sz_mult;
-  return sc > 1.0f ? sc : 1.0f;  // never below one screen pixel a font pixel
+  return std::max(1.0f, sc);  // never below one screen pixel a font pixel
 }
 
 void measure_input_display_gpu(const InputDisplayFrame& pad, f32 fp_px, f32& out_w, f32& out_h) noexcept {
@@ -314,7 +312,7 @@ void measure_input_display_gpu(const InputDisplayFrame& pad, f32 fp_px, f32& out
       }
       rows = 1;
     }
-    cols = cols > kMinPanelCols ? cols : kMinPanelCols;
+    cols = std::max(kMinPanelCols, cols);
     out_w = static_cast<f32>(((cols + 2) * static_cast<i32>(kInputCellW) * su + kScaleOne - 1) / kScaleOne);
     if (pad.show_background)
       out_w += static_cast<f32>(static_cast<i32>(32.0f * sc + 0.999f));
@@ -363,7 +361,7 @@ struct InputCtx {
   int dev;
   bool have_pic;
   f32 ix, iy, iw;      // gz's grid: its left, top and width
-  i32 sticks[4];       // lx, ly, rx, ry in -100..100 (0 when the stick is hidden)
+  std::array<i32, 4> sticks;  // lx, ly, rx, ry in -100..100 (0 when the stick is hidden)
   i32 em, gem;         // text / glyph pixel sizes
   bool shadow;
 };
@@ -387,10 +385,10 @@ struct BandBox {
 constexpr BandBox compute_band_box() noexcept {
   BandBox b{1e9f, 1e9f, -1e9f, -1e9f};
   for (const auto& q : kProLBand) {
-    if (q.x < b.x0) b.x0 = q.x;
-    if (q.x > b.x1) b.x1 = q.x;
-    if (q.y < b.y0) b.y0 = q.y;
-    if (q.y > b.y1) b.y1 = q.y;
+    b.x0 = std::min(b.x0, q.x);
+    b.x1 = std::max(b.x1, q.x);
+    b.y0 = std::min(b.y0, q.y);
+    b.y1 = std::max(b.y1, q.y);
   }
   return b;
 }
@@ -469,9 +467,9 @@ void draw_minimal_buttons(const InputCtx& c, f32 ox, f32 oy, GpuColor line_col,
 void draw_minimal_sticks(const InputCtx& c, f32 ox, f32 oy, GpuColor line_col,
                          GpuColor lit_col) noexcept {
   const f32 sc = c.sc;
-  constexpr f32 kStickX[2] = {62.0f, 90.0f};
+  constexpr std::array<f32, 2> kStickX = {62.0f, 90.0f};
   constexpr f32 kStickY = 19.0f, kStickR = 10.0f, kDot = 3.0f;
-  constexpr u32 kClickBit[2] = {btn::L3, btn::R3};
+  constexpr std::array<u32, 2> kClickBit = {btn::L3, btn::R3};
   for (int k = 0; k < 2; ++k) {
     const f32 cx = kStickX[k];
     if ((c.pad.buttons & kClickBit[k]) != 0) {
@@ -497,10 +495,10 @@ void draw_minimal_readouts(const InputCtx& c, f32 ox, f32 oy, f32 grid_w) noexce
   const f32 gap = static_cast<f32>(em) * 0.45f;
   const f32 lw = measure_text("L", FontFace::Regular, em);
   const f32 rw = measure_text("R", FontFace::Regular, em);
-  const f32 label_w = lw > rw ? lw : rw;
+  const f32 label_w = std::max(rw, lw);
   const f32 total_w = label_w + 2.0f * (gap + slot_w);
   const f32 grid_right = ox + grid_w;
-  const bool show_s[2] = {c.pad.show_lstick, c.pad.show_rstick};
+  const std::array<bool, 2> show_s = {c.pad.show_lstick, c.pad.show_rstick};
   for (int s = 0; s < 2; ++s) {
     if (!show_s[s]) continue;
     const f32 left = s ? (grid_right - total_w) : ox;
@@ -519,7 +517,7 @@ void draw_input_minimal(const InputCtx& c) noexcept {
   const f32 sc = c.sc;
   const f32 grid_w = 19.0f * kInputCellW * sc;
   f32 ox = c.ix + (c.iw - grid_w) * 0.5f;
-  if (ox < c.ix + kInputCellW * sc) ox = c.ix + kInputCellW * sc;
+  ox = std::max(ox, c.ix + kInputCellW * sc);
   const f32 oy = c.iy + kInputTextTop * sc;
   const GpuColor line_col = rgb_to_gpu(kNormalRgb, 0.90f);
   const GpuColor lit_col = rgb_to_gpu(kNormalRgb, 1.00f);
@@ -536,7 +534,7 @@ void draw_pic_sticks(const InputCtx& c, const PicView& v) noexcept {
   const CtrlPictureGeom& geom = v.geom;
   const f32 k = v.k;
   const int dev = c.dev;
-  constexpr u32 kClickBit[2] = {btn::L3, btn::R3};
+  constexpr std::array<u32, 2> kClickBit = {btn::L3, btn::R3};
   for (int s = 0; s < 2; ++s) {
     const f32 press = stick_pressed_ease(s, (c.pad.buttons & kClickBit[s]) != 0);
     const i32 tx = c.sticks[2 * s];
@@ -564,7 +562,7 @@ void draw_pic_sticks(const InputCtx& c, const PicView& v) noexcept {
       const f32 sx1 = cx + half / (k * scale);
       const f32 sy0 = cy + (top - my) / (k * scale);
       const f32 sy1 = cy + (top + h - my) / (k * scale);
-      const f32 st[4] = {sx0 / kCtrlPicW, sy0 / kCtrlPicH, sx1 / kCtrlPicW, sy1 / kCtrlPicH};
+      const std::array<f32, 4> st = {sx0 / kCtrlPicW, sy0 / kCtrlPicH, sx1 / kCtrlPicW, sy1 / kCtrlPicH};
       push_ctrl_image(dev, mx - half, top, 2.0f * half, h, st,
                       GpuColor{shade, shade, shade, 1.0f});
     }
@@ -583,14 +581,14 @@ void draw_pic_sticks(const InputCtx& c, const PicView& v) noexcept {
 
 void light_pic_spot(const PicView& v, CtrlSpot sp) noexcept {
   const f32 r = static_cast<f32>(sp.r) * v.k;
-  draw_disc(v.on_x(static_cast<f32>(sp.x)), v.on_y(static_cast<f32>(sp.y)), r < 1.5f ? 1.5f : r,
+  draw_disc(v.on_x(static_cast<f32>(sp.x)), v.on_y(static_cast<f32>(sp.y)), std::max(r, 1.5f),
             rgb_to_gpu(kNormalRgb, kHeldAlpha));
 }
 
 void draw_pic_dpad(const InputCtx& c, const PicView& v) noexcept {
   const CtrlPictureGeom& geom = v.geom;
   const f32 k = v.k;
-  constexpr u32 kDpadBits[4] = {btn::DUp, btn::DDown, btn::DLeft, btn::DRight};
+  constexpr std::array<u32, 4> kDpadBits = {btn::DUp, btn::DDown, btn::DLeft, btn::DRight};
   for (int dir = 0; dir < 4; ++dir) {
     if ((c.pad.buttons & kDpadBits[dir]) == 0) continue;
     if (geom.cross) {
@@ -666,7 +664,7 @@ void draw_pic_shoulders(const InputCtx& c, const PicView& v) noexcept {
 void draw_pic_buttons(const InputCtx& c, const PicView& v) noexcept {
   const CtrlPictureGeom& geom = v.geom;
   const u32 buttons = c.pad.buttons;
-  constexpr u32 kAbxyBits[4] = {btn::A, btn::B, btn::X, btn::Y};
+  constexpr std::array<u32, 4> kAbxyBits = {btn::A, btn::B, btn::X, btn::Y};
   for (int i = 0; i < 4; ++i) {
     if ((buttons & kAbxyBits[i]) != 0)
       light_pic_spot(v, geom.abxy[i]);
@@ -686,13 +684,13 @@ void draw_pic_readouts(const InputCtx& c, const PicView& v, f32 readouts_top) no
                                     game_font_ascent(FontFace::Regular, em) / 2);
   const f32 widest = measure_text("-100, -100", FontFace::Regular, em);
   const f32 gap = static_cast<f32>(em) * 1.2f;
-  f32 at[2] = {v.on_x(geom.stick_x[0]), v.on_x(geom.stick_x[1])};
+  std::array<f32, 2> at = {v.on_x(geom.stick_x[0]), v.on_x(geom.stick_x[1])};
   if (c.pad.show_lstick && c.pad.show_rstick && at[1] - at[0] < widest + gap) {
     const f32 mid = v.on_x(static_cast<f32>(geom.crop[0] + geom.crop[2]) * 0.5f);
     at[0] = mid - (widest + gap) * 0.5f;
     at[1] = mid + (widest + gap) * 0.5f;
   }
-  const bool show_s[2] = {c.pad.show_lstick, c.pad.show_rstick};
+  const std::array<bool, 2> show_s = {c.pad.show_lstick, c.pad.show_rstick};
   for (int s = 0; s < 2; ++s) {
     if (!show_s[s]) continue;
     FixedString<16> txt;
@@ -717,13 +715,13 @@ void draw_input_picture(const InputCtx& c, f32 readouts_top) noexcept {
   const f32 area_h = readouts_top - area_y - sc;
   const f32 cw = static_cast<f32>(geom.crop[2] - geom.crop[0]);
   const f32 ch = static_cast<f32>(geom.crop[3] - geom.crop[1]);
-  const f32 k = (area_w / cw < area_h / ch) ? (area_w / cw) : (area_h / ch);
+  const f32 k = std::min(area_h / ch, area_w / cw);
   const f32 px = area_x + (area_w - cw * k) * 0.5f;
   const f32 py = area_y + (area_h - ch * k) * 0.5f;
   const PicView v{geom, k, px, py, area_x, area_w, shoulder_row};
 
   // Base controller picture.
-  const f32 pic_st[4] = {
+  const std::array<f32, 4> pic_st = {
       static_cast<f32>(geom.crop[0]) / kCtrlPicW,
       static_cast<f32>(geom.crop[1]) / kCtrlPicH,
       static_cast<f32>(geom.crop[2]) / kCtrlPicW,
@@ -762,10 +760,10 @@ void draw_fallback_buttons(const InputCtx& c, f32 ox, f32 oy) noexcept {
   if ((pad.buttons & dmask) == 0) {
     draw_centred_glyph(glyph::kDpad, gem * 2, dx, dy, rgb_to_gpu(kNormalRgb, 0.38f), c.shadow);
   } else {
-    constexpr std::pair<u32, u32> kArms[4] = {{btn::DUp, glyph::kDpadUp},
-                                              {btn::DDown, glyph::kDpadDown},
-                                              {btn::DLeft, glyph::kDpadLeft},
-                                              {btn::DRight, glyph::kDpadRight}};
+    constexpr std::array<std::pair<u32, u32>, 4> kArms = {{{btn::DUp, glyph::kDpadUp},
+                                                           {btn::DDown, glyph::kDpadDown},
+                                                           {btn::DLeft, glyph::kDpadLeft},
+                                                           {btn::DRight, glyph::kDpadRight}}};
     for (const auto& [bit, cp] : kArms)
       if (pad.buttons & bit)
         draw_centred_glyph(cp, gem * 2, dx, dy, rgb_to_gpu(kNormalRgb, 1.0f), c.shadow);
@@ -775,7 +773,7 @@ void draw_fallback_buttons(const InputCtx& c, f32 ox, f32 oy) noexcept {
 void draw_fallback_sticks(const InputCtx& c, f32 ox, f32 oy) noexcept {
   const f32 sc = c.sc;
   constexpr f32 kFallbackSticks[2][2] = {{36.0f, 36.0f}, {96.0f, 56.0f}};
-  constexpr u32 kClickBit[2] = {btn::L3, btn::R3};
+  constexpr std::array<u32, 2> kClickBit = {btn::L3, btn::R3};
   for (int k = 0; k < 2; ++k) {
     const f32 cx = kFallbackSticks[k][0], cy = kFallbackSticks[k][1];
     if ((c.pad.buttons & kClickBit[k]) != 0)
@@ -829,7 +827,7 @@ void draw_input_display_at_gpu(const InputDisplayFrame& pad, f32 x, f32 y, f32 b
   const f32 in_w = pad.show_background ? static_cast<f32>(static_cast<i32>(32.0f * band_sc + 0.5f)) : 0.0f;
 
   const i32 em_raw = static_cast<i32>(kInputCellHt * kInputTextFill * sc + 0.5f);
-  const i32 em = em_raw > 7 ? em_raw : 7;
+  const i32 em = std::max(7, em_raw);
   const InputCtx c{
       pad,
       sc,

@@ -97,7 +97,7 @@ bool alloc_atlas_slot(i32 w, i32 h, i32& ax, i32& ay) noexcept {
   ay = y;
   g_atlas_cx = x + w + 1;
   g_atlas_cy = y;
-  g_atlas_row_h = h > row_h ? h : row_h;
+  g_atlas_row_h = std::max(row_h, h);
   u8* staging = g_data_mem.data() + g_off_staging;
   for (i32 r = 0; r <= h; ++r)
     std::memset(staging + static_cast<usize>(y + r) * kAtlasStride + static_cast<usize>(x) * 2u, 0,
@@ -162,7 +162,7 @@ const AtlasEntry* get_or_paint_shape_arg(
   return &e;
 }
 
-void push_ctrl_image(int dev, f32 x, f32 y, f32 w, f32 h, const f32 st[4], GpuColor col) noexcept {
+void push_ctrl_image(int dev, f32 x, f32 y, f32 w, f32 h, const std::array<f32, 4>& st, GpuColor col) noexcept {
   if (dev < 0 || dev > 2 || !g_ctrl_ok[dev] || w <= 0.0f || h <= 0.0f || g_n_quads >= kFrameQuads)
     return;
   Quad& q = g_quads[g_n_quads++];
@@ -180,7 +180,7 @@ bool game_pic_ready(GamePic pic) noexcept {
   return pic != GamePic::None && i < kSharedPics && g_ctrl_ok[i];
 }
 
-void push_game_pic(GamePic pic, f32 x, f32 y, f32 w, f32 h, const f32 crop[4], GpuColor col) noexcept {
+void push_game_pic(GamePic pic, f32 x, f32 y, f32 w, f32 h, const std::array<f32, 4>& crop, GpuColor col) noexcept {
   if (!game_pic_ready(pic) || w <= 0.0f || h <= 0.0f || g_n_quads >= kFrameQuads)
     return;
   const usize i = static_cast<usize>(pic) - 1;
@@ -194,7 +194,7 @@ void push_game_pic(GamePic pic, f32 x, f32 y, f32 w, f32 h, const f32 crop[4], G
   q.tex_slot = pic_tex_slot(i);
 }
 
-void push_game_pic_mapped(GamePic pic, f32 x, f32 y, f32 w, f32 h, const f32 crop[4], GpuColor black,
+void push_game_pic_mapped(GamePic pic, f32 x, f32 y, f32 w, f32 h, const std::array<f32, 4>& crop, GpuColor black,
                           GpuColor white, f32 alpha) noexcept {
   const auto same = [](GpuColor a, GpuColor b) noexcept {
     return a.r == b.r && a.g == b.g && a.b == b.b && a.a == b.a;
@@ -241,7 +241,7 @@ const AtlasEntry* atlas_glyph(const RasterGlyph& rg, bool plain) noexcept {
   if (!rg.bitmap || rg.w <= 0 || rg.h <= 0)
     return nullptr;
   const i32 em = static_cast<i32>((rg.key >> 20) & 0xFFu);
-  const f32 dd = static_cast<f32>(em) / 14.0f > 1.0f ? static_cast<f32>(em) / 14.0f : 1.0f;
+  const f32 dd = std::max(1.0f, static_cast<f32>(em) / 14.0f);
   const i32 d = plain ? 0 : static_cast<i32>(dd + 0.5f);
   const i32 pw = rg.w + d;
   const i32 ph = rg.h + d;
