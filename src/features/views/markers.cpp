@@ -229,8 +229,9 @@ usize markers_format(std::span<const Marker> list, std::span<char> buf) noexcept
   int at = std::snprintf(buf.data(), len,
                          "# sloperinaGZ markers (debug > mark coordinates), one a line:\n"
                          "# <shown 0|1>, <x>, <y>, <z>, <map it was marked in>, <name>\n");
-  for (usize i = 0; i < list.size() && at >= 0 && static_cast<usize>(at) < len; ++i) {
-    const Marker& m = list[i];
+  for (const Marker& m : list) {
+    if (at < 0 || static_cast<usize>(at) >= len)
+      break;
     const auto map = clean<kMarkerMapMax + 1>(m.map.view(), false);
     const auto name = clean<kMarkerNameMax + 1>(m.name.view(), true);
     at += std::snprintf(buf.data() + at, len - static_cast<usize>(at), "%d, %.2f, %.2f, %.2f, %s, %s\n",
@@ -385,8 +386,8 @@ bool MarkersFeature::load_file(platform::IFileSystem& fs) noexcept {
   std::array<Marker, kMarkersMax> read{};
   const usize n = markers_parse({g_io.data(), got}, read);
   g_list.clear();
-  for (usize i = 0; i < n; ++i)
-    (void)g_list.push_back(read[i]);
+  for (const Marker& m : std::span(read).first(n))
+    (void)g_list.push_back(m);
   ++version_;
   saved_version_ = version_;
   return true;
