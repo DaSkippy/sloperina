@@ -1534,23 +1534,24 @@ void InventoryFeature::on_menu(app::MenuBuilder& root) noexcept {
 bool InventoryFeature::remote_give(std::string_view args, StringSink& out) noexcept {
   if (args.empty()) {
     out.cat("err: give <item_name>\n");
-    return true;
+    return false;
   }
   const bool ok = game::pouch_add_now(args, false);
   game::pouch_refresh_ui();
-  out.cat(ok ? "give ok\n" : "give refused\n");
-  return true;
+  out.cat(ok ? "give ok\n" : "err: give refused\n");
+  return ok;
 }
 
 bool InventoryFeature::remote_remove(std::string_view args, StringSink& out) noexcept {
   if (args.empty()) {
     out.cat("err: remove <item_name>\n");
-    return true;
+    return false;
   }
-  (void)game::pouch_remove_now(args);
+  // the game's remove says nothing back: refused only with no pouch to remove from
+  const bool ok = game::pouch_remove_now(args);
   game::pouch_refresh_ui();
-  out.cat("remove ok\n");
-  return true;
+  out.cat(ok ? "remove ok\n" : "err: remove refused\n");
+  return ok;
 }
 
 // "equip shield <actor>": the shield Link wears, at once (debugging).

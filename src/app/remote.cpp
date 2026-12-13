@@ -87,6 +87,18 @@ constexpr std::string_view script_tag(std::string_view text) noexcept {
 }
 static_assert(script_tag("\n# a\nid c0ffee\necho\n") == "c0ffee" && script_tag("echo\nid x") == "-");
 
+// Whether a line of `reply` is an error ("err: ..."), which emit_reply makes an err result.
+constexpr bool has_error_line(std::string_view reply) noexcept {
+  for (usize at = 0; at < reply.size();) {
+    if (sv_slice(reply, at).starts_with("err: "))
+      return true;
+    const usize nl = reply.find('\n', at);
+    at = nl == std::string_view::npos ? reply.size() : nl + 1;
+  }
+  return false;
+}
+static_assert(has_error_line("| a\nerr: b\n") && !has_error_line("ok: err: \n| err: x"));
+
 // `s` starts with the word `w` (case kept), then a space or the end.
 constexpr bool starts_word(std::string_view s, std::string_view w) noexcept {
   return s.starts_with(w) && (s.size() == w.size() || s[w.size()] == ' ' || s[w.size()] == '\t');
@@ -658,8 +670,12 @@ bool RemoteController::dispatch_line(std::string_view raw, StringSink& out) noex
   for (Feature* f : feature_registry()) {
     if (!f)
       continue;
-    if (const FeatureVerb* v = find_verb(f->remote_verbs(), cmd))
-      return (f->*v->run)(args, out);
+    if (const FeatureVerb* v = find_verb(f->remote_verbs(), cmd)) {
+      const usize from = out.size();
+      const bool ok = (f->*v->run)(args, out);
+      // a reply with an error line in it failed, as its result lines say
+      return ok && !has_error_line(sv_slice(out.view(), from));
+    }
   }
   return reply_err(out, "not a command: ", cmd);
 }
