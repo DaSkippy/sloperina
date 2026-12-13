@@ -1868,14 +1868,13 @@ void WatchesFeature::on_settings(app::SettingsVisitor& v) noexcept {
   if (loading)
     list_text.assign(kAbsent);
   v.visit_long_string("watch_list", list_text);
-  std::array<i32, kBuiltinWatchCount> ids{};
+  FixedVec<i32, kBuiltinWatchCount> ids{};
   std::array<bool, kBuiltinWatchCount> hidden{};
-  usize n_ids = 0;
   bool have_list = false;
   if (loading && list_text.view() != kAbsent) {
     have_list = true;
     std::string_view p = list_text.view();
-    while (!p.empty() && p.front() >= '0' && p.front() <= '9' && n_ids < kBuiltinWatchCount) {
+    while (!p.empty() && p.front() >= '0' && p.front() <= '9' && !ids.full()) {
       const i64 id = take_number(p);
       i64 type = 0, hide = 0;
       if (!p.empty() && p.front() == ':') {
@@ -1887,7 +1886,7 @@ void WatchesFeature::on_settings(app::SettingsVisitor& v) noexcept {
         hide = take_number(p);
       }
       if (id < static_cast<i64>(kBuiltinWatchCount)) {
-        ids[n_ids++] = static_cast<i32>(id);
+        (void)ids.push_back(static_cast<i32>(id));
         // reduced by its types' count, as the menu steps it (none: left as it is)
         const i64 n = static_cast<i64>(type_names(static_cast<i32>(id)).size());
         if (n > 0)
@@ -1907,7 +1906,7 @@ void WatchesFeature::on_settings(app::SettingsVisitor& v) noexcept {
       have_list = true;
       for (usize w = 0; w < kBuiltinWatchCount; ++w)
         if (static_cast<u32>(bits) >> w & 1u)
-          ids[n_ids++] = static_cast<i32>(w);
+          (void)ids.push_back(static_cast<i32>(w));
     }
   }
   // labels: read for every id, written for the watches in the list that have one
@@ -1927,16 +1926,15 @@ void WatchesFeature::on_settings(app::SettingsVisitor& v) noexcept {
       }
   }
   if (loading && have_list) {
-    std::array<i32, kBuiltinWatchCount> kept{};
-    usize n_kept = 0;
-    for (usize i = 0; i < n_ids; ++i)
-      if (!actor_bound(ids[i]))  // (kept by files from before they weren't)
-        kept[n_kept++] = ids[i];
+    FixedVec<i32, kBuiltinWatchCount> kept{};
+    for (const i32 id : ids)
+      if (!actor_bound(id))  // (kept by files from before they weren't)
+        (void)kept.push_back(id);
     std::array<FixedString<kWatchLabelMax + 1>, kBuiltinWatchCount> old_labels{};
     for (const WatchEntry& e : store().list)
       if (e.id < kWatchMemory)
         old_labels[static_cast<usize>(e.id)] = e.label;
-    set_list(std::span(kept).first(n_kept));
+    set_list(kept);
     for (WatchEntry& e : store().list) {
       const usize w = static_cast<usize>(e.id);
       e.label = old_labels[w];
