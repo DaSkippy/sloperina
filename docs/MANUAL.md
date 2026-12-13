@@ -948,10 +948,12 @@ with the game held leaves it held for the next one; `run`, or turning **remote c
 
 At most 65,535 bytes a script, and 64 of its lines a frame. Blank lines and lines that start with `#` are skipped.
 
-When there's no `remote/cmd.txt`, sloperinaGZ also takes `sloperinaGZ/remote_cmd.txt` (next to `settings.ini`): it
-reads it, deletes it and runs its lines the same way, but writes nothing until the script has ended, then replaces
-`sloperinaGZ/remote_out.txt` with its answers, `<line number> ok <what happened>` or `... err <why not>`, with no
-frame, no id and no `end` line. A `remote_cmd.txt` over 65,535 bytes is deleted without being run.
+When there's no `remote/cmd.txt`, sloperinaGZ also takes `sloperinaGZ/remote_cmd.txt` (next to `settings.ini`), looking
+for it once a second: it reads it, deletes it and runs its lines the same way, but writes nothing until the script
+has ended, then replaces `sloperinaGZ/remote_out.txt` with its answers, `<line number> ok <what happened>` or `...
+err <why not>`, with no frame, no id and no `end` line (answers over about 8 KB are written as they come, the first
+part replacing the file). A `remote_cmd.txt` that is empty, can't be read or is over 65,535 bytes is deleted without
+being run.
 `tools/remote.py` uses `remote/cmd.txt` only.
 
 ### 2.10 About

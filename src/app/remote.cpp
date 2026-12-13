@@ -965,17 +965,17 @@ void RemoteController::start_script(usize len) noexcept {
   running_ = true;
 }
 
-// Takes remote_cmd.txt if there is one (the direct protocol).
+// Takes remote_cmd.txt if there is one (the direct protocol). One that is empty, too long to run or
+// can't be read is deleted too, so it isn't read again at every look.
 bool RemoteController::load_direct(platform::IFileSystem& fs) noexcept {
   auto n = fs.read_file(kRemoteCmdPath, bytes_of(script_.data(), script_.size() - 1));
-  if (!n.has_value() && n.error() == platform::FsError::BufferTooSmall) {
-    (void)fs.delete_file(kRemoteCmdPath);  // too long to run: not read again at every poll
-    return false;
-  }
-  if (!n.has_value() || *n == 0)
+  if (!n.has_value() && n.error() == platform::FsError::NotFound)
     return false;
   (void)fs.delete_file(kRemoteCmdPath);
+  if (!n.has_value() || *n == 0)
+    return false;
   direct_ = true;
+  direct_spilled_ = false;
   line_no_ = 0;
   tag_.assign("-");
   out_.clear();
@@ -991,7 +991,10 @@ void RemoteController::poll(platform::IFileSystem& fs) noexcept {
   auto file = fs.open_file(kToolCmdPath, platform::OpenMode::Read);
   if (!file.has_value()) {
     stuck_ = false;
-    (void)load_direct(fs);
+    if (++polls_ >= kDirectPollEvery) {
+      polls_ = 0;
+      (void)load_direct(fs);
+    }
     return;
   }
   const i64 size = fs.file_size(*file).value_or(-1);
@@ -1114,9 +1117,16 @@ void RemoteController::flush(platform::IFileSystem& fs) noexcept {
     (void)platform::ensure_dir_path(fs, kToolRemoteDir);
     (void)platform::append_file(fs, kToolOutPath, bytes);
     out_.clear();
-  } else if (!running_) {
-    (void)fs.create_dir(kSettingsDir);
-    (void)fs.write_file(kRemoteOutPath, bytes);
+  } else if (!running_ || out_.size() > out_.capacity() - kOutLineMax) {
+    // Once the script is done, or when the next line might not fit: the first part replaces
+    // remote_out.txt, any later part is appended.
+    if (direct_spilled_) {
+      (void)platform::append_file(fs, kRemoteOutPath, bytes);
+    } else {
+      (void)fs.create_dir(kSettingsDir);
+      (void)fs.write_file(kRemoteOutPath, bytes);
+    }
+    direct_spilled_ = running_;
     out_.clear();
   }
 }
