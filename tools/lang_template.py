@@ -210,13 +210,27 @@ def blank_code(code, path="<code>"):
             i = j + 1
             line_start = False
             continue
-        if c == "'" and not (i and code[i - 1].isalnum()):  # a character (not a digit separator)
+        if c == "'":
+            # A digit separator when the word before it is a number (1'000, 0xFF'FF), else a character
+            # literal: after an encoding prefix (u8'(' or L'x', the prefix taken with it), a keyword
+            # (case'{') or anything else.
+            k = i
+            while k and (code[k - 1].isalnum() or code[k - 1] in "_'"):
+                k -= 1
+            if code[k:i][:1].isdigit():
+                i += 1
+                line_start = False
+                continue
+            if code[k:i] not in PREFIXES:
+                k = i
             j = i + 1
             while j < n and code[j] != "'" and code[j] != "\n":
                 j += 2 if code[j] == "\\" else 1
             if j >= n or code[j] != "'":
                 raise ParseError(path, line_of(code, i), "a character literal that doesn't end on its line")
-            blank(i, j + 1, "0")
+            blank(k, j + 1, "0")
+            if k == i and i and (code[i - 1].isalnum() or code[i - 1] == "_"):
+                out[i] = " "  # case'{' reads as case 00, not as one word
             i = j + 1
             line_start = False
             continue
