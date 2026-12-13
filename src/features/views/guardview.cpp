@@ -505,10 +505,10 @@ const railmap_t* rail_map() noexcept {
 // A guard's feet within kPathNear across (and a few metres up or down) of the rail's run.
 bool rail_has_guard(const rail_t& rail) noexcept {
   const int segments = rail.closed ? rail.n : rail.n - 1;
-  for (usize i = 0; i < g.guards.size(); ++i) {
-    if (!shows(g.guards[i].actor, GuardViewFeature::kPath))
+  for (const Guard& gd : g.guards) {
+    if (!shows(gd.actor, GuardViewFeature::kPath))
       continue;
-    const Vec3 f = g.guards[i].feet;
+    const Vec3 f = gd.feet;
     for (int s = 0; s < segments; ++s) {
       const f32* a = data_rail_points[rail.first + s].t;
       const f32* b = data_rail_points[rail.first + (s + 1) % rail.n].t;
