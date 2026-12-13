@@ -31,7 +31,7 @@ constexpr std::array<i32, 4> kMenuScales = {0, 32, 40, 48};  // menu_size 0..3
 
 // The order the keys are written in; the binds follow (in command order), then watch_label_<n>,
 // then keys of settings it doesn't have.
-constexpr std::string_view kFileOrder[] = {
+constexpr auto kFileOrder = std::to_array<std::string_view>({
     "settings_version", "cheats", "watch_list", "watches_shown", "watches_header", "watch_position",
     "watch_x", "watch_y", "opacity", "arrival_cutscenes", "levitate", "levitate_speed",
     "levitate_move_speed", "levitate_through_walls", "airwalls_shown", "airwalls_push",
@@ -46,15 +46,15 @@ constexpr std::string_view kFileOrder[] = {
     "system_keyboard", "save_backup_hard_numbered", "remote_control", "hide_world_over_item_wheel",
     "explorer_take_link", "watches_while_exploring", "input_display_while_exploring",
     "watches_in_free_camera", "marker_beams", "markers_shown", "watch_label_", "",
-};
+});
 
 // Read but never written: these settings start from their defaults at every start.
-constexpr std::string_view kNotWritten[] = {
+constexpr auto kNotWritten = std::to_array<std::string_view>({
     "airwalls_xray",         "enemy_health_xray",       "guard_vision",
     "guard_patrol_paths",    "interaction_ranges",      "interaction_range_parts",
     "hitboxes",              "hitbox_styles",           "hitbox_collectables",
     "hitboxes_link_only",    "hitboxes_through_walls",  "hitboxes_shield_guard",
-};
+});
 
 constexpr std::string_view kWatchLabelKey = "watch_label_";
 
