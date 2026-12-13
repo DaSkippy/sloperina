@@ -1180,8 +1180,7 @@ void nearest_edges(render::BudgetedOverlay& e, const LinkState& s, int room) noe
 void column_faces(render::BudgetedOverlay& e, const LinkState& s) noexcept {
   const f32 ring_width = kWallRange / kWallRings;
   for (int ring = 0; ring < kWallRings; ++ring) {
-    for (usize i = 0; i < g.walls.size(); ++i) {
-      const Face& w = g.walls[i];
+    for (const Face& w : g.walls) {
       const f32 dx = w.corner.x + w.u.x / 2 - s.pos.x, dz = w.corner.z + w.u.z / 2 - s.pos.z;
       if (static_cast<int>(fast_sqrtf(dx * dx + dz * dz) / ring_width) == ring)
         face(e, w, render::palette::kFaceAlpha);
