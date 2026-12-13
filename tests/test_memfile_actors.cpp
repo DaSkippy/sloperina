@@ -1012,10 +1012,117 @@ void test_held_drowning_cucco_mid_jump() {
   std::puts("PASS: held drowning Cucco mid-jump (InterruptSeq trigger + IsSafeLandedFromDrown=1 + LWC)");
 }
 
+
+// --- an actor's AI Blackboard -----------------------------------------------------------------
+
+// actor components +0x48 (AIComponent) -> +0x28 (AIControllerSet) -> entry +0x18 (AIControllerBase,
+// +0x1F0 == the actor) -> +0x1F8: the Blackboard, whose S32/F32/Bool/Vec3f/U32 tables are captured,
+// carried through a .szm and written back.
+void test_actor_blackboard() {
+  init_env();
+  alignas(8) static u8 amgr[0x50];
+  std::memset(amgr, 0, sizeof(amgr));
+  g_mem.add(amgr, sizeof(amgr));
+  g_amgr_slot = reinterpret_cast<uptr>(amgr);
+  const std::array<f32, 3> pos0 = {5.0f, 1.0f, 2.0f};
+  const std::array<f32, 9> rot0 = {1, 0, 0, 0, 1, 0, 0, 0, 1};
+  auto& a = g_sim[0];
+  setup_sim_actor(a, "Enemy_Boss", 0x2001, 4, pos0, rot0, true, true, 12, 20);
+
+  alignas(8) static u8 aic[0x40], cset[0x20], centries[8], centry[0x20], cbase[0x210], bb[0x5A0];
+  alignas(8) static i32 bb_s32[2];
+  alignas(8) static f32 bb_f32[2];
+  alignas(8) static u8 bb_bool[3];
+  alignas(8) static f32 bb_vec3[3];
+  alignas(8) static u32 bb_u32[1];
+  const auto set_values = [&](bool saved) {
+    bb_s32[0] = saved ? 42 : 0, bb_s32[1] = saved ? -7 : 0;
+    bb_f32[0] = saved ? 3.5f : 0, bb_f32[1] = saved ? 1.25f : 0;
+    bb_bool[0] = saved, bb_bool[1] = !saved, bb_bool[2] = saved;
+    bb_vec3[0] = saved ? 9.0f : 0, bb_vec3[1] = saved ? 8.0f : 0, bb_vec3[2] = saved ? 7.0f : 0;
+    bb_u32[0] = saved ? 0xCAFEBABEu : 0;
+  };
+  std::memset(aic, 0, sizeof(aic));
+  std::memset(cset, 0, sizeof(cset));
+  std::memset(centry, 0, sizeof(centry));
+  std::memset(cbase, 0, sizeof(cbase));
+  std::memset(bb, 0, sizeof(bb));
+  put_ptr(a.comps, 0x48, aic);
+  put_ptr(aic, 0x28, cset);
+  put<u32>(cset, 0, 1);
+  put_ptr(cset, 0x08, centries);
+  put_ptr(centries, 0, centry);
+  put_ptr(centry, 0x18, cbase);
+  put_ptr(cbase, 0x1F0, a.actor);
+  put_ptr(cbase, 0x1F8, bb);
+  put<u32>(bb, 0x0A8, 2);
+  put_ptr(bb, 0x0B0, bb_s32);
+  put<u32>(bb, 0x120, 2);
+  put_ptr(bb, 0x128, bb_f32);
+  put<u32>(bb, 0x198, 3);
+  put_ptr(bb, 0x1A0, bb_bool);
+  put<u32>(bb, 0x210, 1);
+  put_ptr(bb, 0x218, bb_vec3);
+  put<u32>(bb, 0x558, 1);
+  put_ptr(bb, 0x560, bb_u32);
+  for (const auto& [p, n] : std::initializer_list<std::pair<const void*, usize>>{
+           {aic, sizeof(aic)}, {cset, sizeof(cset)}, {centries, sizeof(centries)}, {centry, sizeof(centry)},
+           {cbase, sizeof(cbase)}, {bb, sizeof(bb)}, {bb_s32, sizeof(bb_s32)}, {bb_f32, sizeof(bb_f32)},
+           {bb_bool, sizeof(bb_bool)}, {bb_vec3, sizeof(bb_vec3)}, {bb_u32, sizeof(bb_u32)}})
+    g_mem.add(p, n);
+  link_tree_node(&a, nullptr, nullptr, nullptr);
+  set_root(amgr, a);
+  set_values(true);
+
+  auto& pool = memfile_feature().pool();
+  MemfileSlot& st = memfile_feature().slot_mut(1);
+  st.clear();
+  st.occupied = true;
+  st.have_pos = true;
+  st.x = 5.0, st.y = 1.0, st.z = 2.0;
+  assert(capture_actors(st, pool));
+  assert(st.have_actors && st.actor_count == 1);
+  const MemfileActor& e = st.actors.as<MemfileActor>()[0];
+  assert((e.flags & kActorFBb) && st.actor_bb && e.bb_len == 5 * 2 + 2 * 4 + 2 * 4 + 3 + 12 + 4);
+
+  // Through a .szm: the Blackboard comes back the same.
+  MemfileSlot& back = memfile_feature().slot_mut(2);
+  back.clear();
+  st.map.assign("Dungeon_Boss");
+  std::array<u8, 64> gd{};
+  std::memcpy(gd.data(), &kGdSaveMagic, 4);
+  st.save_buf = MemfileBuf::alloc(pool, gd.size());
+  std::memcpy(st.save_buf.data(), gd.data(), gd.size());
+  auto file = encode_szm_alloc(st, "bb", "1.1.1", "test", pool);
+  assert(file.has_value());
+  assert(decode_szm(file->span(), back, "1.1.1", pool).has_value());
+  assert(back.actor_count == 1 && back.actor_bb && back.actor_bb.size() == st.actor_bb.size() &&
+         std::memcmp(back.actor_bb.data(), st.actor_bb.data(), st.actor_bb.size()) == 0);
+
+  // Changed in game, then the load writes every value back.
+  set_values(false);
+  run_actor_passes(back);
+  assert(bb_s32[0] == 42 && bb_s32[1] == -7);
+  assert(bb_f32[0] == 3.5f && bb_f32[1] == 1.25f);
+  assert(bb_bool[0] == 1 && bb_bool[1] == 0 && bb_bool[2] == 1);
+  assert(bb_vec3[0] == 9.0f && bb_vec3[1] == 8.0f && bb_vec3[2] == 7.0f);
+  assert(bb_u32[0] == 0xCAFEBABEu);
+
+  // A table whose live count differs is left alone; the others are still written.
+  set_values(false);
+  put<u32>(bb, 0x0A8, 3);
+  run_actor_passes(back);
+  assert(bb_s32[0] == 0 && bb_f32[0] == 3.5f && bb_u32[0] == 0xCAFEBABEu);
+  st.clear();
+  back.clear();
+  std::puts("PASS: an actor's AI Blackboard (S32, F32, Bool, Vec3f, U32): capture, .szm round trip, restore");
+}
+
 }  // namespace
 
 int main() {
   test_scene_actors();
+  test_actor_blackboard();
   test_held_actor_and_cucco_state();
   test_cucco_drown_fade_respawn_timers();
   test_held_drowning_cucco_mid_jump();
