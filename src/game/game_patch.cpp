@@ -81,11 +81,8 @@ void mark_read(std::string_view path) noexcept {
 }
 
 bool any_on_for(std::string_view path) noexcept {
-  for (const GamePatch* p : g_patches) {
-    if (p->on && p->file == path)
-      return true;
-  }
-  return false;
+  return std::ranges::any_of(g_patches,
+                             [&](const GamePatch* p) { return p->on && p->file == path; });
 }
 
 GameBuf build_changed_frame(std::string_view path) noexcept {
