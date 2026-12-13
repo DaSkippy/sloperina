@@ -238,8 +238,9 @@ test-run: $(TEST_BINS)
 # The suites built in their own object tree with AddressSanitizer and UndefinedBehaviorSanitizer; any
 # finding stops the suite with an error. GCC's null, nonnull-attribute and returns-nonnull-attribute
 # checks make a global's address non-constant (builds.hpp's static_asserts fail), so they are left out;
-# ASan still stops on a null access.
-ASAN_FLAGS            = -O1 -g -fno-omit-frame-pointer -fsanitize=address,undefined \
+# ASan still stops on a null access. float-cast-overflow (not part of GCC's "undefined") catches a float
+# converted to an integer type that can't hold it, which gives different results on aarch64 and x86-64.
+ASAN_FLAGS            = -O1 -g -fno-omit-frame-pointer -fsanitize=address,undefined,float-cast-overflow \
                         -fno-sanitize=null,nonnull-attribute,returns-nonnull-attribute -fno-sanitize-recover=all
 test-asan:
 	@ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=print_stacktrace=1 \

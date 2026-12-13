@@ -35,6 +35,9 @@ struct Hash {
       h = (h ^ b[i]) * 0x100000001b3ull;
   }
   void u(u64 v) { bytes(&v, 8); }
+  // A float scaled and truncated to a whole number, negatives included (-1 means "none" here); a direct
+  // float-to-unsigned cast of a negative is undefined and differs between aarch64 and x86-64.
+  void scaled(f32 v, f32 scale) { u(static_cast<u64>(static_cast<i64>(v * scale))); }
   void s(std::string_view t) { bytes(t.data(), t.size()), u(0xFFu); }
 };
 
@@ -235,7 +238,7 @@ void test_drown() {
   wd.w<f32>(dog.nodes[1] + 0x20, 20.0f);
   step();
   say(h, dv, "locked");
-  h.u(static_cast<u64>(wd.mem.read<f32>(dog.nodes[1] + 0x20).value_or(-1.0f) * 100.0f));
+  h.scaled(wd.mem.read<f32>(dog.nodes[1] + 0x20).value_or(-1.0f), 100.0f);
   assert(dv.lock_set(false));
   wd.w<f32>(dog.nodes[1] + 0x20, 19.0f);
   step();
@@ -261,10 +264,10 @@ void test_drown() {
       wd.w<f32>(cucco.nodes[3] + 0x20, sink -= 1.0f);
     step();
     say(h, dv, "cucco");
-    h.u(static_cast<u64>(dv.cucco_respawn_in(cucco.actor) * 1000.0f));
+    h.scaled(dv.cucco_respawn_in(cucco.actor), 1000.0f);
   }
   Vec3 p{};
-  h.u(dv.respawn_point(p)), h.u(static_cast<u64>(p.x * 100.0f));
+  h.u(dv.respawn_point(p)), h.scaled(p.x, 100.0f);
   out.clear();
   assert(dv.remote_aidump("Obj_Kokko", out));
   h.s(out.view());
@@ -276,7 +279,7 @@ void test_drown() {
   assert(!dv.active());
   dv.watch(0);
   std::printf("drown hash %#llx\n", static_cast<unsigned long long>(h.h));
-  assert(h.h == 0xababe836f8221426ull);
+  assert(h.h == 0x4f84928f9c5efae6ull);
   game::set_active_env({});
 }
 

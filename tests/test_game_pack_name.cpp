@@ -67,6 +67,9 @@ void test_names() {
   assert(!actor_pack_name(kActor, out));
   put_name(mem, "Obj-Pot");
   assert(!actor_pack_name(kActor, out));
+  // A byte of 0x80 or more is refused whether char is signed (x86-64) or unsigned (aarch64).
+  put_name(mem, "Obj_P\xC3\xB6t");
+  assert(!actor_pack_name(kActor, out));
   put_name(mem, std::string_view("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", 64));
   assert(!actor_pack_name(kActor, out));
 
