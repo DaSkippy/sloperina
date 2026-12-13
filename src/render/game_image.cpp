@@ -701,14 +701,18 @@ u64 head_sum(const CacheHead& in) noexcept {
   return hash(kHashStart, &h, sizeof(h));
 }
 
-void cache_path(usize kind) noexcept {
+// cache/<kind>-<game version><tail>
+FixedString<96> cache_file(usize kind, std::string_view tail) noexcept {
   const auto& env = game::active_env();
   const std::string_view version = env.build ? env.build->version : std::string_view("game");
-  // cache/<kind>-<game version>.bin: a file of another layout or module version under the name has
-  // another key in its header, and cache_open drops it
-  g_cache.path.assign(platform::sd_path<"cache/">());
-  g_cache.path.cat(kCacheKinds[kind], "-", version, ".bin");
+  FixedString<96> path(platform::sd_path<"cache/">());
+  path.cat(kCacheKinds[kind], "-", version, tail);
+  return path;
 }
+
+// cache/<kind>-<game version>.bin: a file of another layout or module version under the name has
+// another key in its header, and cache_open drops it
+void cache_path(usize kind) noexcept { g_cache.path = cache_file(kind, ".bin"); }
 
 void cache_close() noexcept {
   if (g_cache.open)
@@ -791,6 +795,9 @@ bool cache_start(usize kind, u8* data, usize size) noexcept {
   (void)fs->create_dir(platform::kSdDir);  // these fail harmlessly if they're there
   (void)fs->create_dir(platform::sd_path<"cache">());
   (void)fs->delete_file(g_cache.path.view());
+  // cache/<kind>-<game version>-cpp.bin, the name other builds of this module keep the kind under,
+  // is never read here: deleted with it, so it doesn't stay on the card
+  (void)fs->delete_file(cache_file(kind, "-cpp.bin").view());
   auto fh = fs->create_file(g_cache.path.view(), 0).has_value()
                 ? fs->open_file(g_cache.path.view(), platform::OpenMode::Write | platform::OpenMode::AllowAppend)
                 : Result<platform::FsFileHandle, platform::FsError>(Err(platform::FsError::IoError));
