@@ -424,18 +424,6 @@ bool is_cucco_name(std::string_view name) noexcept {
   return starts_with(name, "Animal_Cucco") || starts_with(name, "Animal_SuperCucco");
 }
 
-bool starts_ci(const char* s, usize n, const char* w) noexcept {
-  for (usize i = 0; w[i]; ++i) {
-    if (i >= n)
-      return false;
-    const char a = s[i] >= 'A' && s[i] <= 'Z' ? static_cast<char>(s[i] + 32) : s[i];
-    const char b = w[i] >= 'A' && w[i] <= 'Z' ? static_cast<char>(w[i] + 32) : w[i];
-    if (a != b)
-      return false;
-  }
-  return true;
-}
-
 uptr actor_home_pos_addr(uptr actor, bool write) noexcept {
   if (!mapped(actor + kActorHomePos, 12, write) || !mapped(actor + kActorHomeFlags, 1))
     return 0;
@@ -523,7 +511,7 @@ uptr cucco_drown_unit(uptr actor, uptr* ctrl_out) noexcept {
     std::array<char, 40> head{};
     if (!mem().read_bytes(file + pool, {reinterpret_cast<u8*>(head.data()), head.size()}))
       continue;
-    if (starts_ci(head.data(), head.size(), "Kokko.action.interruptdrown.module")) {
+    if (istarts_with(std::string_view(head.data(), head.size()), "Kokko.action.interruptdrown.module")) {
       def = d;
       break;
     }
@@ -911,7 +899,7 @@ bool aib_file_has_name(uptr file, const char* needle) noexcept {
     if (!mem().read_bytes(file + off, {reinterpret_cast<u8*>(name.data()), span}))
       continue;
     for (usize i = 0; i < span && name[i]; ++i)
-      if (starts_ci(name.data() + i, span - i, needle))
+      if (istarts_with(std::string_view(name.data() + i, span - i), needle))
         return true;
   }
   return false;
