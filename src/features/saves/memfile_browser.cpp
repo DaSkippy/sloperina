@@ -12,6 +12,7 @@
 #include "app/ui/builder.hpp"
 #include "app/ui/menu.hpp"
 #include "app/ui/osk.hpp"
+#include "core/containers.hpp"
 #include "core/string.hpp"
 #include "platform/fs.hpp"
 #include "platform/log.hpp"
@@ -290,8 +291,7 @@ constexpr std::array<std::string_view, kMfButtons> kMfButtonHints = {{
 constexpr std::array<u8, kMfButtons> kMfIcons = {
     {render::gfx_icon::kFolderAdd, render::gfx_icon::kSaveAdd, render::gfx_icon::kFolderRemove}};
 constexpr char kWideRest = '\x03';  // the second cell of a two-cell icon
-constinit std::array<MfButton, kMfButtons> g_mf_buttons{};
-constinit usize g_n_mf_buttons = 0;
+constinit FixedVec<MfButton, kMfButtons> g_mf_buttons{};
 constinit std::array<std::string_view, kMfButtons> g_mf_hints{};
 
 // A file's row: its name (L: import), then an x (L: delete).
@@ -378,18 +378,18 @@ void MemfileFeature::rebuild_delete_page() noexcept {
 
 // new folder, export here and (in a folder) delete this folder, as gz's buttons in a row.
 void MemfileFeature::add_browser_actions(app::MenuBuilder& b, bool top) noexcept {
-  g_n_mf_buttons = 0;
-  g_mf_buttons[g_n_mf_buttons++] = kMfNew;
-  g_mf_buttons[g_n_mf_buttons++] = kMfExport;
+  g_mf_buttons.clear();
+  g_mf_buttons.push_back(kMfNew);
+  g_mf_buttons.push_back(kMfExport);
   if (!top)
-    g_mf_buttons[g_n_mf_buttons++] = kMfDelete;
-  for (usize i = 0; i < g_n_mf_buttons; ++i)
+    g_mf_buttons.push_back(kMfDelete);
+  for (usize i = 0; i < g_mf_buttons.size(); ++i)
     g_mf_hints[i] = kMfButtonHints[g_mf_buttons[i]];
   b.buttons(
-       "", static_cast<u8>(g_n_mf_buttons),
+       "", static_cast<u8>(g_mf_buttons.size()),
        [this](int part) noexcept {
-         switch (static_cast<usize>(part) < g_n_mf_buttons ? g_mf_buttons[static_cast<usize>(part)]
-                                                           : kMfNew) {
+         switch (static_cast<usize>(part) < g_mf_buttons.size() ? g_mf_buttons[static_cast<usize>(part)]
+                                                                 : kMfNew) {
            case kMfExport: {
              if (!store().slots[active_slot_].occupied) {
                render::post_notice("that memfile is empty");
@@ -418,14 +418,14 @@ void MemfileFeature::add_browser_actions(app::MenuBuilder& b, bool top) noexcept
          }
        },
        [](StringSink& out) noexcept {
-         for (usize i = 0; i < g_n_mf_buttons; ++i) {
+         for (usize i = 0; i < g_mf_buttons.size(); ++i) {
            if (i)
              out.push_back(' ');
            out.push_back(static_cast<char>(kMfIcons[g_mf_buttons[i]]));
            out.push_back(kWideRest);
          }
        })
-      .part_hints(std::span<const std::string_view>(g_mf_hints.data(), g_n_mf_buttons))
+      .part_hints(std::span<const std::string_view>(g_mf_hints).first(g_mf_buttons.size()))
       .start_part(0)  // on new folder
       .item_cursor([](const app::MenuItem& it, i16& start, i16& len) noexcept {
         const auto* bd = std::get_if<app::ButtonsData>(&it.data);
