@@ -118,9 +118,9 @@ u32 is_get_hash(std::string_view item) noexcept { return prefixed_hash("IsGet.",
 
 // --- queued pouch work (one game call a frame, as the game's own event nodes) -----------------
 
-enum JobKind : u8 { kJobGear = 2, kJobUnequip, kJobRefresh, kJobUpgrade, kJobOcarina, kJobContainers = 0x20 };
+enum class JobKind : u8 { Gear = 2, Unequip, Refresh, Upgrade, Ocarina, Containers = 0x20 };
 
-app::JobKey job_key(JobKind kind, u32 n) noexcept { return app::make_job_key(kind, n); }
+app::JobKey job_key(JobKind kind, u32 n) noexcept { return app::make_job_key(std::to_underlying(kind), n); }
 
 constexpr i32 kEquipSlotOcarina = 0xD;  // EquipOcarina
 
@@ -136,7 +136,7 @@ app::JobStatus job_refresh(app::JobState& st) noexcept {
 }
 
 void refresh_screen(u32 vtable_off) noexcept {
-  (void)app::job_queue().submit(job_key(kJobRefresh, vtable_off), job_refresh, {vtable_off, 0, 0, 0});
+  (void)app::job_queue().submit(job_key(JobKind::Refresh, vtable_off), job_refresh, {vtable_off, 0, 0, 0});
 }
 
 void refresh_hud_screen() noexcept {
@@ -194,7 +194,7 @@ app::JobStatus job_gear(app::JobState& st) noexcept {
 }
 
 void pouch_gear(const char* item, bool remove) noexcept {
-  (void)app::job_queue().submit(job_key(kJobGear, murmur3(item)), job_gear,
+  (void)app::job_queue().submit(job_key(JobKind::Gear, murmur3(item)), job_gear,
                                 {job_arg(item), remove ? 1u : 0u, 0, 0});
 }
 
@@ -209,9 +209,9 @@ constinit i32 g_ocarina_wanted = 0;
 
 bool ocarina_busy() noexcept {
   const auto& q = app::job_queue();
-  return q.is_pending(job_key(kJobOcarina, 0)) ||
-         q.is_pending(job_key(kJobGear, murmur3(kOcarinaItems[kOcarinaFairy]))) ||
-         q.is_pending(job_key(kJobGear, murmur3(kOcarinaItems[kOcarinaTime])));
+  return q.is_pending(job_key(JobKind::Ocarina, 0)) ||
+         q.is_pending(job_key(JobKind::Gear, murmur3(kOcarinaItems[kOcarinaFairy]))) ||
+         q.is_pending(job_key(JobKind::Gear, murmur3(kOcarinaItems[kOcarinaTime])));
 }
 
 i32 pouch_ocarina() noexcept {
@@ -242,7 +242,7 @@ void set_ocarina(i32 choice) noexcept {
   if (choice > 0)
     set_bool(data_action_guide_navi, true);
   g_ocarina_wanted = choice;
-  (void)app::job_queue().submit(job_key(kJobOcarina, 0), job_ocarina,
+  (void)app::job_queue().submit(job_key(JobKind::Ocarina, 0), job_ocarina,
                                 {static_cast<u64>(choice), 0, 0, 0});
 }
 
@@ -269,7 +269,7 @@ app::JobStatus job_unequip(app::JobState& st) noexcept {
 }
 
 void pouch_unequip(u32 str_slot, const char* item) noexcept {
-  (void)app::job_queue().submit(job_key(kJobUnequip, murmur3(item)), job_unequip,
+  (void)app::job_queue().submit(job_key(JobKind::Unequip, murmur3(item)), job_unequip,
                                 {str_slot, job_arg(item), 0, 0});
 }
 
@@ -352,7 +352,7 @@ constexpr usize kUpgradeCount = static_cast<usize>(game::UpgradeKind::Count);
 constinit std::array<i32, kUpgradeCount> g_pending_level{};
 
 app::JobKey upgrade_key(game::UpgradeKind u) noexcept {
-  return job_key(kJobUpgrade, std::to_underlying(u));
+  return job_key(JobKind::Upgrade, std::to_underlying(u));
 }
 
 // The level last asked for if still queued, else the pouch's.
@@ -833,7 +833,7 @@ constexpr u32 kLogFrames = 4;  // frames on which the game's values are logged i
 constexpr u32 kHudFrame = 2;   // the frame (counting from Link found) the HUD is first redrawn
 constexpr u32 kMaxHeartsField = 0xFBE01DA1u;  // save field, quarter hearts
 constexpr u32 kLifeField = 0x31AB5580u;       // PlayerStatus.Life, quarter hearts
-constexpr app::JobKey kContainersJob = app::make_job_key(kJobContainers, 0);
+constexpr app::JobKey kContainersJob = app::make_job_key(std::to_underlying(JobKind::Containers), 0);
 constinit i32 g_pending_containers = 0;
 
 void log_health_object(const char* what, uptr value) noexcept {
