@@ -417,7 +417,7 @@ void consider(const game::GameEnv& env, const HitViewFeature& f, int world, uptr
   if (!p.bounded(game::kPlausibleCoord))
     return;
   const f32 to_link = dist(p, link_pos), to_cam = dist(p, g.cam.pos);
-  const f32 distance = to_link < to_cam ? to_link : to_cam;
+  const f32 distance = std::min(to_cam, to_link);
   if (distance > kRange)
     return;
   const int kind = classify(env, f, world, owner, link, shape);
@@ -550,7 +550,7 @@ void capsule_mesh(Vec3 a, Vec3 b, f32 r, u32 colour) noexcept {
     const Vec3 ab = b - a, ac = g.cam.pos - a;
     const f32 len2 = ab.len_sq();
     f32 t = len2 > 0 ? ac.dot(ab) / len2 : 0;
-    t = t < 0 ? 0 : t > 1 ? 1 : t;
+    t = std::clamp(t, 0.0f, 1.0f);
     const Vec3 off = ac - ab * t;
     g.camera_inside = off.len_sq() < r * r;
   }
@@ -640,8 +640,8 @@ void polytope(const Found& f, std::span<const u8> shape, std::span<const Vec3> l
     // The points' box in the shape's own axes.
     Vec3 lo = local[0], hi = local[0];
     for (const Vec3& l : local) {
-      lo = {l.x < lo.x ? l.x : lo.x, l.y < lo.y ? l.y : lo.y, l.z < lo.z ? l.z : lo.z};
-      hi = {l.x > hi.x ? l.x : hi.x, l.y > hi.y ? l.y : hi.y, l.z > hi.z ? l.z : hi.z};
+      lo = {std::min(lo.x, l.x), std::min(lo.y, l.y), std::min(lo.z, l.z)};
+      hi = {std::max(hi.x, l.x), std::max(hi.y, l.y), std::max(hi.z, l.z)};
     }
     std::array<Vec3, 8> c{};
     for (int i = 0; i < 8; ++i)
