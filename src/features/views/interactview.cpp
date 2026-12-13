@@ -92,8 +92,8 @@ struct Shown {
   const interact_actor_t* row = nullptr;
   Model model{};
   Vec3 pos{};
-  f32 front[2]{};
-  f32 side[2]{};
+  std::array<f32, 2> front{};
+  std::array<f32, 2> side{};
   int n_clients = 0;
   std::array<Region, kMaxClients> regions{};
   std::array<Region, kMaxClients> held{};
