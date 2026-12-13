@@ -1002,7 +1002,12 @@ bool RemoteController::load_direct(platform::IFileSystem& fs) noexcept {
   if (!deleted && direct_stuck_)
     return false;
   direct_stuck_ = !deleted;
-  flush(fs);  // what the last script left (a trace's lines) goes where that script's answer went
+  // What the last script left (a trace's lines): a cmd.txt script's goes on to out.txt. A direct
+  // script's is dropped: whatever is written next starts a new remote_out.txt.
+  if (direct_)
+    out_.clear();
+  else
+    flush(fs);
   if (!deleted || !n.has_value()) {
     FixedString<64> text;
     if (!deleted)
@@ -1286,7 +1291,7 @@ void RemoteController::tick(platform::IFileSystem& fs, platform::InputArbitrator
   bool ran = running_;
   if (stop_now_)
     stop_script();
-  // A file taken here has had what was there before written out, so `traced` no longer counts it.
+  // A file taken here emptied the buffer first, so `traced` no longer counts what it holds.
   const bool took = !running_ && poll(fs);
   ran = ran || running_;
   run_lines(held);

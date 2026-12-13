@@ -949,6 +949,23 @@ int main() {
                                          {"0 err remote_cmd.txt is over 65535 bytes: not run"},
                                          300 - before));
     }
+    // ... and one with nothing to answer (comments only) leaves the last answer as it is, the trace's
+    // lines that were waiting left out; those that come after it start a new file with a line "end"
+    {
+      (void)g_fs.fs.delete_file(kRemoteOutPath);
+      const std::string_view trace = "trace 100\n", quiet = "# nothing\n";
+      assert(g_fs.fs.write_file(kRemoteCmdPath, {reinterpret_cast<const u8*>(trace.data()), trace.size()}));
+      while (g_fs.fs.exists(kRemoteCmdPath))
+        frame();
+      assert(g_fs.fs.write_file(kRemoteCmdPath, {reinterpret_cast<const u8*>(quiet.data()), quiet.size()}));
+      usize before = 0;
+      for (; g_fs.fs.exists(kRemoteCmdPath); ++before)
+        frame();
+      assert(before > 0 && g_fs.fs.read_text(kRemoteOutPath) == "1 ok trace 100\n");
+      for (int i = 0; i < 110; ++i)
+        frame();
+      assert(traced_answer(g_fs.fs.read_text(kRemoteOutPath), {}, 100 - before));
+    }
   }
   {
     std::string script, want;

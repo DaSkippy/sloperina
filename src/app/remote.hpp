@@ -130,7 +130,7 @@ class RemoteController {
     FixedString<96> msg{};
   };
 
-  // Returns whether it took a file, having written out first what the last script left.
+  // Returns whether it took a file; what the last script left is written out or dropped first.
   bool poll(platform::IFileSystem& fs) noexcept;
   bool load_direct(platform::IFileSystem& fs) noexcept;
   // A cmd.txt that can't run: its error, then the script's end, under the script's tag.
