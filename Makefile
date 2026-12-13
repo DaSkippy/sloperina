@@ -4,6 +4,7 @@
 #   make patches    build only the IPS patches (host mkips)
 #   make test       syntax-check Switch-only units on host, then compile and run host unit tests
 #   make dist       stage install trees in dist/ (atmosphere/, lichii/, exefs/, console/)
+#   make nativepreview  draw sample panels on the PC into obj/host/nativepreview.ppm
 #   make clean
 #
 # Needs devkitA64 (DEVKITPRO set) and a host C++23 compiler, or ./docker-make.
@@ -123,9 +124,16 @@ $(OBJDIR)/host/mkips: $(HOSTDIR)/mkips.cpp
 $(PATCHES): $(OBJDIR)/host/mkips | $(BINDIR)
 	$(OBJDIR)/host/mkips $@
 
-$(OBJDIR)/host/nativepreview: $(HOSTDIR)/nativepreview.cpp $(HOSTDIR)/native_ui.cpp $(SRCDIR)/render/cpu_ui.cpp
+# The PC preview: a unit at a time, so each has its own dependency file.
+NATIVEPREVIEW_SRCS    = $(HOSTDIR)/nativepreview.cpp $(HOSTDIR)/native_ui.cpp $(SRCDIR)/render/cpu_ui.cpp
+NATIVEPREVIEW_OBJS    = $(patsubst %.cpp,$(OBJDIR)/host/preview/%.o,$(NATIVEPREVIEW_SRCS))
+
+$(OBJDIR)/host/preview/%.o: %.cpp
 	@mkdir -p $(@D)
-	$(HOSTCXX) $(HOST_CXXFLAGS) -o $@ $(HOSTDIR)/nativepreview.cpp $(HOSTDIR)/native_ui.cpp $(SRCDIR)/render/cpu_ui.cpp
+	$(HOSTCXX) $(HOST_CXXFLAGS) -c $< -o $@
+
+$(OBJDIR)/host/nativepreview: $(NATIVEPREVIEW_OBJS)
+	$(HOSTCXX) $(HOST_CXXFLAGS) -o $@ $^
 
 nativepreview: $(OBJDIR)/host/nativepreview
 	$(OBJDIR)/host/nativepreview $(OBJDIR)/host/nativepreview.ppm
@@ -215,4 +223,4 @@ clean:
 .PHONY: all patches test syntax-check check-layers nativepreview dist clean FORCE
 
 -include $(OBJS:.o=.d) $(HOST_LIB_OBJS:.o=.d) $(TEST_BINS:=.d) $(NSO_SYNTAX_STAMPS:.ok=.d) \
-         $(OBJDIR)/host/mkips.d $(OBJDIR)/host/nativepreview.d
+         $(OBJDIR)/host/mkips.d $(NATIVEPREVIEW_OBJS:.o=.d)
