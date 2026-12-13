@@ -17,8 +17,8 @@ generated C; literals next to each other are one string, as the compiler joins t
     post_noticef's format) and the GPU menu's words (ui_tr);
   - into an object's field (a menu item's label or hint, which the menu looks up when it draws it), or
     out through a pointer: kept, so listed;
-  - into a function of the tree: followed into it, through its parameter (a text one: std::string_view,
-    const char*, a pack);
+  - into a function of the tree: followed into it, through its parameter (one that can hold a text:
+    std::string_view, const char*, FixedString, auto, a pack);
   - into a variable or a table (a local, a member, a file's or a header's constant), or returned:
     followed to where it's read; a range-for follows its loop variable;
   - into a call this can't follow (a function pointer, a library type's method): kept, so listed.
@@ -403,7 +403,7 @@ class Source:
                 decl = cur.split("=")[0]
                 names = IDENT.findall(decl)
                 pack = "..." in decl
-                text = pack or re.search(r"string_view|\bchar\s*(?:const\s*)?\*", decl) is not None
+                text = pack or re.search(r"string_view|\bFixedString\b|\bauto\b|\bchar\s*(?:const\s*)?\*", decl) is not None
                 kind = "&" if re.search(r"&\s*[A-Za-z_]\w*\s*$", decl) else "*" if "*" in decl else ""
                 params.append((names[-1] if names and text else None, pack, kind))
                 cur = ""
