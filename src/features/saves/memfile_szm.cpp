@@ -76,7 +76,7 @@ struct SzmWriter {
     if (!ok)
       return;
     const u32 len = static_cast<u32>(w.pos() - (size_at + 4u));
-    std::memcpy(base + size_at, &len, 4);
+    store_le(base + size_at, len);
   }
   void end_section(usize size_at) noexcept { end_sized(size_at); }
 
@@ -134,7 +134,7 @@ struct SzmReader {
 u32 read_records_hdr(const u8*& p, u32 size, u32 min_record, u32& record_out) noexcept {
   if (size < 4u)
     return 0;
-  std::memcpy(&record_out, p, 4);
+  record_out = load_le<u32>(p);
   p += 4;
   return record_out >= min_record ? (size - 4u) / record_out : 0u;
 }
@@ -192,7 +192,7 @@ bool decode_scalars(const u8* p, u32 size, MemfileSlot& st, MemfilePool& pool) n
   st.s_scalar_count = 0;
   for (u32 i = 0; i < count; ++i, p += record) {
     SessionScalar e{};
-    std::memcpy(&e.hash, p, 4);
+    e.hash = load_le<u32>(p);
     e.kind = p[4];
     e.width = p[5];
     std::memcpy(e.val.data(), p + 6, e.val.size());
@@ -217,7 +217,7 @@ bool decode_strings(const u8* p, u32 size, MemfileSlot& st, MemfilePool& pool) n
   st.s_str_count = 0;
   for (u32 i = 0; i < count; ++i, p += record) {
     auto& e = dst[st.s_str_count++];
-    std::memcpy(&e.hash, p, 4);
+    e.hash = load_le<u32>(p);
     std::memcpy(e.val.data(), p + 4, kGdStrLen);
     e.val[kGdStrLen - 1] = '\0';
   }
@@ -244,18 +244,18 @@ bool decode_actors(const u8* p, u32 size, MemfileSlot& st, MemfilePool& pool) no
     st.actor_count = 0;
     for (u32 i = 0; i < count; ++i, p += record) {
       MemfileActor e{};
-      std::memcpy(&e.instance_id, p, 8);
+      e.instance_id = load_le<u64>(p);
       std::memcpy(e.pos.data(), p + 8, 12);
       std::memcpy(e.rot.data(), p + 20, 36);
-      std::memcpy(&e.life, p + 56, 4);
-      std::memcpy(&e.max_life, p + 60, 4);
+      e.life = load_le<i32>(p + 56);
+      e.max_life = load_le<i32>(p + 60);
       e.state = p[64];
       e.flags = p[65];
       if (record >= 70u)
-        std::memcpy(&e.name_hash, p + 66, 4);
+        e.name_hash = load_le<u32>(p + 66);
       if (record >= szm::kActorRecordSize) {
-        std::memcpy(&e.bb_off, p + 70, 4);
-        std::memcpy(&e.bb_len, p + 74, 4);
+        e.bb_off = load_le<u32>(p + 70);
+        e.bb_len = load_le<u32>(p + 74);
       } else {
         e.flags &= static_cast<u8>(~kActorFBb);
       }
@@ -282,23 +282,23 @@ bool decode_cuccos(const u8* p, u32 size, MemfileSlot& st, MemfilePool& pool) no
   st.cucco_count = 0;
   for (u32 i = 0; i < count; ++i, p += record) {
     MemfileCucco c{};
-    std::memcpy(&c.instance_id, p + 0, 8);
-    std::memcpy(&c.name_hash, p + 8, 4);
+    c.instance_id = load_le<u64>(p + 0);
+    c.name_hash = load_le<u32>(p + 8);
     c.flags = p[12];
     c.model_fade_active = p[13];
     c.model_vis_flags = p[14];
-    std::memcpy(&c.active_node, p + 16, 2);
+    c.active_node = load_le<u16>(p + 16);
     std::memcpy(c.home_pos.data(), p + 20, 12);
-    std::memcpy(&c.counter_val, p + 32, 4);
-    std::memcpy(&c.air_val, p + 36, 4);
-    std::memcpy(&c.landing_water_count, p + 40, 4);
-    std::memcpy(&c.model_alpha, p + 44, 4);
-    std::memcpy(&c.model_fade_step, p + 48, 4);
-    std::memcpy(&c.model_fade_flags, p + 52, 4);
+    c.counter_val = load_le<f32>(p + 32);
+    c.air_val = load_le<f32>(p + 36);
+    c.landing_water_count = load_le<i32>(p + 40);
+    c.model_alpha = load_le<f32>(p + 44);
+    c.model_fade_step = load_le<f32>(p + 48);
+    c.model_fade_flags = load_le<u32>(p + 52);
     if (record >= szm::kCuccoRecordSize) {
-      std::memcpy(&c.water_1d0, p + 56, 2);
+      c.water_1d0 = load_le<u16>(p + 56);
       c.water_190 = p[58];
-      std::memcpy(&c.water_depth, p + 60, 4);
+      c.water_depth = load_le<f32>(p + 60);
     } else {
       c.flags &= static_cast<u8>(~kCuccoFWater);
     }
@@ -705,11 +705,9 @@ Result<void, SzmError> decode_szm(std::span<const u8> in, MemfileSlot& out_slot,
     SzmReader sub{BinaryReader(*body_r), h.format};
 
     if (tag == szm::kGameData) {
-      u32 magic = 0;
       if (out_slot.save_buf || size < 16u || size > kGdMaxSaveBuf)
         return fail(SzmError::UnreadableGameData);
-      std::memcpy(&magic, body, 4);
-      if (magic != kGdSaveMagic)
+      if (load_le<u32>(body) != kGdSaveMagic)
         return fail(SzmError::UnreadableGameData);
       out_slot.save_buf = MemfileBuf::alloc(pool, size);
       if (!out_slot.save_buf)
