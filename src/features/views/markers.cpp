@@ -470,8 +470,7 @@ MarkersFeature::Columns MarkersFeature::columns() const noexcept {
       std::array<char, 24> v{};
       const int w = std::snprintf(v.data(), v.size(), "%.2f",
                                   static_cast<double>(axis_of(g_list[i].pos, k)));
-      if (w > c.coord[k])
-        c.coord[k] = w;
+      c.coord[k] = std::max(c.coord[k], w);
     }
   }
   c.at[0] = kColName;
