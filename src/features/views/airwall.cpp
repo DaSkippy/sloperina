@@ -250,13 +250,13 @@ void add_cylinder(const WallFrame& f, const airshape_t& cyl) noexcept {
 // The sphere round the points from `first` on, for skipping walls quickly.
 void bounding_sphere(const airwall_t& w, usize first, WallGeo& geo) noexcept {
   Vec3 sum{};
-  const usize count = g.n_points - first;
-  for (usize j = first; j < g.n_points; ++j)
-    sum = sum + g.points[j];
-  geo.centre = count ? sum * (1.0f / static_cast<f32>(count)) : Vec3{w.t[0], w.t[1], w.t[2]};
+  const auto points = std::span(g.points).first(g.n_points).subspan(first);
+  for (const Vec3& p : points)
+    sum = sum + p;
+  geo.centre = !points.empty() ? sum * (1.0f / static_cast<f32>(points.size())) : Vec3{w.t[0], w.t[1], w.t[2]};
   geo.radius = 0.0f;
-  for (usize j = first; j < g.n_points; ++j)
-    geo.radius = std::max(geo.radius, dist(g.points[j], geo.centre));
+  for (const Vec3& p : points)
+    geo.radius = std::max(geo.radius, dist(p, geo.centre));
 }
 
 void build_map_geometry(const airmap_t& m) noexcept {
