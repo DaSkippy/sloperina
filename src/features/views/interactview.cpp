@@ -1,6 +1,7 @@
 #include "core/binary.hpp"
 #include "features/views/interactview.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstring>
@@ -132,12 +133,13 @@ uptr read_ptr(uptr addr) noexcept {
 }
 
 const interact_actor_t* row_of(std::string_view name) noexcept {
-  int lo = 0, hi = data_n_interact_actors - 1;
+  const auto actors = game::data::interact_actors();
+  int lo = 0, hi = static_cast<int>(actors.size()) - 1;
   while (lo <= hi) {
     const int mid = (lo + hi) / 2;
-    const int c = name.compare(static_cast<std::string_view>(data_interact_actors[mid].actor));
+    const int c = name.compare(static_cast<std::string_view>(actors[mid].actor));
     if (c == 0)
-      return &data_interact_actors[mid];
+      return &actors[mid];
     if (c < 0)
       hi = mid - 1;
     else
@@ -157,7 +159,7 @@ const interact_actor_t* row_of_named(uptr actor, std::string_view name) noexcept
 }
 
 const interact_client_t& client_of(const Shown& s, int c) noexcept {
-  return data_interact_clients[s.row->first + c];
+  return game::data::interact_clients_for(*s.row)[c];
 }
 
 bool action_off(uptr actor, const char* action) noexcept {
@@ -247,8 +249,8 @@ bool in_area(const interact_area_t& a, f32 x, f32 z, bool held) noexcept {
 }
 
 bool in_client(const interact_client_t& c, const Model& m, f32 x, f32 z, bool held) noexcept {
-  for (int i = 0; i < c.n_areas; ++i) {
-    if (!in_area(sized_area(data_interact_areas[c.first_area + i], m), x, z, held))
+  for (const interact_area_t& a : game::data::interact_areas_for(c)) {
+    if (!in_area(sized_area(a, m), x, z, held))
       return false;
   }
   return true;
@@ -256,8 +258,8 @@ bool in_client(const interact_client_t& c, const Model& m, f32 x, f32 z, bool he
 
 f32 reach_of(const interact_client_t& c, const Model& m) noexcept {
   f32 reach = kMaxReach;
-  for (int i = 0; i < c.n_areas; ++i) {
-    const interact_area_t a = sized_area(data_interact_areas[c.first_area + i], m);
+  for (const interact_area_t& area : game::data::interact_areas_for(c)) {
+    const interact_area_t a = sized_area(area, m);
     f32 r = a.shape == kBox ? 0.0f : a.radius + a.margin;
     if (a.shape == kBox) {
       for (int k = 0; k < 3; k += 2) {
@@ -320,8 +322,8 @@ bool link_in_area(const Shown& s, const interact_area_t& a, Vec3 link, f64 fx, f
 
 bool link_in_client(const Shown& s, const interact_client_t& c, Vec3 link, f64 fx, f64 fz,
                     bool held) noexcept {
-  for (int i = 0; i < c.n_areas; ++i) {
-    const interact_area_t a = sized_area(data_interact_areas[c.first_area + i], s.model);
+  for (const interact_area_t& area : game::data::interact_areas_for(c)) {
+    const interact_area_t a = sized_area(area, s.model);
     if (!link_in_area(s, a, link, fx, fz, held, c.lock_on != 0))
       return false;
   }
@@ -354,9 +356,8 @@ bool shows_any(uptr actor) noexcept {
 
 
 void add_found(uptr actor) noexcept {
-  for (usize k = 0; k < g.found.size(); ++k)
-    if (g.found[k] == actor)
-      return;
+  if (std::ranges::contains(g.found, actor))
+    return;
   if (!g.found.full())
     (void)g.found.push_back(actor);
 }
@@ -486,9 +487,8 @@ uptr own_controller(uptr door) noexcept {
 bool is_ctrl_of(uptr p, uptr actor) noexcept { return game::aligned_ptr(p) && ptr8(p + 0x1F0) == actor; }
 
 void add_ctrl(uptr c) noexcept {
-  for (usize i = 0; i < dr.ctrls.size(); ++i)
-    if (dr.ctrls[i] == c)
-      return;
+  if (std::ranges::contains(dr.ctrls, c))
+    return;
   if (!dr.ctrls.full())
     (void)dr.ctrls.push_back(c);
 }
@@ -527,9 +527,8 @@ void find_controllers(uptr door) noexcept {
 f32 node_count(uptr node) noexcept { return mem()->read<f32>(node + kDoorNodeTimer).value_or(0.0f); }
 
 void add_door_node(uptr node, uptr door) noexcept {
-  for (usize i = 0; i < dr.nodes.size(); ++i)
-    if (dr.nodes[i].node == node)
-      return;
+  if (std::ranges::contains(dr.nodes, node, &DoorNode::node))
+    return;
   DoorNode& n = dr.nodes.insert_evict_front(DoorNode{});
   n.node = node;
   n.last = node_count(node);
@@ -779,10 +778,7 @@ void door_frame() noexcept {
     render::post_notice("closing the door");
   for (usize i = 0; i < dr.nodes.size(); ++i) {
     const uptr node = dr.nodes[i].node;
-    bool is_held = false;
-    for (usize k = 0; k < dr.held.size(); ++k)
-      is_held |= dr.held[k].node == node;
-    if (!is_held && !dr.held.full()) {
+    if (!std::ranges::contains(dr.held, node, &HeldNode::node) && !dr.held.full()) {
       (void)dr.held.push_back({node, read_ptr(node + kDoorNodeRadius), door});
       (void)mem()->write<uptr>(node + kDoorNodeRadius, reinterpret_cast<uptr>(&g_no_radius));
     }
@@ -796,10 +792,6 @@ void door_frame() noexcept {
     close_release();
     dr.close_door = 0, dr.close_hold = 0;
   }
-}
-
-bool contains(std::string_view text, std::string_view word) noexcept {
-  return text.find(word) != std::string_view::npos;
 }
 
 // --- drawing -------------------------------------------------------------------------------------
@@ -1142,10 +1134,8 @@ bool InteractViewFeature::has_part(uptr actor, Part part) const noexcept {
     return row->door_radius > 0.0f;
   if (part == kBreak)
     return row->n > 0;
-  for (int c = 0; c < row->n; ++c)
-    if (data_interact_clients[row->first + c].lock_on == (part == kZTarget))
-      return true;
-  return false;
+  return std::ranges::any_of(game::data::interact_clients_for(*row),
+                             [part](const interact_client_t& c) { return c.lock_on == (part == kZTarget); });
 }
 
 bool InteractViewFeature::is_door(uptr actor) const noexcept { return has_part(actor, kDoor); }
@@ -1163,20 +1153,16 @@ void InteractViewFeature::toggle(uptr actor, Part part) noexcept {
 }
 
 bool InteractViewFeature::active() const noexcept {
-  if (shown)
-    return true;
-  for (const Choice& c : g.choices)
-    for (const bool on : c.shown)
-      if (on)
-        return true;
-  return false;
+  return shown ||
+         std::ranges::any_of(g.choices, [](const Choice& c) { return std::ranges::contains(c.shown, true); });
 }
 
 void InteractViewFeature::actions(uptr actor, StringSink& out) const noexcept {
   const interact_actor_t* row = row_of_actor(actor);
   const usize start = out.size();
-  for (int c = 0; row && c < row->n; ++c) {
-    const interact_client_t& client = data_interact_clients[row->first + c];
+  if (!row)
+    return;
+  for (const interact_client_t& client : game::data::interact_clients_for(*row)) {
     if (client.lock_on)
       continue;
     FixedString<40> word{};
@@ -1185,7 +1171,7 @@ void InteractViewFeature::actions(uptr actor, StringSink& out) const noexcept {
         word.push_back(' ');
       word.push_back(*p >= 'A' && *p <= 'Z' ? static_cast<char>(*p - 'A' + 'a') : *p);
     }
-    if (contains(std::string_view(out.view().data() + start, out.size() - start), word.view()))
+    if (std::string_view(out.view().data() + start, out.size() - start).contains(word.view()))
       continue;
     if (out.size() > start)
       out.cat(", ");
