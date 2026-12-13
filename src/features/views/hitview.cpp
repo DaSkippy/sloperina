@@ -1,5 +1,6 @@
 #include "features/views/hitview.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstring>
@@ -239,10 +240,7 @@ std::string_view actor_name(const game::GameEnv& env, uptr actor, std::array<cha
 bool is_explosive(const game::GameEnv& env, uptr actor) noexcept {
   std::array<char, 72> buf{};
   const std::string_view n = actor ? actor_name(env, actor, buf) : std::string_view{};
-  for (const auto e : kExplosive)
-    if (n == e)
-      return true;
-  return false;
+  return std::ranges::contains(kExplosive, n);
 }
 
 bool is_pickup(const game::GameEnv& env, uptr actor) noexcept {
@@ -286,12 +284,11 @@ bool switched_on(const game::GameEnv& env, uptr owner) noexcept {
 
 // This frame's answer for an actor: invincible now, and Link or an actor that can be fought.
 void combat_of(uptr actor, uptr link, bool& invincible, bool& fightable) noexcept {
-  for (usize i = 0; i < g.seen.size(); ++i)
-    if (g.seen[i].actor == actor) {
-      invincible = g.seen[i].invincible;
-      fightable = g.seen[i].fightable;
-      return;
-    }
+  if (const Seen* s = g.seen.find([actor](const Seen& e) { return e.actor == actor; })) {
+    invincible = s->invincible;
+    fightable = s->fightable;
+    return;
+  }
   bool killable = false;
   game::actor_combat(actor, invincible, killable);
   fightable = actor == link || killable;
