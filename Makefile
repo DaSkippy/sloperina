@@ -43,8 +43,7 @@ COMMON_FLAGS          = -O2 $(DEBUG_INFO) -Wall -Wextra -Wno-unused-parameter $(
                         -fno-math-errno -fvisibility=hidden -ffunction-sections -fdata-sections \
                         -fno-asynchronous-unwind-tables -fno-unwind-tables \
                         -fno-stack-protector -fno-plt -fno-common \
-                        -I$(SRCDIR) -I$(OBJDIR) \
-                        -DPACKAGE_VERSION='"$(PACKAGE_VERSION)"' $(addprefix -D,$(OPTIONS))
+                        -I$(SRCDIR) -I$(OBJDIR) $(addprefix -D,$(OPTIONS))
 CFLAGS                = -std=gnu11 -MMD -MP $(COMMON_FLAGS)
 CXXFLAGS              = -std=c++23 -MMD -MP $(COMMON_FLAGS) \
                         -fno-exceptions -fno-rtti -fno-threadsafe-statics -fno-use-cxa-atexit

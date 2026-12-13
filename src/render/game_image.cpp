@@ -40,6 +40,7 @@
 #include "core/alloc.hpp"
 #include "core/binary.hpp"
 #include "core/string.hpp"
+#include "core/version.hpp"
 #include "game/astc.hpp"
 #include "game/env.hpp"
 #include "game/romfs.hpp"
@@ -49,10 +50,6 @@
 #include "platform/log.hpp"
 #include "platform/time.hpp"
 #include "render/gpu_ui.hpp"
-
-#ifndef PACKAGE_VERSION
-#define PACKAGE_VERSION "host"
-#endif
 
 namespace gz::render {
 
@@ -680,7 +677,7 @@ u64 key_start(usize from, usize to) noexcept {
                                      static_cast<u32>(kIconSizePx), static_cast<u32>(kIconAtlasCols),
                                      static_cast<u32>(kIconAtlasRows), kCoveredAlpha};
   u64 h = hash(kHashStart, layout.data(), sizeof(layout));
-  h = hash(h, PACKAGE_VERSION, sizeof(PACKAGE_VERSION));
+  h = hash(h, kBuildVersion, sizeof(kBuildVersion));
   for (usize k = from; k < to; ++k) {
     const std::string_view n = name_of(k);
     h = hash(h, n.data(), n.size());
