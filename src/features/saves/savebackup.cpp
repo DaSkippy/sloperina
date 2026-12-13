@@ -1,5 +1,6 @@
 #include "features/saves/savebackup.hpp"
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <cstring>
@@ -361,7 +362,7 @@ usize list_dir(platform::IFileSystem& fs, std::string_view dir, std::span<Stamp>
       --at;
     if (at >= names.size())
       continue;
-    for (usize i = n < names.size() ? n : names.size() - 1; i > at; --i)
+    for (usize i = std::min(n, names.size() - 1); i > at; --i)
       names[i] = names[i - 1];
     names[at].assign(name);
     if (n < names.size())
@@ -419,9 +420,8 @@ i32 number_after_highest(platform::IFileSystem& fs, std::string_view rel) noexce
   const auto dir = archive_path(rel);
   const usize n = list_dir(fs, dir.view(), g_scan);
   i32 highest = 0;
-  for (usize i = 0; i < n; ++i)
-    if (archive_number(g_scan[i].view()) > highest)
-      highest = archive_number(g_scan[i].view());
+  for (const Stamp& name : std::span(g_scan).first(n))
+    highest = std::max(highest, archive_number(name.view()));
   return highest + 1;
 }
 
@@ -1112,8 +1112,7 @@ i32 SaveBackupFeature::next_number(platform::IFileSystem& fs) noexcept {
 
 void SaveBackupFeature::set_next_number(i32 number) noexcept {
   std::atomic_ref<i32>(next_number_)
-      .store(number < 1 ? 1 : (number > kNumberMax ? kNumberMax : number),
-             std::memory_order_release);
+      .store(std::clamp(number, 1, kNumberMax), std::memory_order_release);
 }
 
 void SaveBackupFeature::set_archive_folder(std::string_view rel) noexcept {
