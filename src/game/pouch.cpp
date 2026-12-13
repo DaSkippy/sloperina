@@ -1,5 +1,8 @@
 #include "game/pouch.hpp"
 
+#include <algorithm>
+#include <span>
+
 #include "core/hash.hpp"
 #include "core/string.hpp"
 #include "game/env.hpp"
@@ -211,9 +214,7 @@ usize upgrade_items(const UpgradeDef& def, std::array<std::string_view, kMaxUpgr
   usize n = 0;
   for (usize level = 1; level < def.n_levels; ++level) {
     for (const std::string_view item : def.items[level]) {
-      bool seen = item.empty();
-      for (usize m = 0; !seen && m < n; ++m)
-        seen = out[m] == item;
+      const bool seen = item.empty() || std::ranges::contains(std::span(out).first(n), item);
       if (!seen && n < out.size())
         out[n++] = item;
     }
