@@ -1217,11 +1217,11 @@ void RemoteController::tick(platform::IFileSystem& fs, platform::InputArbitrator
   }
   if (!held)
     game_frame();
+  const usize traced = out_.size();  // more than the trace's lines: the sender waits to read them
   if (stop_now_)
     stop_script();
   if (!running_)
     poll(fs);
-  const usize traced = out_.size();  // more than the trace's lines: the sender waits to read them
   run_lines(held);
   if (out_.size() != traced || trace_left_ <= 0 || out_.size() > out_.capacity() - 512)
     flush(fs);

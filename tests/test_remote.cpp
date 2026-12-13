@@ -401,6 +401,25 @@ int main() {
   assert(out_lacks(" t y="));
   out_has(" 2 ok trace 0\n");
   out_has(" 4 err trace: a number of frames, or off\n");
+  // A script that isn't run is answered while a trace is going and the game is held (no frames
+  // pass, so no trace line would send it).
+  clear_out();
+  send("trace 50\npause\n");
+  for (u32 i = 0; i < RemoteController::kPollCalls; ++i)
+    frame();
+  assert(rc.take_pause());
+  held_frame();
+  out_has(" 2 ok paused\n");
+  assert(!rc.running());
+  clear_out();
+  send(std::string(RemoteController::kScriptMax, 'x'));
+  for (u32 i = 0; i < 2 * RemoteController::kPollCalls; ++i)
+    held_frame();
+  assert(!cmd_there());
+  out_has(" - 0 err cmd.txt is over 65535 bytes: not run\n");
+  out_has(" - end\n");
+  run_script("trace off\nrun\n");
+  out_has(" 1 ok trace 0\n");
 
   // actors, spawn and place, with no game to find them in.
   run_script("actors\nactors 3\nactors far\n");
