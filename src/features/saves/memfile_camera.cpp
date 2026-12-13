@@ -138,8 +138,7 @@ bool camera_take_component(MemfileSlot& st) noexcept {
 // Each f32 of [begin, end) copied from `src` to guest `dst` where both values are plain floats.
 void copy_plain_floats(uptr dst, const u8* src, u32 begin, u32 end) noexcept {
   for (u32 o = begin; o < end; o += 4) {
-    f32 fa = 0;
-    std::memcpy(&fa, src + o, 4);
+    const f32 fa = load_le<f32>(src + o);
     const auto fb = mem().read<f32>(dst + o);
     if (fb && plain_float(fa) && plain_float(*fb))
       (void)mem().write<f32>(dst + o, fa);
