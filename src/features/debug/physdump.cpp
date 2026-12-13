@@ -1,7 +1,9 @@
 #include "features/debug/physdump.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cstring>
+#include <optional>
 
 #include "app/remote_args.hpp"
 #include "core/string.hpp"
@@ -71,11 +73,7 @@ bool mapped(uptr p, usize size) noexcept {
 
 uptr rd(uptr p, usize o) noexcept { return p ? game::read_or<uptr>(game::active_env().mem, p + o) : 0; }
 
-bool rd32(uptr p, u32& v) noexcept {
-  const auto r = game::read_opt<u32>(game::active_env().mem, p);
-  v = r.value_or(v);
-  return r.has_value();
-}
+std::optional<u32> rd32(uptr p) noexcept { return game::read_opt<u32>(game::active_env().mem, p); }
 
 // False if seen before.
 bool mark(uptr p) noexcept {
@@ -95,7 +93,7 @@ bool mark(uptr p) noexcept {
 void put(uptr addr, u32 size, u32 tag) noexcept {
   if (g_dump.failed || !addr)
     return;
-  size = size < kRecordMax ? size : kRecordMax;
+  size = std::min(size, kRecordMax);
   while (size && !mapped(addr, size))
     size = size > 0x40 ? size / 2 : 0;
   const std::span<u8> bytes(g_record.data(), size);
@@ -129,11 +127,11 @@ void dump_world(uptr world) noexcept {
   if (!game::plausible_heap_ptr(world))
     return;
   put(world, 0x1000, kTagWorld);
-  u32 cap = 0;
-  if (!rd32(world + kWorldBodyCapacity, cap) || cap > kMaxBodies)
+  const auto cap = rd32(world + kWorldBodyCapacity);
+  if (!cap || *cap > kMaxBodies)
     return;
   const uptr blocks = rd(world, kWorldBodyBlocks);
-  const u32 n_blocks = (cap + kBodiesPerBlock - 1) / kBodiesPerBlock;
+  const u32 n_blocks = (*cap + kBodiesPerBlock - 1) / kBodiesPerBlock;
   put(blocks, n_blocks * 8, kTagBlocks);
   for (u32 b = 0; b < n_blocks; ++b) {
     const uptr block = rd(blocks, b * 8u);
@@ -143,10 +141,9 @@ void dump_world(uptr world) noexcept {
     for (u32 i = 0; i < kBodiesPerBlock; ++i) {
       const uptr body = block + i * kBodySize;
       const uptr shape = rd(body, kBodyShape);
-      u32 shape_size = 0;
-      if (game::plausible_heap_ptr(shape) && rd32(shape + kShapeSize, shape_size) && shape_size >= 0x80 &&
-          shape_size <= 0x2000)
-        put(shape, shape_size, kTagL3);
+      const auto shape_size = game::plausible_heap_ptr(shape) ? rd32(shape + kShapeSize) : std::nullopt;
+      if (shape_size && *shape_size >= 0x80 && *shape_size <= 0x2000)
+        put(shape, *shape_size, kTagL3);
       for (u32 o = 0; o < kBodySize; o += 8) {
         const uptr q = rd(body, o);
         if (game::plausible_heap_ptr(q))
@@ -154,10 +151,9 @@ void dump_world(uptr world) noexcept {
       }
     }
   }
-  u32 motion_cap = 0;
-  if (rd32(world + kWorldMotionCapacity, motion_cap) && motion_cap < 65536) {
+  if (const auto motion_cap = rd32(world + kWorldMotionCapacity); motion_cap && *motion_cap < 65536) {
     const uptr mblocks = rd(world, kWorldMotionBlocks);
-    const u32 n = (motion_cap + 63) / 64;
+    const u32 n = (*motion_cap + 63) / 64;
     put(mblocks, n * 8, kTagMotions);
     for (u32 b = 0; b < n; ++b)
       put(rd(mblocks, b * 8u), 64 * 0x80, kTagMotionBlock);

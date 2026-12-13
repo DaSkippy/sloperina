@@ -1,6 +1,7 @@
 #include "core/binary.hpp"
 #include "features/debug/flaglog.hpp"
 
+#include <algorithm>
 #include <array>
 #include <bit>
 #include <cstdio>
@@ -177,10 +178,8 @@ bool watched(u32 hash, bool& status) noexcept {
   const auto name = field_name(hash);
   if (name.empty())
     return false;
-  for (const auto ignored : kIgnored) {
-    if (name == ignored)
-      return false;
-  }
+  if (std::ranges::contains(kIgnored, name))
+    return false;
   status = name.starts_with(kStatusPrefix);
   return true;
 }
@@ -612,8 +611,7 @@ bool take_copy() noexcept {
       const auto name = field_name(hash);
       f.event = kind == game::GdKind::Bool &&
                 (name.starts_with(kEventPrefix) || name.starts_with(kTalkedPrefix));
-      for (int q = 0; q < data_n_quests && !f.story; ++q)
-        f.story = data_quests[q].hash == hash;
+      f.story = std::ranges::contains(game::data::quests(), hash, &quest_t::hash);
       f.last = read_value(env, f);
       ++g.n_by_kind[kind_index(kind)];
     }
@@ -753,8 +751,7 @@ void compare_strings(const game::GameData& gd, bool by_module) noexcept {
   const auto type = gd.read_type(game::GdKind::String64);
   if (!type)
     return;
-  for (usize i = 0; i < g.strings.size(); ++i) {
-    TrackedStr& t = g.strings[i];
+  for (TrackedStr& t : g.strings) {
     const auto text = gd.get_str_index(*type, t.index);
     if (!text || text->view() == t.last.view())
       continue;

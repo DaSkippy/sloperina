@@ -212,8 +212,7 @@ constexpr std::string_view kFlagLogType = "event flag";
 
 enum LogFilter : int { kFilterAll, kFilterProblems, kFilterFlags, kFilterFirstType };
 
-constinit std::array<FixedString<20>, kMaxLogTypes> g_log_types{};
-constinit usize g_n_log_types = 0;
+constinit FixedVec<FixedString<20>, kMaxLogTypes> g_log_types{};
 constinit int g_log_filter = kFilterAll;
 constinit int g_log_top = 0;  // how many matching messages are scrolled past
 
@@ -241,7 +240,7 @@ bool log_problem(std::string_view message) noexcept {
 
 // The types present, for the filter.
 void log_scan_types() noexcept {
-  g_n_log_types = 0;
+  g_log_types.clear();
   for (usize i = 0; i < platform::kLogLines; ++i) {
     const auto message = platform::log_line(i);
     if (message.empty())
@@ -249,13 +248,12 @@ void log_scan_types() noexcept {
     const auto type = log_type(message);
     if (type == kFlagLogType)
       continue;
-    usize known = 0;
-    while (known < g_n_log_types && g_log_types[known].view() != type)
-      ++known;
-    if (known == g_n_log_types && g_n_log_types < kMaxLogTypes)
-      g_log_types[g_n_log_types++].assign(type);
+    if (g_log_types.find([type](const FixedString<20>& t) { return t.view() == type; }))
+      continue;
+    if (auto* t = g_log_types.emplace_back())
+      t->assign(type);
   }
-  if (g_log_filter >= kFilterFirstType + static_cast<int>(g_n_log_types))
+  if (g_log_filter >= kFilterFirstType + static_cast<int>(g_log_types.size()))
     g_log_filter = kFilterAll;
 }
 
@@ -274,7 +272,7 @@ bool log_matches(std::string_view message) noexcept {
   if (g_log_filter == kFilterProblems)
     return log_problem(message);
   const usize index = static_cast<usize>(g_log_filter - kFilterFirstType);
-  return index < g_n_log_types && log_type(message) == g_log_types[index].view();
+  return index < g_log_types.size() && log_type(message) == g_log_types[index].view();
 }
 
 // The n-th matching message (newest first), or empty; `count`: how many match.
@@ -315,7 +313,7 @@ int log_window() noexcept {
   const int count = log_count();
   g_log_top = std::clamp(g_log_top, 0, max_top(count));
   if (auto* p = app::menu_system().page(g_log_page)) {
-    p->inner_items = count > kLogRows ? count : kLogRows;
+    p->inner_items = std::max(count, kLogRows);
     p->inner_top = g_log_top;
   }
   return count;
@@ -324,7 +322,7 @@ int log_window() noexcept {
 // The filter's choices are the types seen now, and its hint what the chosen one shows.
 i32 get_log_filter() noexcept {
   log_scan_types();
-  const usize n = kFilterFirstType + g_n_log_types;
+  const usize n = kFilterFirstType + g_log_types.size();
   for (usize k = 0; k < n; ++k)
     g_log_type_names[k] = filter_name(static_cast<int>(k));
   FixedString<100> what;
@@ -356,14 +354,13 @@ void set_log_filter(i32 filter) noexcept {
 // The up arrow (with which messages show) or the down arrow.
 void format_log_arrow(int dir, StringSink& out) noexcept {
   const int count = log_window();
-  const int last = g_log_top + kLogRows < count ? g_log_top + kLogRows : count;
+  const int last = std::min(g_log_top + kLogRows, count);
   std::array<char, 40> buf{};
   const int n = dir < 0 ? std::snprintf(buf.data(), buf.size(), "%c  %d-%d / %d", render::gfx_icon::kUp,
                                         count ? g_log_top + 1 : 0, last, count)
                         : std::snprintf(buf.data(), buf.size(), "%c", render::gfx_icon::kDown);
   if (n > 0) {
-    const usize len = static_cast<usize>(n) < buf.size() ? static_cast<usize>(n) : buf.size() - 1;
-    out.append({buf.data(), len});
+    out.append({buf.data(), std::min(static_cast<usize>(n), buf.size() - 1)});
   }
 }
 
