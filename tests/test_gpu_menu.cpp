@@ -52,7 +52,7 @@ i32 push_glyph(FontFace face, u32 cp, i32 px, f32 x, f32 y, GpuColor c) noexcept
 void draw_gz_cross(bool b, i32 n, f32 x, f32 y, GpuColor c) noexcept {
   rec("cross %d %d %.2f %.2f %08x", b, n, x, y, rgba(c));
 }
-void push_game_pic(GamePic p, f32 x, f32 y, f32 w, f32 h, const f32* uv, GpuColor c) noexcept {
+void push_game_pic(GamePic p, f32 x, f32 y, f32 w, f32 h, const std::array<f32, 4>&, GpuColor c) noexcept {
   rec("pic %d %.2f %.2f %.2f %.2f %08x", static_cast<int>(p), x, y, w, h, rgba(c));
 }
 bool game_pic_ready(GamePic) noexcept { return false; }
@@ -67,7 +67,7 @@ bool icon_is_uploaded(i32) noexcept { return false; }
 void draw_gz_boxed_icon(u8 icon, f32 x, f32 y, f32 w, f32 h, GpuColor c) noexcept {
   rec("boxed %d %.2f %.2f %.2f %.2f %08x", icon, x, y, w, h, rgba(c));
 }
-void push_game_pic_mapped(GamePic p, f32 x, f32 y, f32 w, f32 h, const f32*, GpuColor c, GpuColor d, f32 t) noexcept {
+void push_game_pic_mapped(GamePic p, f32 x, f32 y, f32 w, f32 h, const std::array<f32, 4>&, GpuColor c, GpuColor d, f32 t) noexcept {
   rec("picmap %d %.2f %.2f %.2f %.2f %08x %08x %.2f", static_cast<int>(p), x, y, w, h, rgba(c), rgba(d), t);
 }
 void draw_gz_centred_glyph(u32 cp, i32 px, f32 x, f32 y, GpuColor c) noexcept {
