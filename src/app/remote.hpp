@@ -17,7 +17,8 @@ struct InputArbitrator;
 namespace gz::app {
 
 // Direct protocol: every line of remote_cmd.txt runs, its results ("<line> ok|err <text>")
-// overwrite remote_out.txt once the script is done.
+// overwrite remote_out.txt once the script is done (an answer longer than the reply buffer is written
+// as it fills, the first part replacing remote_out.txt and the rest appended).
 inline constexpr std::string_view kRemoteCmdPath = platform::sd_path<"remote_cmd.txt">();
 inline constexpr std::string_view kRemoteOutPath = platform::sd_path<"remote_out.txt">();
 // tools/remote.py protocol: "id <tag>" then lines; results are appended to out.txt as
@@ -69,6 +70,9 @@ class RemoteController {
   static constexpr usize kRepeatDepth = 4;
   static constexpr usize kLinesPerTick = 64;
   static constexpr u32 kPollCalls = 6;  // look for cmd.txt every this many calls (10 times a second)
+  // remote_cmd.txt is looked for on every this many looks that find no cmd.txt (once a second idle),
+  // so the direct protocol adds one file open a second to cmd.txt's ten.
+  static constexpr u32 kDirectPollEvery = 10;
 
   constexpr RemoteController() noexcept = default;
 
@@ -121,6 +125,8 @@ class RemoteController {
 
   void poll(platform::IFileSystem& fs) noexcept;
   bool load_direct(platform::IFileSystem& fs) noexcept;
+  // A cmd.txt that can't run: its error, then the script's end, under the script's tag.
+  void refuse(std::string_view tag, std::string_view text) noexcept;
   void start_script(usize len) noexcept;
   // The script's next line with something on it, or nullopt at its end.
   std::optional<std::string_view> next_line() noexcept;
@@ -171,6 +177,8 @@ class RemoteController {
   bool deferred_ = false;  // the line just run gives its result later
   bool stuck_ = false;     // cmd.txt couldn't be deleted: said once, not run again and again
   u32 poll_calls_ = 0;
+  u32 polls_ = 0;  // looks without cmd.txt since remote_cmd.txt was last looked for
+  bool direct_spilled_ = false;  // remote_out.txt already holds the start of this answer
   FixedString<24> tag_{};
   std::array<RepeatFrame, kRepeatDepth> repeats_{};
   std::array<remote::Condition, kRepeatDepth> repeat_conds_{};

@@ -57,12 +57,12 @@ hudtest => ok: hudtest 0 0 0|
 hudtest zz 1 2 => ok: hudtest 0 0x1 2|
 rtbinds => ok: rtbinds: 0 command buffers|
 rtbinds zz 1 2 => ok: rtbinds: 0 command buffers|
-cheat => ok: err: unknown cheat|
-cheat zz 1 2 => ok: err: unknown cheat|
-give => ok: err: give <item_name>|
-give zz 1 2 => ok: give refused|
-remove => ok: err: remove <item_name>|
-remove zz 1 2 => ok: remove ok|
+cheat => err: err: unknown cheat|
+cheat zz 1 2 => err: err: unknown cheat|
+give => err: err: give <item_name>|
+give zz 1 2 => err: err: give refused|
+remove => err: err: remove <item_name>|
+remove zz 1 2 => err: err: remove refused|
 equip => err: err: equip: shield <actor name> (Weapon_Shield_Deku, _Hylian, _Mirror), Link's gear found|
 equip zz 1 2 => err: err: equip: shield <actor name> (Weapon_Shield_Deku, _Hylian, _Mirror), Link's gear found|
 button => err: err: button -1: was 0|
@@ -70,67 +70,67 @@ button zz 1 2 => err: err: button -1: was 0, now 1|
 watch => ok: map=-
 watch zz 1 2 => ok: map=-
 watches => ok: watches=off|
-watches zz 1 2 => ok: err: watches [on|off]|
+watches zz 1 2 => err: err: watches [on|off]|
 timer => ok: running
 timer zz 1 2 => ok: stopped
-warp => ok: err: warp <map> <spawn>|
+warp => err: err: warp <map> <spawn>|
 warp zz 1 2 => ok: warp zz 1 2|
 eventskip => ok: eventskip: no event|
 eventskip zz 1 2 => ok: eventskip: no event|
 skip => ok: eventskip: no event|
 skip zz 1 2 => ok: eventskip: no event|
-time => ok: err: time <seconds 0..86399|freeze>|
-time zz 1 2 => ok: err: time <seconds 0..86399|freeze>|
+time => err: err: time <seconds 0..86399|freeze>|
+time zz 1 2 => err: err: time <seconds 0..86399|freeze>|
 placer => ok: off
 placer zz 1 2 => err: err: placer: zz isn't one of the 1856 actors the game has|
-lock => ok: err: lock <x|y|z|novoid|clear>|
-lock zz 1 2 => ok: err: lock <x|y|z|novoid|clear>|
-pos => ok: err: pos <save|load>|
-pos zz 1 2 => ok: err: pos <save|load>|
+lock => err: err: lock <x|y|z|novoid|clear>|
+lock zz 1 2 => err: err: lock <x|y|z|novoid|clear>|
+pos => err: err: pos <save|load>|
+pos zz 1 2 => err: err: pos <save|load>|
 place => err: err: place: x y z, then the way to face in degrees (0 = +z) if not as now|
 place zz 1 2 => err: err: place: x y z, then the way to face in degrees (0 = +z) if not as now|
 levitate => ok: levitate=on|
 levitate zz 1 2 => ok: levitate=off|
-ragdoll => ok: err: ragdoll not started|
-ragdoll zz 1 2 => ok: err: ragdoll not started|
+ragdoll => err: err: ragdoll not started|
+ragdoll zz 1 2 => err: err: ragdoll not started|
 tpose => ok: tpose=on|
-tpose zz 1 2 => ok: err: tpose [on|off]|
+tpose zz 1 2 => err: err: tpose [on|off]|
 hsstore => ok: hsstore=N/A|
 hsstore zz 1 2 => ok: hsstore=N/A|
-age => ok: err: age <child|adult|override off|child|adult>|
-age zz 1 2 => ok: err: age <child|adult|override off|child|adult>|
+age => err: err: age <child|adult|override off|child|adult>|
+age zz 1 2 => err: err: age <child|adult|override off|child|adult>|
 reload => ok: reload ok|
 reload zz 1 2 => ok: reload ok|
-lank => ok: err: lank <off|lank|lonk>|
-lank zz 1 2 => ok: err: lank <off|lank|lonk>|
+lank => err: err: lank <off|lank|lonk>|
+lank zz 1 2 => err: err: lank <off|lank|lonk>|
 memfile => err: err: usage: memfile <save|load|slot|clear|status|fast|session|actors> [1-5]|
 memfile zz 1 2 => err: err: usage: memfile <save|load|slot|clear|status|fast|session|actors> [1-5]|
 savebackup => err: err: savebackup <mirror|archive>|
 savebackup zz 1 2 => err: err: savebackup <mirror|archive>|
 airwalls => ok: airwalls=on|
-airwalls zz 1 2 => ok: err: airwalls [on|off]|
+airwalls zz 1 2 => err: err: airwalls [on|off]|
 guardview => ok: guardview=on|
-guardview zz 1 2 => ok: err: guardview [on|off]|
+guardview zz 1 2 => err: err: guardview [on|off]|
 doortimer => err: err: doortimer: none named |
 doortimer zz 1 2 => err: err: doortimer: none named zz|
 interactview => ok: interactview=on|
-interactview zz 1 2 => ok: err: interactview [on|off]|
+interactview zz 1 2 => err: err: interactview [on|off]|
 hitview => ok: hitview=on|
-hitview zz 1 2 => ok: err: hitview [on|off]|
+hitview zz 1 2 => err: err: hitview [on|off]|
 hitparts => err: err: hitparts: 0 named |
 hitparts zz 1 2 => err: err: hitparts: 0 named zz 1 2|
 hitlist => ok: hitlist: 0|
 hitlist zz 1 2 => ok: hitlist: 0|
 voidmap => ok: voidmap=on|
-voidmap zz 1 2 => ok: err: voidmap [on|off]|
+voidmap zz 1 2 => err: err: voidmap [on|off]|
 enemyhp => ok: enemyhp=on|
-enemyhp zz 1 2 => ok: err: enemyhp [on|off]|
+enemyhp zz 1 2 => err: err: enemyhp [on|off]|
 drown => err: err: drown: none named |
 drown zz 1 2 => err: err: drown: none named zz|
 aidump => err: err: aidump: 0 of  to the log|
 aidump zz 1 2 => err: err: aidump: 0 of zz to the log|
 freecam => ok: freecam=on|
-freecam zz 1 2 => ok: err: freecam [on|off]|
+freecam zz 1 2 => err: err: freecam [on|off]|
 spawn => err: err: spawn: an actor's name (as debug > actors lists it), then metres in front of Link (2 unless said)|
 spawn zz 1 2 => err: err: spawn: zz isn't one of the 1856 actors the game has|
 markers => ok: usage: markers <count|clear|save|load>
@@ -138,9 +138,9 @@ markers zz 1 2 => ok: usage: markers <count|clear|save|load>
 memview => ok: 0x0000000000000000
 memview zz 1 2 => ok: 0x0000000000000000
 flaglog => ok: flaglog=on|
-flaglog zz 1 2 => ok: err: flaglog [on|off]|
-quest => ok: err: quest <index> <stage>|
-quest zz 1 2 => ok: err: bad quest index or stage|
+flaglog zz 1 2 => err: err: flaglog [on|off]|
+quest => err: err: quest <index> <stage>|
+quest zz 1 2 => err: err: bad quest index or stage|
 title => err: err: title: return to title screen: not known for this game version|
 title zz 1 2 => err: err: title: nothing goes after it|
 frametrace => ok: frametrace: the next frame goes to the log|

@@ -70,6 +70,35 @@ constexpr std::string_view take_word(std::string_view& rest) noexcept {
   return word;
 }
 
+// The tag of a script's "id <tag>" line when its first line with something on it is one, else "-".
+constexpr std::string_view script_tag(std::string_view text) noexcept {
+  while (!text.empty()) {
+    const usize nl = text.find('\n');
+    std::string_view line = trim_end(skip_spaces(sv_slice(text, 0, nl)));
+    text = nl == std::string_view::npos ? std::string_view{} : sv_slice(text, nl + 1);
+    if (line.empty() || line.front() == '#')
+      continue;
+    if (!iequals(take_word(line), "id"))
+      return "-";
+    line = trim_end(skip_spaces(line));
+    return line.empty() ? std::string_view("-") : take_word(line);
+  }
+  return "-";
+}
+static_assert(script_tag("\n# a\nid c0ffee\necho\n") == "c0ffee" && script_tag("echo\nid x") == "-");
+
+// Whether a line of `reply` is an error ("err: ..."), which emit_reply makes an err result.
+constexpr bool has_error_line(std::string_view reply) noexcept {
+  for (usize at = 0; at < reply.size();) {
+    if (sv_slice(reply, at).starts_with("err: "))
+      return true;
+    const usize nl = reply.find('\n', at);
+    at = nl == std::string_view::npos ? reply.size() : nl + 1;
+  }
+  return false;
+}
+static_assert(has_error_line("| a\nerr: b\n") && !has_error_line("ok: err: \n| err: x"));
+
 // `s` starts with the word `w` (case kept), then a space or the end.
 constexpr bool starts_word(std::string_view s, std::string_view w) noexcept {
   return s.starts_with(w) && (s.size() == w.size() || s[w.size()] == ' ' || s[w.size()] == '\t');
@@ -641,8 +670,12 @@ bool RemoteController::dispatch_line(std::string_view raw, StringSink& out) noex
   for (Feature* f : feature_registry()) {
     if (!f)
       continue;
-    if (const FeatureVerb* v = find_verb(f->remote_verbs(), cmd))
-      return (f->*v->run)(args, out);
+    if (const FeatureVerb* v = find_verb(f->remote_verbs(), cmd)) {
+      const usize from = out.size();
+      const bool ok = (f->*v->run)(args, out);
+      // a reply with an error line in it failed, as its result lines say
+      return ok && !has_error_line(sv_slice(out.view(), from));
+    }
   }
   return reply_err(out, "not a command: ", cmd);
 }
@@ -948,17 +981,17 @@ void RemoteController::start_script(usize len) noexcept {
   running_ = true;
 }
 
-// Takes remote_cmd.txt if there is one (the direct protocol).
+// Takes remote_cmd.txt if there is one (the direct protocol). One that is empty, too long to run or
+// can't be read is deleted too, so it isn't read again at every look.
 bool RemoteController::load_direct(platform::IFileSystem& fs) noexcept {
   auto n = fs.read_file(kRemoteCmdPath, bytes_of(script_.data(), script_.size() - 1));
-  if (!n.has_value() && n.error() == platform::FsError::BufferTooSmall) {
-    (void)fs.delete_file(kRemoteCmdPath);  // too long to run: not read again at every poll
-    return false;
-  }
-  if (!n.has_value() || *n == 0)
+  if (!n.has_value() && n.error() == platform::FsError::NotFound)
     return false;
   (void)fs.delete_file(kRemoteCmdPath);
+  if (!n.has_value() || *n == 0)
+    return false;
   direct_ = true;
+  direct_spilled_ = false;
   line_no_ = 0;
   tag_.assign("-");
   out_.clear();
@@ -974,7 +1007,10 @@ void RemoteController::poll(platform::IFileSystem& fs) noexcept {
   auto file = fs.open_file(kToolCmdPath, platform::OpenMode::Read);
   if (!file.has_value()) {
     stuck_ = false;
-    (void)load_direct(fs);
+    if (++polls_ >= kDirectPollEvery) {
+      polls_ = 0;
+      (void)load_direct(fs);
+    }
     return;
   }
   const i64 size = fs.file_size(*file).value_or(-1);
@@ -986,6 +1022,15 @@ void RemoteController::poll(platform::IFileSystem& fs) noexcept {
     read = n.has_value();
     got = n.value_or(0);
   }
+  // The tag a script that can't run is answered under, from its start if the whole can't be read.
+  std::array<char, 128> head{};
+  FixedString<24> tag;
+  if (fits && read) {
+    tag.assign(script_tag(std::string_view(script_.data(), got)));
+  } else {
+    const auto n = fs.read_at(*file, 0, bytes_of(head.data(), head.size()));
+    tag.assign(script_tag(std::string_view(head.data(), n.value_or(0))));
+  }
   fs.close_file(*file);
   if (stuck_)
     return;
@@ -994,20 +1039,26 @@ void RemoteController::poll(platform::IFileSystem& fs) noexcept {
   tag_.assign("-");
   if (!fs.delete_file(kToolCmdPath).has_value()) {
     stuck_ = true;
-    result(false, "cmd.txt can't be deleted: not run");
+    refuse(tag.view(), "cmd.txt can't be deleted: not run");
     return;
   }
   if (!fits) {
     FixedString<64> text;
     text.cat("cmd.txt is over ", kScriptMax - 1, " bytes: not run");
-    result(false, text.view());
+    refuse(tag.view(), text.view());
     return;
   }
   if (!read) {
-    result(false, "cmd.txt can't be read: not run");
+    refuse(tag.view(), "cmd.txt can't be read: not run");
     return;
   }
   start_script(got);
+}
+
+void RemoteController::refuse(std::string_view tag, std::string_view text) noexcept {
+  tag_.assign(tag);
+  result(false, text);
+  out_line("end");
 }
 
 std::optional<std::string_view> RemoteController::next_line() noexcept {
@@ -1082,9 +1133,16 @@ void RemoteController::flush(platform::IFileSystem& fs) noexcept {
     (void)platform::ensure_dir_path(fs, kToolRemoteDir);
     (void)platform::append_file(fs, kToolOutPath, bytes);
     out_.clear();
-  } else if (!running_) {
-    (void)fs.create_dir(kSettingsDir);
-    (void)fs.write_file(kRemoteOutPath, bytes);
+  } else if (!running_ || out_.size() > out_.capacity() - kOutLineMax) {
+    // Once the script is done, or when the next line might not fit: the first part replaces
+    // remote_out.txt, any later part is appended.
+    if (direct_spilled_) {
+      (void)platform::append_file(fs, kRemoteOutPath, bytes);
+    } else {
+      (void)fs.create_dir(kSettingsDir);
+      (void)fs.write_file(kRemoteOutPath, bytes);
+    }
+    direct_spilled_ = running_;
     out_.clear();
   }
 }

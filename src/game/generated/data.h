@@ -187,6 +187,9 @@ inline std::span<const warp_map_t> warp_maps() noexcept {
 inline std::span<const spawn_t> spawns() noexcept {
   return {data_spawns, static_cast<std::size_t>(data_n_spawns)};
 }
+inline std::span<const spawn_t> spawns_for(const warp_map_t& m) noexcept {
+  return {data_spawns + m.first, m.n};
+}
 inline std::span<const quest_t> quests() noexcept {
   return {data_quests, static_cast<std::size_t>(data_n_quests)};
 }

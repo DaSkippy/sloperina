@@ -1691,8 +1691,8 @@ void emit_menu_panel_gpu(const TextPanel& panel, i32 tex_w, i32 tex_h) noexcept 
   f32 bw = static_cast<f32>(w), bh = static_cast<f32>(h);
   const u64 now = platform::monotonic_ticks();
   menu_box_size(panel, bw, bh, now, bw, bh);
-  // the box, as the game's info boxes: near black and solid, with hard edges, at the backdrop opacity on a
-  // curve that puts its default (60%) at about the game's box's density
+  // the box, as the game's info boxes: near black, with hard edges, at the backdrop opacity on a curve that
+  // puts 60% at about the game's box's density (the default, 100%, is solid)
   const f32 op = std::clamp(static_cast<f32>(panel.menu_opacity) / 100.0f, 0.0f, 1.0f);
   const f32 clear = 1.0f - op;
   push_rect(static_cast<f32>(x), static_cast<f32>(y), bw, bh, rgb_to_gpu(kBandDarkRgb, 1.0f - clear * clear));

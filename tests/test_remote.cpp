@@ -22,6 +22,8 @@ class LockableFs final : public platform::IFileSystem {
   test::FakeFileSystem fs;
   bool cmd_locked = false;
   bool unreadable = false;
+  bool direct_unreadable = false;  // remote_cmd.txt can't be read
+  usize opens = 0;                 // files opened (open_file and read_file), found or not
 
   bool mount() noexcept override { return fs.mount(); }
   bool is_mounted() const noexcept override { return fs.is_mounted(); }
@@ -29,6 +31,9 @@ class LockableFs final : public platform::IFileSystem {
     return fs.create_dir(p);
   }
   Result<usize, platform::FsError> read_file(std::string_view p, std::span<u8> o) noexcept override {
+    ++opens;
+    if (direct_unreadable && p == kRemoteCmdPath && fs.exists(p))
+      return Err(platform::FsError::IoError);
     return fs.read_file(p, o);
   }
   Result<void, platform::FsError> write_file(std::string_view p,
@@ -45,6 +50,7 @@ class LockableFs final : public platform::IFileSystem {
   }
   Result<platform::FsFileHandle, platform::FsError> open_file(
       std::string_view p, platform::OpenModes m) noexcept override {
+    ++opens;
     return fs.open_file(p, m);
   }
   Result<i64, platform::FsError> file_size(platform::FsFileHandle h) noexcept override {
@@ -577,18 +583,27 @@ int main() {
     frame();
   assert(!cmd_there() && !rc.running());
   out_has(" - 0 err cmd.txt is over 65535 bytes: not run\n");
+  out_has(" - end\n");
+  // ... answered under its id, read from its start, so tools/remote.py sees the answer and the end
+  clear_out();
+  send("id big\n" + std::string(RemoteController::kScriptMax, 'x'));
+  for (u32 i = 0; i < 2 * RemoteController::kPollCalls; ++i)
+    frame();
+  assert(!cmd_there() && !rc.running());
+  out_has(" big 0 err cmd.txt is over 65535 bytes: not run\n");
+  out_has(" big end\n");
   clear_out();
   g_fs.cmd_locked = true;
   send("echo twice\n");
   for (u32 i = 0; i < 5 * RemoteController::kPollCalls; ++i)
     frame();
   out_has(" - 0 err cmd.txt can't be deleted: not run\n");
-  assert(count("err") == 1 && out_lacks("twice"));
+  assert(count("err") == 1 && count(" - end\n") == 1 && out_lacks("twice"));
   g_fs.cmd_locked = false;
   (void)g_fs.fs.delete_file(kToolCmdPath);  // the sender takes it away: the next is run again
   for (u32 i = 0; i < 2 * RemoteController::kPollCalls; ++i)
     frame();
-  // one that can't be read is taken away and not run (not run as an empty script)
+  // one that can't be read is taken away and not run (not run as an empty script); the script ends
   clear_out();
   g_fs.unreadable = true;
   send("echo unread\n");
@@ -597,7 +612,8 @@ int main() {
   g_fs.unreadable = false;
   assert(!cmd_there() && !rc.running());
   out_has(" - 0 err cmd.txt can't be read: not run\n");
-  assert(out_lacks("unread") && out_lacks(" end\n"));
+  out_has(" - end\n");
+  assert(out_lacks("unread") && count(" end\n") == 1);
 
   // A long script: at most kLinesPerTick lines a frame, all of them in the end.
   std::string many;
@@ -621,7 +637,7 @@ int main() {
   const std::string_view direct = "cheat energy on\necho hello\n";
   assert(g_fs.fs.write_file(kRemoteCmdPath,
                             {reinterpret_cast<const u8*>(direct.data()), direct.size()}));
-  for (u32 i = 0; i < 2 * RemoteController::kPollCalls; ++i)
+  for (u32 i = 0; i < RemoteController::kDirectPollEvery * RemoteController::kPollCalls; ++i)
     frame();
   assert(features::cheats_feature().inf_energy);
   const std::string direct_out = g_fs.fs.read_text(kRemoteOutPath);
@@ -658,16 +674,48 @@ int main() {
   (void)g_fs.fs.mount();
   (void)g_fs.fs.delete_file(kToolCmdPath);
 
-  // A remote_cmd.txt too long to run is deleted, not read again at every poll.
-  const std::string huge(RemoteController::kScriptMax + 10, 'x');
-  assert(g_fs.fs.write_file(kRemoteCmdPath, {reinterpret_cast<const u8*>(huge.data()), huge.size()}));
-  for (u32 i = 0; i < 2 * RemoteController::kPollCalls; ++i)
-    frame();
+  // A remote_cmd.txt too long to run, empty or unreadable is deleted, not read again at every look.
+  const auto direct_taken = [&](std::string_view text) {
+    assert(g_fs.fs.write_file(kRemoteCmdPath, {reinterpret_cast<const u8*>(text.data()), text.size()}));
+    for (u32 i = 0; i < RemoteController::kDirectPollEvery * RemoteController::kPollCalls; ++i)
+      frame();
+    assert(!g_fs.fs.exists(kRemoteCmdPath) && !rc.running());
+  };
+  direct_taken(std::string(RemoteController::kScriptMax + 10, 'x'));
+  direct_taken("");
+  g_fs.direct_unreadable = true;
+  direct_taken("echo unread\n");
+  g_fs.direct_unreadable = false;
+
+  // A direct answer longer than the reply buffer: every line, in order; the next answer replaces it.
   {
-    u8 tmp[4]{};
-    const auto r = g_fs.fs.read_file(kRemoteCmdPath, tmp);
-    assert(!r.has_value() && r.error() == platform::FsError::NotFound && !rc.running());
+    std::string script, want;
+    for (int i = 1; i <= 300; ++i) {
+      const std::string line = "echo " + std::to_string(i) + " " + std::string(100, 'z');
+      script += line + "\n";
+      want += std::to_string(i) + " ok " + line.substr(5) + "\n";
+    }
+    assert(want.size() > 3 * 8192);
+    (void)g_fs.fs.delete_file(kRemoteOutPath);
+    assert(g_fs.fs.write_file(kRemoteCmdPath, {reinterpret_cast<const u8*>(script.data()), script.size()}));
+    for (u32 i = 0; i < RemoteController::kDirectPollEvery * RemoteController::kPollCalls + 10; ++i)
+      frame();
+    assert(!rc.running() && g_fs.fs.read_text(kRemoteOutPath) == want);
+    const std::string_view next = "echo again\n";
+    assert(g_fs.fs.write_file(kRemoteCmdPath, {reinterpret_cast<const u8*>(next.data()), next.size()}));
+    for (u32 i = 0; i < RemoteController::kDirectPollEvery * RemoteController::kPollCalls; ++i)
+      frame();
+    assert(g_fs.fs.read_text(kRemoteOutPath) == "1 ok again\n");
   }
+
+  // Idle, with neither command file there: the files opened a second (60 calls).
+  (void)g_fs.fs.delete_file(kToolCmdPath);
+  (void)g_fs.fs.delete_file(kRemoteCmdPath);
+  g_fs.opens = 0;
+  for (int i = 0; i < 600; ++i)
+    remote_controller().tick(g_fs, g_arb);
+  std::printf("test_remote: %zu files opened a second while idle\n", g_fs.opens / 10);
+  assert(g_fs.opens == 110);  // cmd.txt ten times a second, remote_cmd.txt once
 
   // remote_toggle parsing shared by feature verbs.
   static_assert(remote_toggle("", false) == true && remote_toggle("off", true) == false);
