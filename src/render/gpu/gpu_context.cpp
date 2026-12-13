@@ -463,7 +463,7 @@ bool emit_ui_quads(const CpuUiFrame& frame, const Overlay3DList& ov, i32 tex_w,
     return false;
 
   g_n_quads = 0;
-  g_n_mappings = 0;
+  g_mappings.clear();
   begin_frame_depth(ov, tex_w, tex_h);
   const f32 band_op = std::clamp(frame.opacity, 0.0f, 1.0f);
 
@@ -762,7 +762,7 @@ void record_quad_draws(NvnCommandBuffer* cmd, const GpuTarget& tgt, usize slot) 
     write_element(g_data_mem.data() + elems_base + i * kElementSize, g_quads[i]);
   // The frame's colour mappings, in its slot's place: the texture's black and white to two colours.
   const usize materials = g_off_materials + slot * kMaxMaterials * kUniformSize;
-  for (usize m = 0; m < g_n_mappings; ++m) {
+  for (usize m = 0; m < g_mappings.size(); ++m) {
     const GpuColor b = g_mappings[m].black, w = g_mappings[m].white;
     std::array<f32, 16> words = {w.r - b.r, w.g - b.g, w.b - b.b, w.a - b.a, b.r, b.g, b.b, b.a, 1, 1};
     const u32 discard_clear = 0x2u;

@@ -199,14 +199,13 @@ void push_game_pic_mapped(GamePic pic, f32 x, f32 y, f32 w, f32 h, const std::ar
   const auto same = [](GpuColor a, GpuColor b) noexcept {
     return a.r == b.r && a.g == b.g && a.b == b.b && a.a == b.a;
   };
-  usize m = 0;
-  while (m < g_n_mappings && !(same(g_mappings[m].black, black) && same(g_mappings[m].white, white)))
-    ++m;
-  if (m == g_n_mappings) {
-    if (g_n_mappings == kMaxMaterials)
-      return;
-    g_mappings[g_n_mappings++] = ColourMapping{black, white};
-  }
+  const ColourMapping* mapping =
+      g_mappings.find([&](const ColourMapping& c) noexcept { return same(c.black, black) && same(c.white, white); });
+  if (!mapping)
+    mapping = g_mappings.emplace_back(ColourMapping{black, white});
+  if (!mapping)
+    return;
+  const usize m = static_cast<usize>(mapping - g_mappings.data());
   const usize before = g_n_quads;
   push_game_pic(pic, x, y, w, h, crop, GpuColor{1.0f, 1.0f, 1.0f, alpha});
   if (g_n_quads > before)

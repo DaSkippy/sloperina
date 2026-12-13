@@ -8,6 +8,7 @@
 #include <optional>
 
 #include "core/alloc.hpp"
+#include "core/containers.hpp"
 #include "render/gpu/gpu_context.hpp"
 
 namespace gz::render::gpu::detail {
@@ -237,8 +238,7 @@ struct ColourMapping {
   GpuColor black{0, 0, 0, 0};
   GpuColor white{0, 0, 0, 0};
 };
-inline constinit std::array<ColourMapping, kMaxMaterials> g_mappings{};
-inline constinit usize g_n_mappings = 0;
+inline constinit FixedVec<ColourMapping, kMaxMaterials> g_mappings{};
 
 // The depth layer: R8 coverage at the scene depth copy's size. Depth-tested quads are drawn into
 // it one colour at a time, in white with their alpha, against that depth; it is then laid over the
