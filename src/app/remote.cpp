@@ -42,6 +42,7 @@ constexpr i32 kFireHoldMax = 60000;
 constexpr usize kResultMax = 512;   // a result's "<line> ok|err <text>"
 constexpr usize kOutLineMax = 480;  // a line of out.txt, its frame and tag included
 constexpr usize kActorsMax = 24;
+constexpr usize kTagHeadMax = 1024;  // the start of a cmd.txt that isn't run, read for its id line
 
 constexpr bool is_space(char c) noexcept { return c == ' ' || c == '\t' || c == '\r'; }
 
@@ -981,20 +982,28 @@ void RemoteController::start_script(usize len) noexcept {
   running_ = true;
 }
 
-// Takes remote_cmd.txt if there is one (the direct protocol). One that is empty, too long to run or
-// can't be read is deleted too, so it isn't read again at every look.
+// Takes remote_cmd.txt if there is one (the direct protocol). An empty one is left alone: its sender
+// may not have written it yet. One too long to run or that can't be read is deleted, so it isn't read
+// again at every look, and answered with why it wasn't run.
 bool RemoteController::load_direct(platform::IFileSystem& fs) noexcept {
   auto n = fs.read_file(kRemoteCmdPath, bytes_of(script_.data(), script_.size() - 1));
-  if (!n.has_value() && n.error() == platform::FsError::NotFound)
+  if (n.has_value() ? *n == 0 : n.error() == platform::FsError::NotFound)
     return false;
   (void)fs.delete_file(kRemoteCmdPath);
-  if (!n.has_value() || *n == 0)
-    return false;
   direct_ = true;
   direct_spilled_ = false;
   line_no_ = 0;
   tag_.assign("-");
   out_.clear();
+  if (!n.has_value()) {
+    FixedString<64> text;
+    if (n.error() == platform::FsError::BufferTooSmall)
+      text.cat("remote_cmd.txt is over ", kScriptMax - 1, " bytes: not run");
+    else
+      text.cat("remote_cmd.txt can't be read: not run");
+    result(false, text.view());
+    return false;
+  }
   start_script(*n);
   return true;
 }
@@ -1022,14 +1031,17 @@ void RemoteController::poll(platform::IFileSystem& fs) noexcept {
     read = n.has_value();
     got = n.value_or(0);
   }
-  // The tag a script that can't run is answered under, from its start if the whole can't be read.
-  std::array<char, 128> head{};
+  // The tag a script that can't run is answered under: if the whole can't be read, from the whole
+  // lines of its first kTagHeadMax bytes (read into script_, as it won't be run).
   FixedString<24> tag;
   if (fits && read) {
     tag.assign(script_tag(std::string_view(script_.data(), got)));
   } else {
-    const auto n = fs.read_at(*file, 0, bytes_of(head.data(), head.size()));
-    tag.assign(script_tag(std::string_view(head.data(), n.value_or(0))));
+    const usize n = fs.read_at(*file, 0, bytes_of(script_.data(), kTagHeadMax)).value_or(0);
+    std::string_view head(script_.data(), n);
+    if (n == kTagHeadMax)
+      head = sv_slice(head, 0, head.rfind('\n'));
+    tag.assign(script_tag(head));
   }
   fs.close_file(*file);
   if (stuck_)
@@ -1125,26 +1137,39 @@ void RemoteController::run_lines(bool held) noexcept {
 }
 
 void RemoteController::flush(platform::IFileSystem& fs) noexcept {
-  if (out_.empty())
-    return;
-  const auto bytes = std::span<const u8>(reinterpret_cast<const u8*>(out_.c_str()), out_.size());
+  const auto bytes_of_text = [](std::string_view text) noexcept {
+    return std::span<const u8>(reinterpret_cast<const u8*>(text.data()), text.size());
+  };
   if (!direct_) {
+    if (out_.empty())
+      return;
     // Appended as it comes, so tools/remote.py sees each line while a script waits.
     (void)platform::ensure_dir_path(fs, kToolRemoteDir);
-    (void)platform::append_file(fs, kToolOutPath, bytes);
+    (void)platform::append_file(fs, kToolOutPath, bytes_of_text(out_.view()));
     out_.clear();
-  } else if (!running_ || out_.size() > out_.capacity() - kOutLineMax) {
-    // Once the script is done, or when the next line might not fit: the first part replaces
-    // remote_out.txt, any later part is appended.
+    return;
+  }
+  // Written once the script is done, or in parts when the next line might not fit: the first part
+  // replaces remote_out.txt, any later part is appended.
+  if (running_ && out_.size() <= out_.capacity() - kOutLineMax)
+    return;
+  const auto write = [&](std::string_view text) noexcept {
     if (direct_spilled_) {
-      (void)platform::append_file(fs, kRemoteOutPath, bytes);
+      (void)platform::append_file(fs, kRemoteOutPath, bytes_of_text(text));
     } else {
       (void)fs.create_dir(kSettingsDir);
-      (void)fs.write_file(kRemoteOutPath, bytes);
+      (void)fs.write_file(kRemoteOutPath, bytes_of_text(text));
+      direct_spilled_ = true;
     }
-    direct_spilled_ = running_;
-    out_.clear();
-  }
+  };
+  // An answer written in more than one part ends with a line "end", so a reader can tell it's whole.
+  const bool in_parts = direct_spilled_;
+  if (!out_.empty())
+    write(out_.view());
+  if (!running_ && in_parts)
+    write("end\n");
+  direct_spilled_ = running_;
+  out_.clear();
 }
 
 // onerr stop: the script ends, and anything its last line left waiting.
@@ -1209,13 +1234,17 @@ void RemoteController::tick(platform::IFileSystem& fs, platform::InputArbitrator
   }
   if (!held)
     game_frame();
+  const usize traced = out_.size();  // more than the trace's lines: the sender waits to read them
+  bool ran = running_;
   if (stop_now_)
     stop_script();
   if (!running_)
     poll(fs);
-  const usize traced = out_.size();  // more than the trace's lines: the sender waits to read them
+  ran = ran || running_;
   run_lines(held);
-  if (out_.size() != traced || trace_left_ <= 0 || out_.size() > out_.capacity() - 512)
+  // A script that ended here is written out now, its answer complete, whatever a trace still adds.
+  const bool ended = ran && !running_;
+  if (out_.size() != traced || ended || trace_left_ <= 0 || out_.size() > out_.capacity() - 512)
     flush(fs);
 }
 

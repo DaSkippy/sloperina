@@ -401,6 +401,25 @@ int main() {
   assert(out_lacks(" t y="));
   out_has(" 2 ok trace 0\n");
   out_has(" 4 err trace: a number of frames, or off\n");
+  // A script that isn't run is answered while a trace is going and the game is held (no frames
+  // pass, so no trace line would send it).
+  clear_out();
+  send("trace 50\npause\n");
+  for (u32 i = 0; i < RemoteController::kPollCalls; ++i)
+    frame();
+  assert(rc.take_pause());
+  held_frame();
+  out_has(" 2 ok paused\n");
+  assert(!rc.running());
+  clear_out();
+  send(std::string(RemoteController::kScriptMax, 'x'));
+  for (u32 i = 0; i < 2 * RemoteController::kPollCalls; ++i)
+    held_frame();
+  assert(!cmd_there());
+  out_has(" - 0 err cmd.txt is over 65535 bytes: not run\n");
+  out_has(" - end\n");
+  run_script("trace off\nrun\n");
+  out_has(" 1 ok trace 0\n");
 
   // actors, spawn and place, with no game to find them in.
   run_script("actors\nactors 3\nactors far\n");
@@ -592,6 +611,21 @@ int main() {
   assert(!cmd_there() && !rc.running());
   out_has(" big 0 err cmd.txt is over 65535 bytes: not run\n");
   out_has(" big end\n");
+  // ... its id line found after comments, within its first 1024 bytes
+  clear_out();
+  send("# " + std::string(300, 'c') + "\n\n# " + std::string(500, 'c') + "\nid far\n" +
+       std::string(RemoteController::kScriptMax, 'x'));
+  for (u32 i = 0; i < 2 * RemoteController::kPollCalls; ++i)
+    frame();
+  out_has(" far 0 err cmd.txt is over 65535 bytes: not run\n");
+  out_has(" far end\n");
+  // ... and not from a line cut at its 1024th byte
+  clear_out();
+  send(std::string(1018, '\n') + "id cutoff\n" + std::string(RemoteController::kScriptMax, 'x'));
+  for (u32 i = 0; i < 2 * RemoteController::kPollCalls; ++i)
+    frame();
+  out_has(" - 0 err cmd.txt is over 65535 bytes: not run\n");
+  out_has(" - end\n");
   clear_out();
   g_fs.cmd_locked = true;
   send("echo twice\n");
@@ -674,20 +708,63 @@ int main() {
   (void)g_fs.fs.mount();
   (void)g_fs.fs.delete_file(kToolCmdPath);
 
-  // A remote_cmd.txt too long to run, empty or unreadable is deleted, not read again at every look.
-  const auto direct_taken = [&](std::string_view text) {
+  // A remote_cmd.txt too long to run or unreadable is deleted, not read again at every look, and
+  // answered with why it wasn't run.
+  const auto direct_refused = [&](std::string_view text, std::string_view answer) {
+    (void)g_fs.fs.delete_file(kRemoteOutPath);
     assert(g_fs.fs.write_file(kRemoteCmdPath, {reinterpret_cast<const u8*>(text.data()), text.size()}));
     for (u32 i = 0; i < RemoteController::kDirectPollEvery * RemoteController::kPollCalls; ++i)
       frame();
     assert(!g_fs.fs.exists(kRemoteCmdPath) && !rc.running());
+    assert(g_fs.fs.read_text(kRemoteOutPath) == answer);
   };
-  direct_taken(std::string(RemoteController::kScriptMax + 10, 'x'));
-  direct_taken("");
+  direct_refused(std::string(RemoteController::kScriptMax + 10, 'x'),
+                 "0 err remote_cmd.txt is over 65535 bytes: not run\n");
   g_fs.direct_unreadable = true;
-  direct_taken("echo unread\n");
+  direct_refused("echo unread\n", "0 err remote_cmd.txt can't be read: not run\n");
   g_fs.direct_unreadable = false;
+  // An empty one is left for its sender to write, and not answered.
+  (void)g_fs.fs.delete_file(kRemoteOutPath);
+  assert(g_fs.fs.write_file(kRemoteCmdPath, {}));
+  for (u32 i = 0; i < 2 * RemoteController::kDirectPollEvery * RemoteController::kPollCalls; ++i)
+    frame();
+  assert(g_fs.fs.exists(kRemoteCmdPath) && !g_fs.fs.exists(kRemoteOutPath) && !rc.running());
+  // ... and run once it has lines
+  {
+    const std::string_view late = "echo late\n";
+    assert(g_fs.fs.write_file(kRemoteCmdPath, {reinterpret_cast<const u8*>(late.data()), late.size()}));
+    for (u32 i = 0; i < RemoteController::kDirectPollEvery * RemoteController::kPollCalls; ++i)
+      frame();
+    assert(!g_fs.fs.exists(kRemoteCmdPath) && g_fs.fs.read_text(kRemoteOutPath) == "1 ok late\n");
+  }
 
-  // A direct answer longer than the reply buffer: every line, in order; the next answer replaces it.
+  // A direct answer longer than the reply buffer: every line, in order, then "end" as it was written
+  // in parts; the next answer replaces it, a one-part answer without "end".
+  const auto direct_run = [&](std::string_view script, u32 frames) {
+    (void)g_fs.fs.delete_file(kRemoteOutPath);
+    assert(g_fs.fs.write_file(kRemoteCmdPath, {reinterpret_cast<const u8*>(script.data()), script.size()}));
+    for (u32 i = 0; i < RemoteController::kDirectPollEvery * RemoteController::kPollCalls + frames; ++i)
+      frame();
+    return g_fs.fs.read_text(kRemoteOutPath);
+  };
+  {
+    // 64 lines (one frame's) of 7991 bytes: written as a first part at the end of that frame; the
+    // comments after them say nothing, and the end is written on its own
+    std::string script, want;
+    for (int i = 1; i <= 64; ++i) {
+      script += "echo " + std::string(118, 'q') + "\n";
+      want += std::to_string(i) + " ok " + std::string(118, 'q') + "\n";
+    }
+    assert(want.size() == 7991);
+    script += "# a\n# b\n";
+    assert(direct_run(script, 3) == want + "end\n" && !rc.running());
+  }
+  {
+    // a trace going on after the script: the answer is written when the script ends
+    const std::string got = direct_run("trace 500\nwait 2\n# done\n", 4);
+    assert(!rc.running() && got.starts_with("1 ok trace 500\n2 ok wait 2\n"));
+    assert(direct_run("trace off\n", 0) == "1 ok trace 0\n");
+  }
   {
     std::string script, want;
     for (int i = 1; i <= 300; ++i) {
@@ -696,6 +773,7 @@ int main() {
       want += std::to_string(i) + " ok " + line.substr(5) + "\n";
     }
     assert(want.size() > 3 * 8192);
+    want += "end\n";
     (void)g_fs.fs.delete_file(kRemoteOutPath);
     assert(g_fs.fs.write_file(kRemoteCmdPath, {reinterpret_cast<const u8*>(script.data()), script.size()}));
     for (u32 i = 0; i < RemoteController::kDirectPollEvery * RemoteController::kPollCalls + 10; ++i)

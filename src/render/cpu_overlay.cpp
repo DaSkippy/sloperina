@@ -3,7 +3,6 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
-#include <optional>
 
 #include "core/math.hpp"
 #include "core/string.hpp"
@@ -213,15 +212,21 @@ void add_bar(RectSink& out, const Mat44& vp, const OverlayBar& bar) noexcept {
   add_text(out, tx, ty, text.view());
 }
 
+// Rectangles have no alpha: the list is drawn only with its camera and at full strength, nothing of
+// it while it fades.
+bool shown(const Overlay3DList& ov) noexcept { return ov.has_camera && ov.fade >= 1.0f; }
+
 }  // namespace
 
 usize overlay_line_rects(const Overlay3DList& ov, std::span<CpuRect> out) noexcept {
   RectSink sink(out);
-  if (!ov.has_camera)
+  if (!shown(ov))
     return 0;
   for (const OverlayLine& ln : ov.lines) {
     if (sink.full())
       break;
+    if (ln.hit && ov.hit_fade < 1.0f)
+      continue;
     Vec4 ca = ov.view_proj.mul({ln.a.x, ln.a.y, ln.a.z, 1.0f});
     Vec4 cb = ov.view_proj.mul({ln.b.x, ln.b.y, ln.b.z, 1.0f});
     // kNearW ahead of the camera and the near plane (depth 0), whichever is farther
@@ -238,7 +243,7 @@ usize overlay_line_rects(const Overlay3DList& ov, std::span<CpuRect> out) noexce
 
 usize overlay_bar_rects(const Overlay3DList& ov, std::span<CpuRect> out) noexcept {
   RectSink sink(out);
-  if (!ov.has_camera)
+  if (!shown(ov))
     return 0;
   for (const OverlayBar& bar : ov.bars)
     add_bar(sink, ov.view_proj, bar);

@@ -24,13 +24,15 @@ inline constexpr i32 kMinDotPx = 2;           // the smallest dot, in texture pi
 
 // The list's lines, in its order, projected with its camera and cut to the picture: a line within
 // about 19 degrees of level or upright is a staircase of a few long rectangles, a steeper one a row
-// of dots. Stops when `out` is full; returns how many it filled. None without a camera, or when the
-// list has faded out.
+// of dots. Stops when `out` is full; returns how many it filled. None without a camera or while the
+// list's fade is under 1 (rectangles can't fade); the `hit` lines are left out while its hit_fade is
+// under 1.
 usize overlay_line_rects(const Overlay3DList& ov, std::span<CpuRect> out) noexcept;
 
 // The list's enemy health bars: a dark back with the life left in green (red under a quarter), and
 // "life/max" in seven-segment digits on a dark background over it, the bar's bottom at its point.
-// A bar whose point is behind the camera or off the picture is left out.
+// A bar whose point is behind the camera or off the picture is left out; none without a camera or
+// while the list's fade is under 1.
 usize overlay_bar_rects(const Overlay3DList& ov, std::span<CpuRect> out) noexcept;
 
 struct CpuRectPx {
