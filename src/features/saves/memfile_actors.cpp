@@ -1057,6 +1057,7 @@ void queue_drown_job(uptr actor, const MemfileCucco& c, i32 delay) noexcept {
     j.actor = actor;
     j.cucco = c;
     j.delay = delay;
+    cucco_prep_drown_enter(actor, c);
     if (delay <= 0 && mapped(actor + kActorState, 4) && actor_state(actor) == 4u) {
       const uptr bsa = actor_bsa_comp(actor);
       u32 cur_verb = 0;
@@ -1103,8 +1104,11 @@ void step_drown_job(DrownJob& j) noexcept {
     return;
   }
   // Wait for LOD-paused / waking Cuccos (state 5/6) to reach state 4 before spending verb retries.
-  if (state != 4u)
+  // Keep IsSafeLandedFromDrown prepared until InterruptDrown enters (held BB re-apply can clobber it).
+  if (state != 4u) {
+    cucco_prep_drown_enter(j.actor, j.cucco);
     return;
+  }
   uptr ctrl = 0;
   const uptr unit = cucco_drown_unit(j.actor, &ctrl);
   if (!unit || !ctrl)
@@ -1113,6 +1117,7 @@ void step_drown_job(DrownJob& j) noexcept {
   u32 cur_verb = 0;
   const bool in_drown = bsa && rd32(bsa + kBsaCurVerb, cur_verb) && cur_verb == kActionVerbDrown;
   if (!in_drown) {
+    cucco_prep_drown_enter(j.actor, j.cucco);
     // InterruptSeq may have switched slot0 last frame: give bsa+0x54 a tick to confirm it.
     if (bsa_slot0_verb(bsa) == kActionVerbDrown && j.frames < 4)
       return;

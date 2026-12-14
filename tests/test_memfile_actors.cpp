@@ -736,12 +736,153 @@ void test_actor_blackboard() {
   std::puts("PASS: an actor's AI Blackboard (S32, F32, Bool, Vec3f, U32): capture, .szm round trip, restore");
 }
 
+// A Cucco saved in IN_WATER (node 35) has IsSafeLandedFromDrown == 0 in its Actor Blackboard.
+// On fast load it is LOD-paused (state 5) during actor restore; when it wakes to state 4 in water,
+// the game's own InterruptSeq enters InterruptDrown before step_drown_job gets a turn. Preparing
+// IsSafeLandedFromDrown = 1 when queuing the job keeps Enter from taking the IsForceWarp -> SINK path.
+void test_drowning_cucco_wake_from_lod() {
+  init_env();
+  alignas(8) static u8 amgr[0x80], ent[0x40], pre[0x100], actor[0x540], comps[0x400];
+  alignas(8) static u8 bb_comp[0x20], bb[BB_STRUCT_LEN];
+  alignas(8) static u8 bsa[0x200], holder[0x100], ctrl[0x220], defs[8], def[0x20];
+  alignas(8) static u8 aib[0x100], units[0x18], unit[0xA0], nodes[64 * 8], n35[0x60];
+  alignas(8) static u32 bmp[4];
+  static const char cname[64] = "Animal_Cucco";
+  static const char* bool_names[1] = {"IsSafeLandedFromDrown"};
+  static u8 bb_bools[1] = {0};  // cleared by InterruptDrown node 124 while drowning
+
+  std::memset(amgr, 0, sizeof(amgr));
+  std::memset(ent, 0, sizeof(ent));
+  std::memset(pre, 0, sizeof(pre));
+  std::memset(actor, 0, sizeof(actor));
+  std::memset(comps, 0, sizeof(comps));
+  std::memset(bb_comp, 0, sizeof(bb_comp));
+  std::memset(bb, 0, sizeof(bb));
+  std::memset(bsa, 0, sizeof(bsa));
+  std::memset(holder, 0, sizeof(holder));
+  std::memset(ctrl, 0, sizeof(ctrl));
+  std::memset(def, 0, sizeof(def));
+  std::memset(aib, 0, sizeof(aib));
+  std::memset(units, 0, sizeof(units));
+  std::memset(unit, 0, sizeof(unit));
+  std::memset(nodes, 0, sizeof(nodes));
+  std::memset(n35, 0, sizeof(n35));
+  std::memset(bmp, 0, sizeof(bmp));
+
+  // Actor Blackboard with IsSafeLandedFromDrown = 0 (at save time).
+  put<u32>(bb, 0x188, 1);
+  put_ptr(bb, 0x190, bool_names);
+  put<u32>(bb, 0x198, 1);
+  put_ptr(bb, 0x1A0, bb_bools);
+  put_ptr(bb_comp, 0x10, bb);
+  put_ptr(comps, 0x00, bb_comp);
+
+  // InterruptDrown AIController + unit + SelectorGenericFrameCounter node 35 (IN_WATER).
+  std::memcpy(aib, "AIB ", 4);
+  put<u32>(aib, 0x24, 0x80u);
+  std::memcpy(aib + 0x80, "Kokko.action.interruptdrown.module", 35);
+  put_ptr(def, 0x10, aib);
+  put_ptr(defs, 0, def);
+  put<u32>(ctrl, 0x168, 1);
+  put_ptr(ctrl, 0x170, defs);
+  put<u32>(ctrl, 0x18, 1);
+  put_ptr(ctrl, 0x20, units);
+  put_ptr(ctrl, 0x1F0, actor);
+  put_ptr(units, 0, unit);
+  put_ptr(unit, 0x10, def);
+  put<u32>(unit, 0x60, 64);
+  put_ptr(unit, 0x68, nodes);
+  put<u32>(unit, 0x80, 64);
+  put_ptr(unit, 0x88, bmp);
+  put_ptr(nodes, static_cast<usize>(NODE_IN_WATER) * 8u, n35);
+  put<uptr>(n35, 0x00, g_main + kBuild.vt_frame_counter_node);
+  put_ptr(n35, 0x08, unit);
+  put<u32>(n35, 0x18, 2u);
+  put<u16>(n35, 0x1C, NODE_IN_WATER);
+  put<u8>(n35, 0x1E, 1u);
+  put<f32>(n35, 0x20, 4.0f);
+  put<u8>(n35, 0x58, 1u);
+
+  put<u32>(bsa, BSA_CUR_VERB, ACTION_VERB_DROWN);
+  put_ptr(bsa, BSA_ACTION_HOLDER, holder);
+  put_ptr(holder, 0x80, ctrl);
+  put_ptr(comps, ACOMP_BSA, bsa);
+
+  const u64 cid = 0xEF31A4A7BECE5D9Dull;
+  put<u64>(pre, PREACTOR_INSTANCE_ID, cid);
+  put_ptr(actor, A_NAME, cname);
+  put<u32>(actor, A_STATE, 4);
+  put_ptr(actor, A_COMPONENTS, comps);
+  put_ptr(actor, A_PREACTOR, pre);
+  const std::array<f32, 3> pos = {-38.8f, 78.9f, 7.5f};
+  const std::array<f32, 9> rot = {1, 0, 0, 0, 1, 0, 0, 0, 1};
+  std::memcpy(actor + A_POS, pos.data(), 12);
+  std::memcpy(actor + A_ROT, rot.data(), 36);
+  put_ptr(ent, AENTRY_ACTOR, actor);
+  put<uptr>(amgr, AMGR_TREE_ROOT, reinterpret_cast<uptr>(ent + AENTRY_NODE));
+  g_amgr_slot = reinterpret_cast<uptr>(amgr);
+  g_link = 0x2000u;
+
+  for (const auto& [p, n] : std::initializer_list<std::pair<const void*, usize>>{
+           {amgr, sizeof(amgr)}, {ent, sizeof(ent)}, {pre, sizeof(pre)}, {actor, sizeof(actor)},
+           {comps, sizeof(comps)}, {bb_comp, sizeof(bb_comp)}, {bb, sizeof(bb)}, {bsa, sizeof(bsa)},
+           {holder, sizeof(holder)}, {ctrl, sizeof(ctrl)}, {defs, sizeof(defs)}, {def, sizeof(def)},
+           {aib, sizeof(aib)}, {units, sizeof(units)}, {unit, sizeof(unit)}, {nodes, sizeof(nodes)},
+           {n35, sizeof(n35)}, {bmp, sizeof(bmp)}, {cname, sizeof(cname)}, {bool_names, sizeof(bool_names)},
+           {bb_bools, sizeof(bb_bools)}})
+    g_mem.add(p, n);
+  g_mem.add(bool_names[0], std::strlen(bool_names[0]) + 1, false);
+
+  MemfileSlot& st = memfile_feature().slot_mut(1);
+  st.clear();
+  st.occupied = true;
+  st.have_pos = true;
+  st.x = -39.2, st.y = 78.9, st.z = 7.4;
+  assert(capture_actors(st, memfile_feature().pool()));
+  assert(st.cucco_count == 1);
+  const MemfileCucco& cc = st.cuccos.as<MemfileCucco>()[0];
+  assert((cc.flags & kCuccoFDrown) && cc.active_node == NODE_IN_WATER && cc.counter_val == 4.0f);
+
+  // Simulate ResetGimmick: Cucco is LOD-paused (state 5), idle (verb 0x28), node 35 inactive.
+  put<u32>(actor, A_STATE, 5);
+  put<u32>(bsa, BSA_CUR_VERB, 0x28u);
+  bmp[NODE_IN_WATER >> 5] |= (1u << (NODE_IN_WATER & 31u));
+  put<f32>(n35, 0x20, 0.0f);
+  bb_bools[0] = 1;  // fresh after ResetGimmick; restore_actor_bb will overwrite this with saved 0
+
+  // Pass 1 restores actor BB (writing 0) and queues the drown job: IsSafeLandedFromDrown must be 1.
+  restore_actors_pass(st, 1, true, false);
+  assert(bb_bools[0] == 1);
+
+  // Frame +1: still state 5; step_post_load_jobs keeps IsSafeLandedFromDrown == 1.
+  step_post_load_jobs();
+  assert(bb_bools[0] == 1);
+
+  // Frame +2: Cucco wakes (state 5 -> 4) in water; game's InterruptSeq enters InterruptDrown first.
+  put<u32>(actor, A_STATE, 4);
+  put<u32>(bsa, BSA_CUR_VERB, ACTION_VERB_DROWN);
+  const bool force_warp = (bb_bools[0] == 0);  // node 122: IsForceWarp = !IsSafeLandedFromDrown
+  bb_bools[0] = 0;                             // node 124 clears IsSafeLandedFromDrown
+  assert(!force_warp);
+  bmp[NODE_IN_WATER >> 5] &= ~(1u << (NODE_IN_WATER & 31u));
+  put<f32>(n35, 0x20, 1.0f);
+
+  // step_post_load_jobs sees IN_WATER counting and restores elapsed counter to 4.0.
+  step_post_load_jobs();
+  assert(get<f32>(n35, 0x20) == 4.0f);
+
+  clear_post_load_jobs();
+  st.clear();
+  std::puts("PASS: drowning Cucco waking from LOD pause prepares IsSafeLandedFromDrown before InterruptDrown");
+}
+
 }  // namespace
 
 int main() {
   test_scene_actors();
   test_actor_blackboard();
   test_held_actor_and_cucco_state();
+  test_drowning_cucco_wake_from_lod();
   for (usize i = 0; i < kMemfileSlots; ++i)
     memfile_feature().clear_slot(i);
   std::printf("test_memfile_actors: all checks passed\n");
