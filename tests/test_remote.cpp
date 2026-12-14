@@ -1,6 +1,9 @@
+#include <algorithm>
 #include <cassert>
 #include <cstdio>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include "app/binds.hpp"
 #include "app/remote.hpp"
@@ -22,6 +25,9 @@ class LockableFs final : public platform::IFileSystem {
   test::FakeFileSystem fs;
   bool cmd_locked = false;
   bool unreadable = false;
+  bool direct_unreadable = false;  // remote_cmd.txt can't be read
+  bool direct_locked = false;      // ... or deleted
+  usize opens = 0;                 // files opened (open_file and read_file), found or not
 
   bool mount() noexcept override { return fs.mount(); }
   bool is_mounted() const noexcept override { return fs.is_mounted(); }
@@ -29,6 +35,9 @@ class LockableFs final : public platform::IFileSystem {
     return fs.create_dir(p);
   }
   Result<usize, platform::FsError> read_file(std::string_view p, std::span<u8> o) noexcept override {
+    ++opens;
+    if (direct_unreadable && p == kRemoteCmdPath && fs.exists(p))
+      return Err(platform::FsError::IoError);
     return fs.read_file(p, o);
   }
   Result<void, platform::FsError> write_file(std::string_view p,
@@ -36,7 +45,7 @@ class LockableFs final : public platform::IFileSystem {
     return fs.write_file(p, d);
   }
   Result<void, platform::FsError> delete_file(std::string_view p) noexcept override {
-    if (cmd_locked && p == kToolCmdPath)
+    if ((cmd_locked && p == kToolCmdPath) || (direct_locked && p == kRemoteCmdPath))
       return Err(platform::FsError::IoError);
     return fs.delete_file(p);
   }
@@ -45,6 +54,7 @@ class LockableFs final : public platform::IFileSystem {
   }
   Result<platform::FsFileHandle, platform::FsError> open_file(
       std::string_view p, platform::OpenModes m) noexcept override {
+    ++opens;
     return fs.open_file(p, m);
   }
   Result<i64, platform::FsError> file_size(platform::FsFileHandle h) noexcept override {
@@ -395,6 +405,43 @@ int main() {
   assert(out_lacks(" t y="));
   out_has(" 2 ok trace 0\n");
   out_has(" 4 err trace: a number of frames, or off\n");
+  // A script that isn't run is answered while a trace is going and the game is held (no frames
+  // pass, so no trace line would send it).
+  clear_out();
+  send("trace 50\npause\n");
+  for (u32 i = 0; i < RemoteController::kPollCalls; ++i)
+    frame();
+  assert(rc.take_pause());
+  held_frame();
+  out_has(" 2 ok paused\n");
+  assert(!rc.running());
+  clear_out();
+  send(std::string(RemoteController::kScriptMax, 'x'));
+  for (u32 i = 0; i < 2 * RemoteController::kPollCalls; ++i)
+    held_frame();
+  assert(!cmd_there());
+  out_has(" - 0 err cmd.txt is over 65535 bytes: not run\n");
+  out_has(" - end\n");
+  run_script("trace off\nrun\n");
+  out_has(" 1 ok trace 0\n");
+  // A script taken while an earlier one's trace has lines waiting: its results are written in the
+  // frame it's taken, also when they come to exactly as many bytes as those lines.
+  {
+    run_script("id a\ntrace 50\n");  // ended in the frame it's taken: the next look is 6 frames on
+    const std::string traced = "0 a 2 t y=0.000 vy=- hs=- x=0.000 z=0.000 hand=-1 zr=-1 paused=0 "
+                               "lock=-1 ground=-1 act=-1 wpn=-1\n";
+    const usize waiting = RemoteController::kPollCalls * traced.size();
+    // "0 b 2 ok <text>\n", "0 b 3 ok <text>\n", "0 b 4 ok wait 600\n"
+    const std::string text(waiting - 2 * std::string("0 b 2 ok \n").size() - 18, 'w');
+    send("id b\necho " + text.substr(0, 200) + "\necho " + text.substr(200) + "\nwait 600\n");
+    while (cmd_there())
+      frame();
+    assert(count(traced) == RemoteController::kPollCalls);
+    out_has(" b 4 ok wait 600\n");
+    for (int i = 0; i < 610; ++i)
+      frame();
+    assert(!rc.running());
+  }
 
   // actors, spawn and place, with no game to find them in.
   run_script("actors\nactors 3\nactors far\n");
@@ -577,18 +624,49 @@ int main() {
     frame();
   assert(!cmd_there() && !rc.running());
   out_has(" - 0 err cmd.txt is over 65535 bytes: not run\n");
+  out_has(" - end\n");
+  // ... answered under its id, read from its start, so tools/remote.py sees the answer and the end
+  clear_out();
+  send("id big\n" + std::string(RemoteController::kScriptMax, 'x'));
+  for (u32 i = 0; i < 2 * RemoteController::kPollCalls; ++i)
+    frame();
+  assert(!cmd_there() && !rc.running());
+  out_has(" big 0 err cmd.txt is over 65535 bytes: not run\n");
+  out_has(" big end\n");
+  // ... its id line found after comments, within its first 1024 bytes
+  clear_out();
+  send("# " + std::string(300, 'c') + "\n\n# " + std::string(500, 'c') + "\nid far\n" +
+       std::string(RemoteController::kScriptMax, 'x'));
+  for (u32 i = 0; i < 2 * RemoteController::kPollCalls; ++i)
+    frame();
+  out_has(" far 0 err cmd.txt is over 65535 bytes: not run\n");
+  out_has(" far end\n");
+  // ... and not from a line cut at its 1024th byte
+  clear_out();
+  send(std::string(1018, '\n') + "id cutoff\n" + std::string(RemoteController::kScriptMax, 'x'));
+  for (u32 i = 0; i < 2 * RemoteController::kPollCalls; ++i)
+    frame();
+  out_has(" - 0 err cmd.txt is over 65535 bytes: not run\n");
+  out_has(" - end\n");
+  // ... nor from a first line that reaches past it
+  clear_out();
+  send(std::string(1020, ' ') + "id cutoff\n" + std::string(RemoteController::kScriptMax, 'x'));
+  for (u32 i = 0; i < 2 * RemoteController::kPollCalls; ++i)
+    frame();
+  out_has(" - 0 err cmd.txt is over 65535 bytes: not run\n");
+  out_has(" - end\n");
   clear_out();
   g_fs.cmd_locked = true;
   send("echo twice\n");
   for (u32 i = 0; i < 5 * RemoteController::kPollCalls; ++i)
     frame();
   out_has(" - 0 err cmd.txt can't be deleted: not run\n");
-  assert(count("err") == 1 && out_lacks("twice"));
+  assert(count("err") == 1 && count(" - end\n") == 1 && out_lacks("twice"));
   g_fs.cmd_locked = false;
   (void)g_fs.fs.delete_file(kToolCmdPath);  // the sender takes it away: the next is run again
   for (u32 i = 0; i < 2 * RemoteController::kPollCalls; ++i)
     frame();
-  // one that can't be read is taken away and not run (not run as an empty script)
+  // one that can't be read is taken away and not run (not run as an empty script); the script ends
   clear_out();
   g_fs.unreadable = true;
   send("echo unread\n");
@@ -597,7 +675,8 @@ int main() {
   g_fs.unreadable = false;
   assert(!cmd_there() && !rc.running());
   out_has(" - 0 err cmd.txt can't be read: not run\n");
-  assert(out_lacks("unread") && out_lacks(" end\n"));
+  out_has(" - end\n");
+  assert(out_lacks("unread") && count(" end\n") == 1);
 
   // A long script: at most kLinesPerTick lines a frame, all of them in the end.
   std::string many;
@@ -621,7 +700,7 @@ int main() {
   const std::string_view direct = "cheat energy on\necho hello\n";
   assert(g_fs.fs.write_file(kRemoteCmdPath,
                             {reinterpret_cast<const u8*>(direct.data()), direct.size()}));
-  for (u32 i = 0; i < 2 * RemoteController::kPollCalls; ++i)
+  for (u32 i = 0; i < RemoteController::kDirectPollEvery * RemoteController::kPollCalls; ++i)
     frame();
   assert(features::cheats_feature().inf_energy);
   const std::string direct_out = g_fs.fs.read_text(kRemoteOutPath);
@@ -658,16 +737,300 @@ int main() {
   (void)g_fs.fs.mount();
   (void)g_fs.fs.delete_file(kToolCmdPath);
 
-  // A remote_cmd.txt too long to run is deleted, not read again at every poll.
-  const std::string huge(RemoteController::kScriptMax + 10, 'x');
-  assert(g_fs.fs.write_file(kRemoteCmdPath, {reinterpret_cast<const u8*>(huge.data()), huge.size()}));
-  for (u32 i = 0; i < 2 * RemoteController::kPollCalls; ++i)
-    frame();
+  // A remote_cmd.txt too long to run or unreadable is deleted, not read again at every look, and
+  // answered with why it wasn't run.
+  const auto direct_refused = [&](std::string_view text, std::string_view answer) {
+    (void)g_fs.fs.delete_file(kRemoteOutPath);
+    assert(g_fs.fs.write_file(kRemoteCmdPath, {reinterpret_cast<const u8*>(text.data()), text.size()}));
+    for (u32 i = 0; i < RemoteController::kDirectPollEvery * RemoteController::kPollCalls; ++i)
+      frame();
+    assert(!g_fs.fs.exists(kRemoteCmdPath) && !rc.running());
+    assert(g_fs.fs.read_text(kRemoteOutPath) == answer);
+  };
+  direct_refused(std::string(RemoteController::kScriptMax + 10, 'x'),
+                 "0 err remote_cmd.txt is over 65535 bytes: not run\n");
+  g_fs.direct_unreadable = true;
+  direct_refused("echo unread\n", "0 err remote_cmd.txt can't be read: not run\n");
+  g_fs.direct_unreadable = false;
+  // A refused one leaves a cmd.txt script's trace alone: every line of it goes to out.txt, under its
+  // tag and line number, none to remote_out.txt.
   {
-    u8 tmp[4]{};
-    const auto r = g_fs.fs.read_file(kRemoteCmdPath, tmp);
-    assert(!r.has_value() && r.error() == platform::FsError::NotFound && !rc.running());
+    run_script("id tr\ntrace 150\n");
+    (void)g_fs.fs.delete_file(kRemoteOutPath);
+    const std::string big(RemoteController::kScriptMax + 10, 'x');
+    assert(g_fs.fs.write_file(kRemoteCmdPath, {reinterpret_cast<const u8*>(big.data()), big.size()}));
+    for (int i = 0; i < 160; ++i)
+      frame();
+    assert(!g_fs.fs.exists(kRemoteCmdPath));
+    assert(g_fs.fs.read_text(kRemoteOutPath) == "0 err remote_cmd.txt is over 65535 bytes: not run\n");
+    assert(count(" tr 2 t y=") == 150 && count(" t y=") == 150);
   }
+  // One that can't be deleted isn't run, and is answered once, not at every look; once it has gone
+  // the next is run.
+  for (const std::string& locked : {std::string("echo locked\n"),
+                                    std::string(RemoteController::kScriptMax + 10, 'x')}) {
+    (void)g_fs.fs.delete_file(kRemoteOutPath);
+    g_fs.direct_locked = true;
+    assert(g_fs.fs.write_file(kRemoteCmdPath, {reinterpret_cast<const u8*>(locked.data()), locked.size()}));
+    for (u32 i = 0; i < RemoteController::kDirectPollEvery * RemoteController::kPollCalls; ++i)
+      frame();
+    assert(g_fs.fs.read_text(kRemoteOutPath) == "0 err remote_cmd.txt can't be deleted: not run\n");
+    (void)g_fs.fs.delete_file(kRemoteOutPath);
+    for (u32 i = 0; i < 5 * RemoteController::kDirectPollEvery * RemoteController::kPollCalls; ++i)
+      frame();
+    assert(g_fs.fs.exists(kRemoteCmdPath) && !g_fs.fs.exists(kRemoteOutPath) && !rc.running());
+    g_fs.direct_locked = false;
+    (void)g_fs.fs.delete_file(kRemoteCmdPath);  // the sender takes it away
+    for (u32 i = 0; i < RemoteController::kDirectPollEvery * RemoteController::kPollCalls; ++i)
+      frame();
+    const std::string_view next = "echo back\n";
+    assert(g_fs.fs.write_file(kRemoteCmdPath, {reinterpret_cast<const u8*>(next.data()), next.size()}));
+    for (u32 i = 0; i < RemoteController::kDirectPollEvery * RemoteController::kPollCalls; ++i)
+      frame();
+    assert(!g_fs.fs.exists(kRemoteCmdPath) && g_fs.fs.read_text(kRemoteOutPath) == "1 ok back\n");
+  }
+  // ... while it stays, every look tries the delete again: once one works, the file there then (one
+  // renamed over it) is taken as any other, run or refused for its own reasons
+  for (const auto& [over, answer] :
+       {std::pair<std::string, std::string>("echo next\n", "1 ok next\n"),
+        std::pair<std::string, std::string>(std::string(RemoteController::kScriptMax + 10, 'x'),
+                                            "0 err remote_cmd.txt is over 65535 bytes: not run\n")}) {
+    (void)g_fs.fs.delete_file(kRemoteOutPath);
+    g_fs.direct_locked = true;
+    const std::string_view locked = "echo locked\n";
+    assert(g_fs.fs.write_file(kRemoteCmdPath, {reinterpret_cast<const u8*>(locked.data()), locked.size()}));
+    for (u32 i = 0; i < RemoteController::kDirectPollEvery * RemoteController::kPollCalls; ++i)
+      frame();
+    assert(g_fs.fs.read_text(kRemoteOutPath) == "0 err remote_cmd.txt can't be deleted: not run\n");
+    (void)g_fs.fs.delete_file(kRemoteOutPath);
+    assert(g_fs.fs.write_file(kRemoteCmdPath, {reinterpret_cast<const u8*>(over.data()), over.size()}));
+    for (u32 i = 0; i < 3 * RemoteController::kDirectPollEvery * RemoteController::kPollCalls; ++i)
+      frame();
+    assert(g_fs.fs.exists(kRemoteCmdPath) && !g_fs.fs.exists(kRemoteOutPath) && !rc.running());
+    g_fs.direct_locked = false;
+    for (u32 i = 0; i < RemoteController::kDirectPollEvery * RemoteController::kPollCalls; ++i)
+      frame();
+    assert(!g_fs.fs.exists(kRemoteCmdPath) && g_fs.fs.read_text(kRemoteOutPath) == answer);
+  }
+  // An empty one is left for its sender to write, and not answered.
+  (void)g_fs.fs.delete_file(kRemoteOutPath);
+  assert(g_fs.fs.write_file(kRemoteCmdPath, {}));
+  for (u32 i = 0; i < 2 * RemoteController::kDirectPollEvery * RemoteController::kPollCalls; ++i)
+    frame();
+  assert(g_fs.fs.exists(kRemoteCmdPath) && !g_fs.fs.exists(kRemoteOutPath) && !rc.running());
+  // ... and run once it has lines
+  {
+    const std::string_view late = "echo late\n";
+    assert(g_fs.fs.write_file(kRemoteCmdPath, {reinterpret_cast<const u8*>(late.data()), late.size()}));
+    for (u32 i = 0; i < RemoteController::kDirectPollEvery * RemoteController::kPollCalls; ++i)
+      frame();
+    assert(!g_fs.fs.exists(kRemoteCmdPath) && g_fs.fs.read_text(kRemoteOutPath) == "1 ok late\n");
+  }
+
+  // A direct answer longer than 7712 bytes (the size a first part can be written at) ends with a
+  // line "end", in one part or several; a shorter one is written whole without it. The next answer
+  // replaces it.
+  static_assert(RemoteController::kDirectShortMax == 7712);  // the number docs/MANUAL.md gives
+  const auto direct_run = [&](std::string_view script, u32 frames) {
+    (void)g_fs.fs.delete_file(kRemoteOutPath);
+    assert(g_fs.fs.write_file(kRemoteCmdPath, {reinterpret_cast<const u8*>(script.data()), script.size()}));
+    for (u32 i = 0; i < RemoteController::kDirectPollEvery * RemoteController::kPollCalls + frames; ++i)
+      frame();
+    return g_fs.fs.read_text(kRemoteOutPath);
+  };
+  // A script of echo lines, all run in one frame, whose answer is `bytes` long: lines of 118
+  // characters, the last one taking what's left.
+  const auto echoes_of = [](usize bytes, std::string& script, std::string& want) {
+    script.clear();
+    want.clear();
+    for (int i = 1; want.size() < bytes; ++i) {
+      const std::string head = std::to_string(i) + " ok ";
+      const usize left = bytes - want.size();
+      const std::string text(left > 250 ? 118 : left - head.size() - 1, 'r');
+      script += "echo " + text + "\n";
+      want += head + text + "\n";
+    }
+    assert(want.size() == bytes);
+    assert(static_cast<usize>(std::ranges::count(script, '\n')) <= RemoteController::kLinesPerTick);
+  };
+  {
+    std::string script, want;
+    echoes_of(RemoteController::kDirectShortMax, script, want);
+    assert(direct_run(script, 0) == want && !rc.running());
+    echoes_of(RemoteController::kDirectShortMax + 1, script, want);
+    assert(direct_run(script, 0) == want + "end\n" && !rc.running());
+  }
+  {
+    // 63 lines of 7866 bytes, all run and ended in one frame: one part, with "end"
+    std::string script, want;
+    for (int i = 1; i <= 63; ++i) {
+      script += "echo " + std::string(118, 'q') + "\n";
+      want += std::to_string(i) + " ok " + std::string(118, 'q') + "\n";
+    }
+    assert(want.size() == 7866);
+    assert(direct_run(script, 0) == want + "end\n" && !rc.running());
+  }
+  {
+    // 64 lines (one frame's) of 7991 bytes: written as a first part at the end of that frame; the
+    // comments after them say nothing, and the end is written on its own
+    std::string script, want;
+    for (int i = 1; i <= 64; ++i) {
+      script += "echo " + std::string(118, 'q') + "\n";
+      want += std::to_string(i) + " ok " + std::string(118, 'q') + "\n";
+    }
+    assert(want.size() == 7991);
+    script += "# a\n# b\n";
+    assert(direct_run(script, 3) == want + "end\n" && !rc.running());
+  }
+  {
+    // A trace going on after the script: the answer is written when the script ends, and the
+    // trace's later lines are added after it and one line "end" (which a short answer gets then),
+    // not written over it. `results` are the answer's lines other than the trace's, in order.
+    const auto traced_answer = [](const std::string& file, const std::vector<std::string>& results,
+                                  usize traces) {
+      std::vector<std::string> other;
+      usize traced = 0, after_end = 0;
+      bool ended = false;
+      for (usize at = 0; at < file.size();) {
+        const usize nl = file.find('\n', at);
+        assert(nl != std::string::npos);  // every line whole
+        const std::string line = file.substr(at, nl - at);
+        at = nl + 1;
+        if (line.find(" t y=") != std::string::npos) {
+          ++traced;
+          after_end += ended ? 1 : 0;
+          continue;
+        }
+        assert(!ended);  // nothing but the trace after the end line
+        other.push_back(line);
+        ended = line == "end";
+      }
+      std::vector<std::string> want = results;
+      want.push_back("end");
+      return other == want && traced == traces && after_end > 0;
+    };
+    std::string got = direct_run("trace 30\nwait 2\n# done\n", 40);
+    assert(!rc.running() && got.starts_with("1 ok trace 30\n"));
+    assert(traced_answer(got, {"1 ok trace 30", "2 ok wait 2"}, 30));
+    // ... a trace far longer than the reply buffer, its lines added in parts
+    got = direct_run("trace 500\nwait 2\n# done\n", 510);
+    assert(got.size() > 3 * RemoteController::kOutMax);
+    assert(traced_answer(got, {"1 ok trace 500", "2 ok wait 2"}, 500));
+    // ... after an answer that has its own end line: that one stays where it is, and is the only one
+    std::string script = "trace 20\n";
+    std::vector<std::string> results = {"1 ok trace 20"};
+    for (int i = 2; i <= 63; ++i) {
+      script += "echo " + std::string(118, 'q') + "\n";
+      results.push_back(std::to_string(i) + " ok " + std::string(118, 'q'));
+    }
+    got = direct_run(script, 30);
+    assert(got.size() > RemoteController::kDirectShortMax && traced_answer(got, results, 20));
+    // ... until the next remote_cmd.txt, which starts a new file without the old trace's lines (held
+    // until the trace ends or fills the buffer)
+    assert(direct_run("trace 100\n", 50) == "1 ok trace 100\n");
+    assert(direct_run("trace off\n", 0) == "1 ok trace 0\n");
+    // ... a refused one starts a new file too: the trace's lines that were waiting are left out, and
+    // those that come after it follow it and a line "end"
+    {
+      (void)g_fs.fs.delete_file(kRemoteOutPath);
+      const std::string_view trace = "trace 300\n";
+      assert(g_fs.fs.write_file(kRemoteCmdPath, {reinterpret_cast<const u8*>(trace.data()), trace.size()}));
+      while (g_fs.fs.exists(kRemoteCmdPath))
+        frame();
+      assert(g_fs.fs.read_text(kRemoteOutPath) == "1 ok trace 300\n");
+      const std::string big(RemoteController::kScriptMax + 10, 'x');
+      assert(g_fs.fs.write_file(kRemoteCmdPath, {reinterpret_cast<const u8*>(big.data()), big.size()}));
+      usize before = 0;  // the trace's lines up to the frame it's refused in, that one's included
+      for (; g_fs.fs.exists(kRemoteCmdPath); ++before)
+        frame();
+      for (int i = 0; i < 310; ++i)
+        frame();
+      assert(before > 0 && traced_answer(g_fs.fs.read_text(kRemoteOutPath),
+                                         {"0 err remote_cmd.txt is over 65535 bytes: not run"},
+                                         300 - before));
+    }
+    // ... and one with nothing to answer (comments only) leaves the last answer as it is, the trace's
+    // lines that were waiting left out; those that come after it start a new file with a line "end"
+    {
+      (void)g_fs.fs.delete_file(kRemoteOutPath);
+      const std::string_view trace = "trace 100\n", quiet = "# nothing\n";
+      assert(g_fs.fs.write_file(kRemoteCmdPath, {reinterpret_cast<const u8*>(trace.data()), trace.size()}));
+      while (g_fs.fs.exists(kRemoteCmdPath))
+        frame();
+      assert(g_fs.fs.write_file(kRemoteCmdPath, {reinterpret_cast<const u8*>(quiet.data()), quiet.size()}));
+      usize before = 0;
+      for (; g_fs.fs.exists(kRemoteCmdPath); ++before)
+        frame();
+      assert(before > 0 && g_fs.fs.read_text(kRemoteOutPath) == "1 ok trace 100\n");
+      for (int i = 0; i < 110; ++i)
+        frame();
+      assert(traced_answer(g_fs.fs.read_text(kRemoteOutPath), {}, 100 - before));
+    }
+    // A cmd.txt taken during a direct script's trace: the lines that were waiting go to
+    // remote_out.txt, behind the answer and its line "end"; the later ones to out.txt, under the
+    // cmd.txt's tag and line number.
+    {
+      (void)g_fs.fs.delete_file(kRemoteOutPath);
+      const std::string_view trace = "trace 100\n";
+      assert(g_fs.fs.write_file(kRemoteCmdPath, {reinterpret_cast<const u8*>(trace.data()), trace.size()}));
+      while (g_fs.fs.exists(kRemoteCmdPath))
+        frame();
+      clear_out();
+      send("id c\necho x\n");
+      usize before = 0;
+      for (; cmd_there(); ++before)
+        frame();
+      for (int i = 0; i < 110; ++i)
+        frame();
+      assert(before > 0 && traced_answer(g_fs.fs.read_text(kRemoteOutPath), {"1 ok trace 100"}, before));
+      out_has("0 c 2 ok x\n0 c end\n");
+      assert(count(" c 2 t y=") == 100 - before && count(" t y=") == 100 - before);
+    }
+    // ... and a remote_cmd.txt run during a cmd.txt script's trace: the lines that were waiting go to
+    // out.txt, the later ones to remote_out.txt behind the answer and a line "end".
+    {
+      run_script("id tr\ntrace 100\n");
+      (void)g_fs.fs.delete_file(kRemoteOutPath);
+      const std::string_view echo = "echo d\n";
+      assert(g_fs.fs.write_file(kRemoteCmdPath, {reinterpret_cast<const u8*>(echo.data()), echo.size()}));
+      usize before = 0;
+      for (; g_fs.fs.exists(kRemoteCmdPath); ++before)
+        frame();
+      for (int i = 0; i < 110; ++i)
+        frame();
+      assert(before > 0 && count(" tr 2 t y=") == before && count(" t y=") == before);
+      assert(traced_answer(g_fs.fs.read_text(kRemoteOutPath), {"1 ok d"}, 100 - before));
+    }
+  }
+  {
+    std::string script, want;
+    for (int i = 1; i <= 300; ++i) {
+      const std::string line = "echo " + std::to_string(i) + " " + std::string(100, 'z');
+      script += line + "\n";
+      want += std::to_string(i) + " ok " + line.substr(5) + "\n";
+    }
+    assert(want.size() > 3 * 8192);
+    want += "end\n";
+    (void)g_fs.fs.delete_file(kRemoteOutPath);
+    assert(g_fs.fs.write_file(kRemoteCmdPath, {reinterpret_cast<const u8*>(script.data()), script.size()}));
+    for (u32 i = 0; i < RemoteController::kDirectPollEvery * RemoteController::kPollCalls + 10; ++i)
+      frame();
+    assert(!rc.running() && g_fs.fs.read_text(kRemoteOutPath) == want);
+    const std::string_view next = "echo again\n";
+    assert(g_fs.fs.write_file(kRemoteCmdPath, {reinterpret_cast<const u8*>(next.data()), next.size()}));
+    for (u32 i = 0; i < RemoteController::kDirectPollEvery * RemoteController::kPollCalls; ++i)
+      frame();
+    assert(g_fs.fs.read_text(kRemoteOutPath) == "1 ok again\n");
+  }
+
+  // Idle, with neither command file there: the files opened a second (60 calls).
+  (void)g_fs.fs.delete_file(kToolCmdPath);
+  (void)g_fs.fs.delete_file(kRemoteCmdPath);
+  g_fs.opens = 0;
+  for (int i = 0; i < 600; ++i)
+    remote_controller().tick(g_fs, g_arb);
+  std::printf("test_remote: %zu files opened a second while idle\n", g_fs.opens / 10);
+  assert(g_fs.opens == 110);  // cmd.txt ten times a second, remote_cmd.txt once
 
   // remote_toggle parsing shared by feature verbs.
   static_assert(remote_toggle("", false) == true && remote_toggle("off", true) == false);

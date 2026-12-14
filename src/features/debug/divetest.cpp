@@ -1,5 +1,6 @@
 #include "features/debug/divetest.hpp"
 
+#include <algorithm>
 #include <array>
 #include <span>
 
@@ -148,8 +149,8 @@ void DiveTestFeature::on_frame(bool menu_open) noexcept {
         start_surface();
       break;
     case State::Surface:  // Link still at the surface: its height there
-      still_min_ = pos.y < still_min_ ? pos.y : still_min_;
-      still_max_ = pos.y > still_max_ ? pos.y : still_max_;
+      still_min_ = std::min(still_min_, pos.y);
+      still_max_ = std::max(still_max_, pos.y);
       if (still_max_ - still_min_ > kStillSpread) {  // he's moving: again
         start_surface();
         break;
@@ -201,8 +202,7 @@ void DiveTestFeature::on_frame(bool menu_open) noexcept {
         deepest_s_ = t;
         deepest_far_ = across();
       }
-      if (-vy > peak_down_)
-        peak_down_ = -vy;
+      peak_down_ = std::max(peak_down_, -vy);
       if (pos.y > deepest_y_ + kRise || t - deepest_s_ > kBottomSeconds || t > kUnderTimeout) {
         const Drop& d = drops(test_)[static_cast<usize>(step_ / kRuns)];
         platform::log_printf(

@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <span>
 #include <cstdio>
 
 #include "core/binary.hpp"
@@ -74,9 +75,9 @@ void note_rt(const render::NvnTexture* t) noexcept {
   if (!t)
     return;
   const u32 n = g_n_rt_now.load(std::memory_order_relaxed);
-  for (u32 i = 0; i < n && i < kRtSeen; ++i)
-    if (g_rt_now[i].tex == reinterpret_cast<uptr>(t)) {
-      ++g_rt_now[i].sets;
+  for (RtSeen& rt : std::span(g_rt_now).first(std::min<usize>(n, kRtSeen)))
+    if (rt.tex == reinterpret_cast<uptr>(t)) {
+      ++rt.sets;
       return;
     }
   const u32 i = g_n_rt_now.fetch_add(1, std::memory_order_relaxed);
@@ -228,13 +229,12 @@ bool FrameTraceFeature::remote_frametrace(std::string_view /*args*/, StringSink&
 
 bool FrameTraceFeature::remote_rtlist(std::string_view /*args*/, StringSink& out) noexcept {
   const u32 n = std::min<u32>(g_n_rt_last.load(std::memory_order_acquire), kRtSeen);
-  for (u32 i = 0; i < n; ++i) {
+  for (const RtSeen& rt : std::span(g_rt_last).first(n)) {
     int w = 0, h = 0, f = 0;
-    (void)render::nvn_texture_info(g_rt_last[i].tex, w, h, f);
+    (void)render::nvn_texture_info(rt.tex, w, h, f);
     std::array<char, 96> line{};
     const int len = std::snprintf(line.data(), line.size(), "rtlist: %#lx %dx%d format %#x, bound %u times\n",
-                                  static_cast<unsigned long>(g_rt_last[i].tex), w, h, static_cast<unsigned>(f),
-                                  g_rt_last[i].sets);
+                                  static_cast<unsigned long>(rt.tex), w, h, static_cast<unsigned>(f), rt.sets);
     if (len > 0)
       out.append(std::string_view(line.data(), std::min<usize>(static_cast<usize>(len), line.size() - 1)));
   }

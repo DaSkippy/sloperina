@@ -1,6 +1,7 @@
 #include "core/binary.hpp"
 #include "game/events.hpp"
 
+#include <algorithm>
 #include <array>
 
 #include "core/alloc.hpp"
@@ -239,11 +240,8 @@ EventSkip skip_event_timelines(bool log) noexcept {
     return EventSkip::None;
   EventSkip best = EventSkip::None;
   for (i32 i = 0; i < table->count; ++i)
-    if (const uptr flow = table->flow(*env.mem, static_cast<u32>(i))) {
-      const EventSkip r = skip_timeline(env, flow, *table, static_cast<u32>(i), log);
-      if (r > best)
-        best = r;
-    }
+    if (const uptr flow = table->flow(*env.mem, static_cast<u32>(i)))
+      best = std::max(best, skip_timeline(env, flow, *table, static_cast<u32>(i), log));
   return best;
 }
 

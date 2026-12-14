@@ -210,9 +210,17 @@ struct SceneComponents {
 
   // Component `index`, or 0 when out of range, unreadable or misaligned.
   uptr at(const GameEnv& env, u32 index) const noexcept;
-  // The component with the vtable at main_base + vt_off, checking `hint` first; 0 if none.
-  uptr find(const GameEnv& env, u32 vt_off, std::optional<u32> hint = std::nullopt) const noexcept;
+  struct Found {
+    u32 index = 0;
+    uptr component = 0;
+  };
+  // The component with the vtable at main_base + vt_off and its index, checking `hint` first.
+  std::optional<Found> find(const GameEnv& env, u32 vt_off, std::optional<u32> hint = std::nullopt) const noexcept;
 };
+// The current scene, [[main+scene_mgr_ptr]+0x1F0], or 0.
+uptr current_scene(const GameEnv& env) noexcept;
 std::optional<SceneComponents> scene_components(const GameEnv& env) noexcept;
+// The component table of `scene`.
+std::optional<SceneComponents> scene_components(const GameEnv& env, uptr scene) noexcept;
 
 }  // namespace gz::game

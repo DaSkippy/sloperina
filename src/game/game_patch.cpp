@@ -1,5 +1,6 @@
 #include "game/game_patch.hpp"
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <cstring>
@@ -80,11 +81,8 @@ void mark_read(std::string_view path) noexcept {
 }
 
 bool any_on_for(std::string_view path) noexcept {
-  for (const GamePatch* p : g_patches) {
-    if (p->on && p->file == path)
-      return true;
-  }
-  return false;
+  return std::ranges::any_of(g_patches,
+                             [&](const GamePatch* p) { return p->on && p->file == path; });
 }
 
 GameBuf build_changed_frame(std::string_view path) noexcept {
@@ -132,9 +130,7 @@ isize find_slot(nn::fs::FileHandle fh) noexcept {
 usize serve_slot(usize idx, i64 at, void* buf, usize size) noexcept {
   if (at < 0 || static_cast<usize>(at) >= g_slots[idx].size)
     return 0;
-  usize n = g_slots[idx].size - static_cast<usize>(at);
-  if (n > size)
-    n = size;
+  const usize n = std::min(g_slots[idx].size - static_cast<usize>(at), size);
   memcpy(buf, g_slots[idx].frame.load(std::memory_order_acquire) + static_cast<usize>(at), n);
   return n;
 }
@@ -153,14 +149,14 @@ u32 wrap_open(nn::fs::FileHandle* out, const char* path, int mode) {
 
   const usize fsize = frame.size();
   u8* raw = frame.release();
-  for (usize i = 0; i < kOpenSlots; ++i) {
+  for (OpenPatchSlot& slot : g_slots) {
     u8* empty = nullptr;
-    if (!g_slots[i].frame.compare_exchange_strong(empty, raw, std::memory_order_acq_rel,
-                                                  std::memory_order_relaxed)) {
+    if (!slot.frame.compare_exchange_strong(empty, raw, std::memory_order_acq_rel,
+                                            std::memory_order_relaxed)) {
       continue;
     }
-    g_slots[i].size = fsize;
-    g_slots[i].handle.store(out->handle, std::memory_order_release);
+    slot.size = fsize;
+    slot.handle.store(out->handle, std::memory_order_release);
     return r;
   }
   free(raw);
@@ -271,8 +267,7 @@ void start_search() noexcept {
       g_search_max_region = 0;
       break;
     }
-    if (p->max_region > g_search_max_region)
-      g_search_max_region = p->max_region;
+    g_search_max_region = std::max(g_search_max_region, p->max_region);
   }
   g_search_read = 0;
   g_search_changes = 0;
@@ -310,7 +305,7 @@ void search_step() noexcept {
         continue;
       }
     }
-    uptr stop = (g_region_end < g_search_end) ? g_region_end : g_search_end;
+    uptr stop = std::min(g_region_end, g_search_end);
     if (stop - g_search_at > budget)
       stop = g_search_at + budget;
     budget -= stop - g_search_at;
@@ -353,7 +348,7 @@ GameBuf game_patch_stored_frame(std::span<const u8> data) noexcept {
   (void)w.write_le<u64>(size);
   usize done = 0;
   do {
-    const usize n = (size - done < kStoredBlockMax) ? (size - done) : kStoredBlockMax;
+    const usize n = std::min(size - done, kStoredBlockMax);
     const u32 header = (static_cast<u32>(n) << 3) | (done + n == size ? 1u : 0u);
     const std::array<u8, 3> block = {static_cast<u8>(header), static_cast<u8>(header >> 8),
                                      static_cast<u8>(header >> 16)};

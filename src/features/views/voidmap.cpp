@@ -291,8 +291,7 @@ bool open_chunk(uptr addr, Chunk& c) noexcept {
       !g.mem->read_bytes(addr + kChunkNodes,
                          bytes_of(c.nodes)))
     return false;
-  for (int i = 0; i < 3; ++i)
-    c.origin[i] = origin[i];
+  std::ranges::copy(origin, c.origin.begin());
   // Probes A and C read Intersect and IntersectWater at leaf level 7 (main+0x3209720).
   c.intersect = level_field(addr, kLevels - 1, kFieldIntersect, kFieldIntersectBits);
   c.intersect_water = level_field(addr, kLevels - 1, kFieldIntersectWater, kFieldIntersectBits);
@@ -487,9 +486,7 @@ bool goes_on(KindFn kind, int x, int y, int z) noexcept {
 bool col_unmapped(int x, int z, int top) noexcept {
   if (x < 0 || x >= kBoxX || z < 0 || z >= kBoxZ)
     return false;
-  if (top > kBoxY)
-    top = kBoxY;
-  for (int iy = top - 1; iy >= 0; --iy) {
+  for (int iy = std::min(top, kBoxY) - 1; iy >= 0; --iy) {
     const u8 c = cell_at(x, iy, z);
     if (c & kCellMapped)
       return (c & kCellDeadly) != 0;
@@ -733,10 +730,8 @@ bool voxel_raycast(Vec3 origin, Vec3 dir, f32 max_dist, f32* hit_t, std::array<i
       f32 t0 = -o[a] * inv, t1 = (static_cast<f32>(kBoxSize[a]) - o[a]) * inv;
       if (t0 > t1)
         std::swap(t0, t1);
-      if (t0 > t_min)
-        t_min = t0;
-      if (t1 < t_max)
-        t_max = t1;
+      t_min = std::max(t_min, t0);
+      t_max = std::min(t_max, t1);
       if (t_min > t_max)
         return false;
     }
@@ -747,20 +742,14 @@ bool voxel_raycast(Vec3 origin, Vec3 dir, f32 max_dist, f32* hit_t, std::array<i
   std::array<f32, 3> t{};
   std::array<f32, 3> dt{};
   for (int a = 0; a < 3; ++a) {
-    i[a] = to_cell(o[a] + d[a] * t_min);
-    if (i[a] < 0)
-      i[a] = 0;
-    else if (i[a] >= kBoxSize[a])
-      i[a] = kBoxSize[a] - 1;
+    i[a] = std::clamp(to_cell(o[a] + d[a] * t_min), 0, kBoxSize[a] - 1);
     step[a] = d[a] > 0.0f ? 1 : -1;
     face[a] = 2 * a + (d[a] > 0.0f ? 1 : 0);
     if (std::abs(d[a]) < 1e-7f) {
       t[a] = dt[a] = 1e30f;
     } else {
       dt[a] = std::abs(1.0f / d[a]);
-      t[a] = ((d[a] > 0.0f ? static_cast<f32>(i[a] + 1) : static_cast<f32>(i[a])) - o[a]) / d[a];
-      if (t[a] < t_min)
-        t[a] = t_min;
+      t[a] = std::max(((d[a] > 0.0f ? static_cast<f32>(i[a] + 1) : static_cast<f32>(i[a])) - o[a]) / d[a], t_min);
     }
   }
   for (int n = 0; n < kBoxX + kBoxY + kBoxZ; ++n) {
@@ -788,12 +777,10 @@ bool voxel_raycast(Vec3 origin, Vec3 dir, f32 max_dist, f32* hit_t, std::array<i
 // after the first cell.
 bool probe_a_column(f32 wx, f32 wy_start, f32 wz, std::array<int, 3>& out) noexcept {
   const int ix = to_cell(wx + 1e-4f) - g.box_min[0];
-  int iy = to_cell(wy_start + 1e-4f) - g.box_min[1];
+  int iy = std::min(to_cell(wy_start + 1e-4f) - g.box_min[1], kBoxY - 1);
   const int iz = to_cell(wz + 1e-4f) - g.box_min[2];
   if (ix < 0 || ix >= kBoxX || iz < 0 || iz >= kBoxZ)
     return false;
-  if (iy >= kBoxY)
-    iy = kBoxY - 1;
   bool first = true;
   for (; iy >= 0; --iy) {
     const u8 c = cell_at(ix, iy, iz);
@@ -850,8 +837,7 @@ bool will_ring_shift(const LinkState& s, f32 dy_probe, f32 wx, f32 wy, f32 wz) n
     const f32 cur = dist(q, s.point) - 1e-3f;
     if (cur <= 0.0f)
       return false;
-    if (cur < limit)
-      limit = cur;
+    limit = std::min(limit, cur);
   }
   // Rays 63 down first: the steepest, which hit the floor underfoot at once on mapped ground.
   bool found = false;
@@ -929,10 +915,7 @@ void sample_ground_cell(const LinkState& s, bool use_phive, f32 ref_y, f32 wx, f
 void build_shift_quads() noexcept {
   g.shift_quads.clear();
   const f32 ring_w = static_cast<f32>(kShiftRadius + 1) / static_cast<f32>(kShiftRings);
-  const auto ring_of = [ring_w](f32 d) noexcept {
-    const int r = static_cast<int>(d / ring_w);
-    return r >= kShiftRings ? kShiftRings - 1 : r;
-  };
+  const auto ring_of = [ring_w](f32 d) noexcept { return std::min(static_cast<int>(d / ring_w), kShiftRings - 1); };
   const auto colour = [](u8 state) noexcept {
     return state == kShiftOk ? render::palette::kVoidShiftOk : render::palette::kVoidShiftFail;
   };
@@ -1146,30 +1129,20 @@ void draw_outer_bounds(render::BudgetedOverlay& e, const LinkState& s) noexcept 
   const f32 x0 = s.aabb_min.x - kProbeBoxMargin, x1 = s.aabb_max.x + kProbeBoxMargin;
   const f32 y0 = s.aabb_min.y - kProbeBoxMargin;
   const f32 z0 = s.aabb_min.z - kProbeBoxMargin, z1 = s.aabb_max.z + kProbeBoxMargin;
-  f32 y_lo = s.pos.y - kBoundsWallHalf;
-  if (y_lo < y0)
-    y_lo = y0;
-  f32 y_hi = s.pos.y + kBoundsWallHalf;
-  if (y_hi < y_lo + 1.0f)
-    y_hi = y_lo + 1.0f;
+  const f32 y_lo = std::max(s.pos.y - kBoundsWallHalf, y0);
+  const f32 y_hi = std::max(s.pos.y + kBoundsWallHalf, y_lo + 1.0f);
   const Vec3 up{0.0f, y_hi - y_lo, 0.0f};
 
-  f32 z_lo = s.pos.z - kBoundsPatchHalf, z_hi = s.pos.z + kBoundsPatchHalf;
-  if (z_lo < z0)
-    z_lo = z0;
-  if (z_hi > z1)
-    z_hi = z1;
+  const f32 z_lo = std::max(s.pos.z - kBoundsPatchHalf, z0);
+  const f32 z_hi = std::min(s.pos.z + kBoundsPatchHalf, z1);
   if (z_hi > z_lo) {
     for (const f32 x : {x0, x1}) {
       if (std::abs(s.pos.x - x) <= kBoundsShowRange)
         bounds_patch(e, {x, y_lo, z_lo}, {0.0f, 0.0f, z_hi - z_lo}, up, rgb);
     }
   }
-  f32 x_lo = s.pos.x - kBoundsPatchHalf, x_hi = s.pos.x + kBoundsPatchHalf;
-  if (x_lo < x0)
-    x_lo = x0;
-  if (x_hi > x1)
-    x_hi = x1;
+  const f32 x_lo = std::max(s.pos.x - kBoundsPatchHalf, x0);
+  const f32 x_hi = std::min(s.pos.x + kBoundsPatchHalf, x1);
   if (x_hi > x_lo) {
     for (const f32 z : {z0, z1}) {
       if (std::abs(s.pos.z - z) <= kBoundsShowRange)
@@ -1190,7 +1163,7 @@ void nearest_edges(render::BudgetedOverlay& e, const LinkState& s, int room) noe
     const f32 dx = (ed.a.x + ed.b.x) / 2 - s.pos.x, dy = (ed.a.y - s.pos.y) * kHeightCounts;
     const f32 dz = (ed.a.z + ed.b.z) / 2 - s.pos.z;
     const int step = static_cast<int>(fast_sqrtf(dx * dx + dy * dy + dz * dz) / reach * kEdgeSteps);
-    g.edge_step[i] = static_cast<u8>(step < kEdgeSteps ? step : kEdgeSteps - 1);
+    g.edge_step[i] = static_cast<u8>(std::min(step, kEdgeSteps - 1));
     ++counts[g.edge_step[i]];
   }
   int last = 0, total = 0;
@@ -1206,8 +1179,7 @@ void nearest_edges(render::BudgetedOverlay& e, const LinkState& s, int room) noe
 void column_faces(render::BudgetedOverlay& e, const LinkState& s) noexcept {
   const f32 ring_width = kWallRange / kWallRings;
   for (int ring = 0; ring < kWallRings; ++ring) {
-    for (usize i = 0; i < g.walls.size(); ++i) {
-      const Face& w = g.walls[i];
+    for (const Face& w : g.walls) {
       const f32 dx = w.corner.x + w.u.x / 2 - s.pos.x, dz = w.corner.z + w.u.z / 2 - s.pos.z;
       if (static_cast<int>(fast_sqrtf(dx * dx + dz * dz) / ring_width) == ring)
         face(e, w, render::palette::kFaceAlpha);

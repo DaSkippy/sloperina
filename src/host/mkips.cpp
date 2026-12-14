@@ -295,7 +295,7 @@ bool write_trail(FILE* f, const BuildOffsets& b) {
   const u32 a = trail_at(b);
   std::array<u32, 80> code{};
   const usize n = build_trail_stub(b, a, code);
-  return write_insns(f, a, std::span<const u32>(code.data(), n)) && write_branch(f, b.trail_site, a);
+  return write_insns(f, a, std::span(code).first(n)) && write_branch(f, b.trail_site, a);
 }
 
 }  // namespace

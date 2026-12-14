@@ -294,6 +294,72 @@ void test_old_values() {
   assert(value_of(fs.read_text(kSettingsPath), "language") == "en");
 }
 
+
+// A settings.ini as 0.0.18 writes it (its order, every key it has), with every value away from its
+// default: read and written back, it comes out byte for byte the same.
+constexpr std::string_view kFull0018Ini =
+    "settings_version=2\ncheats=5119\nwatch_list=0:1:0,2:0:1,6:0:0,17:0:1\n"
+    "watches_shown=0\nwatches_header=0\nwatch_position=3\nwatch_x=40\nwatch_y=500\nopacity=80\n"
+    "arrival_cutscenes=1\nlevitate=1\nlevitate_speed=7\nlevitate_move_speed=9\n"
+    "levitate_through_walls=1\nairwalls_shown=1\nairwalls_push=0\nairwalls_block=0\nairwalls_all=1\n"
+    "savepos_shown=1\nsavepos_load=0\nenemy_health=1\nlanguage=en\nframe_advance=1\n"
+    "frame_advance_in_pause=0\npause_display=0\nmenu_size=2\ninput_display=1\n"
+    "input_display_background=0\ninput_display_parts=5\ninput_display_style=1\n"
+    "input_display_size=2\ninput_display_position=1\ninput_display_x=100\ninput_display_y=700\n"
+    "menu_style=0\nhide_in_game_menus=0\nhide_over_item_wheel=1\nsave_backups=1\n"
+    "save_backup_location=1\nsave_backup_kinds=1\nflag_log=1\nflag_log_player_status=1\n"
+    "flag_log_story=1\nhookshot_hook_shown=1\nvoids_shown=1\nvoids_ground=1\nvoids_deadly=0\n"
+    "voids_ring=0\nvoids_shift=0\nvoids_xray=1\nvoids_areas=0\nvoids_bounds=0\n"
+    "input_display_attach=1\narchive_folder=Run 1\nsystem_keyboard=0\nsave_backup_hard_numbered=0\n"
+    "remote_control=1\nhide_world_over_item_wheel=0\nexplorer_take_link=0\nwatches_while_exploring=1\n"
+    "input_display_while_exploring=1\nwatches_in_free_camera=1\nmarker_beams=1\nmarkers_shown=0\n"
+    "bind_menu=R + rs-down\nbind_return=R + d-left\nbind_back=B\n"
+    "bind_menu_up=d-up\nbind_menu_down=d-down\nbind_menu_left=d-left\nbind_menu_right=d-right\n"
+    "bind_select=L\nbind_advance=R\nbind_run=R + L3\nbind_savepos=R + d-up\n"
+    "bind_loadpos=R + d-down\nbind_ragdoll=unbound\nbind_levitate=L3\nbind_rise=X\nbind_sink=B\nbind_hover=R3\n"
+    "bind_reload_map=unbound\nbind_end_cutscene=ZL + A\nbind_memfile_save=unbound\n"
+    "bind_memfile_load=unbound\nbind_memfile_next=unbound\nbind_memfile_prev=unbound\n"
+    "bind_watches=unbound\nbind_timer=unbound\nbind_reset_timer=unbound\nbind_reset_lag=unbound\n"
+    "bind_reset_jump=ZL + B\nbind_title=unbound\nbind_freecam=R + rs-up\n"
+    "watch_label_2=east\nwatch_label_17=JS\n";
+
+void test_full_0018_file() {
+  test::FakeFileSystem fs;
+  put(fs, kSettingsPath, kFull0018Ini);
+  assert(load_settings(fs).has_value());
+  run_frames(fs, 200, false);
+  assert(fs.read_text(kSettingsPath) == kFull0018Ini);  // nothing changed: not rewritten
+  // One setting changed: the whole file written again, every other line as it was.
+  core_settings().menu_opacity = 60;
+  run_frames(fs, 120, false);
+  std::string want(kFull0018Ini);
+  want.replace(want.find("opacity=80\n"), 11, "opacity=60\n");
+  const std::string out = fs.read_text(kSettingsPath);
+  if (out != want) {
+    for (usize i = 0, j = 0; i < want.size() || j < out.size();) {
+      const usize ie = want.find('\n', i), je = out.find('\n', j);
+      const std::string a = i < want.size() ? want.substr(i, ie - i) : "", b = j < out.size() ? out.substr(j, je - j) : "";
+      if (a != b)
+        std::fprintf(stderr, "want %-40s got %s\n", a.c_str(), b.c_str());
+      i = ie == std::string::npos ? want.size() : ie + 1;
+      j = je == std::string::npos ? out.size() : je + 1;
+    }
+  }
+  assert(out == want);
+  core_settings().menu_opacity = 80;
+  run_frames(fs, 120, false);
+  assert(fs.read_text(kSettingsPath) == kFull0018Ini);
+  // menu_style=1 (gz's pixel font) isn't offered: it is read as the game's style and written as 0.
+  std::string style1(kFull0018Ini);
+  style1.replace(style1.find("menu_style=0\n"), 13, "menu_style=1\n");
+  put(fs, kSettingsPath, style1);
+  assert(load_settings(fs).has_value());
+  core_settings().menu_opacity = 60;
+  run_frames(fs, 120, false);
+  assert(fs.read_text(kSettingsPath) == want);
+  core_settings().menu_opacity = 80;
+}
+
 }  // namespace
 
 int main() {
@@ -321,6 +387,7 @@ int main() {
 
   test_old_file();
   test_old_values();
+  test_full_0018_file();
 
   // 2. Declarative MenuBuilder + navigation + CPU rasterizer across NVN formats.
   auto& ms = menu_system();

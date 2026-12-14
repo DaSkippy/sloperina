@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <array>
 
 #include "core/string.hpp"
 #include "render/gpu/gpu_context.hpp"
@@ -50,12 +51,12 @@ bool outside(const View& v, const Vec2& a, const Vec2& b, const Vec2& c) noexcep
 // A world triangle as 2D triangles, clipped at the near plane.
 void push_soft_tri(const View& v, Vec3 a, Vec3 b, Vec3 c, GpuColor col) noexcept {
   constexpr f32 kNearW = 0.05f;
-  const Vec4 clip[3] = {
+  const std::array<Vec4, 3> clip = {
       v.ov.view_proj.mul({a.x, a.y, a.z, 1.0f}),
       v.ov.view_proj.mul({b.x, b.y, b.z, 1.0f}),
       v.ov.view_proj.mul({c.x, c.y, c.z, 1.0f}),
   };
-  Vec4 poly[4]{};
+  std::array<Vec4, 4> poly{};
   int n_out = 0;
   for (int i = 0; i < 3; ++i) {
     const Vec4& cur = clip[i];
@@ -126,10 +127,10 @@ void emit_lines(const View& v, usize budget) noexcept {
   constexpr f32 kGlowW = 9.0f;
   constexpr f32 kGlowAlpha = 0.22f;
   const usize n = v.ov.lines.size();
-  usize n_lines = n < kMaxLinesDrawn ? n : kMaxLinesDrawn;
-  n_lines = n_lines < budget ? n_lines : budget;
-  usize n_glows = n < kMaxGlows ? n : kMaxGlows;
-  n_glows = n_glows < budget - n_lines ? n_glows : budget - n_lines;
+  usize n_lines = std::min(kMaxLinesDrawn, n);
+  n_lines = std::min(budget, n_lines);
+  usize n_glows = std::min(kMaxGlows, n);
+  n_glows = std::min(budget - n_lines, n_glows);
   // Scene depth of a point `ahead` units in front, moved nearer by a margin: a wide one for lines
   // the scenery hides (they lie on surfaces), a narrow one for lines only Link hides.
   const auto& vp = v.ov.view_proj.m;
@@ -240,7 +241,7 @@ f32 drained(const OverlayBar& b, f32 share, u64 now) noexcept {
     t.hit = 0;
     return t.shown = share;
   }
-  k = k < 0.0f ? 0.0f : k;
+  k = std::max(k, 0.0f);
   return t.shown + (share - t.shown) * (1.0f - (1.0f - k) * (1.0f - k));
 }
 
@@ -249,7 +250,7 @@ f32 drained(const OverlayBar& b, f32 share, u64 now) noexcept {
 usize project_bars(const View& v, std::span<ProjectedBar, kMaxOverlayBars> out) noexcept {
   const auto& ov = v.ov;
   usize n = 0;
-  DepthBarProbe probes[64]{};
+  std::array<DepthBarProbe, 64> probes{};
   usize n_probes = 0;
   const Vec3 cam_fwd{ov.view_proj.m[3][0], ov.view_proj.m[3][1], ov.view_proj.m[3][2]};
 
@@ -304,7 +305,7 @@ usize project_bars(const View& v, std::span<ProjectedBar, kMaxOverlayBars> out) 
   for (usize i = n; i-- > 0;)
     for (u8 k = 0; k < bar_n[out[i].probes] && n_probes < 64u; ++k)
       probes[n_probes++] = bar_probes[out[i].probes][k];
-  scene_depth_ask_bars({probes, n_probes});
+  scene_depth_ask_bars({probes.data(), n_probes});
   return n;
 }
 
@@ -312,7 +313,7 @@ usize project_bars(const View& v, std::span<ProjectedBar, kMaxOverlayBars> out) 
 // step that keeps them within it (a Stalfos' 18 in 9 of 2).
 i32 life_step(i32 max) noexcept {
   constexpr i32 kMaxSegments = 12;
-  constexpr i32 kSteps[] = {1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000};
+  constexpr auto kSteps = std::to_array<i32>({1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000});
   for (const i32 step : kSteps)
     if ((max + step - 1) / step <= kMaxSegments)
       return step;
@@ -335,10 +336,10 @@ constexpr f32 kSegBodyFrom = 8.0f, kSegBodyTo = 52.0f;  // a body's even middle
 // part) or tinted.
 void fill_piece(f32 x, f32 y, f32 w, f32 h, f32 s0, f32 s1, f32 lo, f32 hi, GpuColor tint,
                 const GpuColor* map) noexcept {
-  const f32 a = x > lo ? x : lo, b = x + w < hi ? x + w : hi;
+  const f32 a = std::max(lo, x), b = std::min(hi, x + w);
   if (w <= 0.0f || b - a < 0.01f)
     return;
-  const f32 crop[4] = {s0 + (s1 - s0) * (a - x) / w, 0.0f, s0 + (s1 - s0) * (b - x) / w, 1.0f};
+  const std::array<f32, 4> crop = {s0 + (s1 - s0) * (a - x) / w, 0.0f, s0 + (s1 - s0) * (b - x) / w, 1.0f};
   if (map)
     push_game_pic_mapped(GamePic::GaugeFill, a, y, b - a, h, crop, map[0], map[1], tint.a);
   else
@@ -357,7 +358,7 @@ void segments(f32 fx, f32 fy, f32 fw, f32 fh, i32 max, f32 lo, f32 hi, GpuColor 
   const f32 k = fh / kFillTexH;
   const f32 cut_lo = fx + fw * lo, cut_hi = fx + fw * hi;
   for (i32 i = 0; i < n; ++i) {
-    const i32 end = (i + 1) * step < max ? (i + 1) * step : max;
+    const i32 end = std::min(max, (i + 1) * step);
     const f32 s0 = fx + fw * static_cast<f32>(i * step) / static_cast<f32>(max);
     const f32 s1 = fx + fw * static_cast<f32>(end) / static_cast<f32>(max);
     const f32 sw = s1 - s0;
@@ -371,12 +372,12 @@ void segments(f32 fx, f32 fy, f32 fw, f32 fh, i32 max, f32 lo, f32 hi, GpuColor 
     }
     if (!pictures) {
       const GpuColor dark{tint.r * 0.45f, tint.g * 0.45f, tint.b * 0.45f, tint.a};
-      const f32 a = s0 > cut_lo ? s0 : cut_lo;
-      const f32 b = s1 - d < cut_hi ? s1 - d : cut_hi;
+      const f32 a = std::max(cut_lo, s0);
+      const f32 b = std::min(cut_hi, s1 - d);
       if (b > a)
         push_rect(a, fy, b - a, fh, tint);
       if (s1 - d < cut_hi)
-        push_rect(s1 - d, fy, (s1 < cut_hi ? s1 : cut_hi) - (s1 - d), fh, dark);
+        push_rect(s1 - d, fy, std::min(cut_hi, s1) - (s1 - d), fh, dark);
       continue;
     }
     const f32 t0 = static_cast<f32>(1 + i % 14) * kSegTex;  // one of the picture's inner segments
@@ -401,9 +402,9 @@ void stretched(GamePic pic, f32 x, f32 y, f32 w, f32 h, f32 cap, f32 aspect, Gpu
   f32 end = cap * h / aspect;
   if (2.0f * end > w)
     end = w / 2.0f;
-  const f32 xs[4] = {x, x + end, x + w - end, x + w}, ss[4] = {0.0f, cap, 1.0f - cap, 1.0f};
+  const std::array<f32, 4> xs = {x, x + end, x + w - end, x + w}, ss = {0.0f, cap, 1.0f - cap, 1.0f};
   for (int i = 0; i < 3; ++i) {
-    const f32 crop[4] = {ss[i], 0.0f, ss[i + 1], 1.0f};
+    const std::array<f32, 4> crop = {ss[i], 0.0f, ss[i + 1], 1.0f};
     if (xs[i + 1] > xs[i])
       push_game_pic(pic, xs[i], y, xs[i + 1] - xs[i], h, crop, colour);
   }
@@ -414,7 +415,7 @@ i32 em_for_digits(f32 cap) noexcept {
   i32 em = static_cast<i32>(cap / 0.72f + 0.5f);
   if (const auto* g = game_font_glyph(FontFace::Bold, '0', em); g && g->h > 0)
     em = static_cast<i32>(static_cast<f32>(em) * cap / static_cast<f32>(g->h) + 0.5f);
-  return em > 6 ? em : 6;
+  return std::max(6, em);
 }
 
 // One HP bar at `pb` with opacity `occ` (gz's plain bar, as without the game's gauge pictures):
@@ -438,14 +439,14 @@ void draw_bar(const View& v, const ProjectedBar& pb, f32 occ, f32 low_glow, u64 
     // reaches as far past the meter's ends as past its top and bottom.
     const f32 k = bh / 21.0f, sh = 80.0f * k, sy = y + bh / 2.0f - sh / 2.0f, end = 40.0f * k;
     const f32 sx = x - 23.5f * k, sw = bw + 2.0f * 23.5f * k;
-    static constexpr f32 kLeft[4] = {0.0f, 0.0f, 0.25f, 1.0f}, kMid[4] = {0.5f, 0.0f, 0.9f, 1.0f},
-                         kRight[4] = {0.25f, 0.0f, 0.0f, 1.0f};
+    static constexpr std::array<f32, 4> kLeft = {0.0f, 0.0f, 0.25f, 1.0f}, kMid = {0.5f, 0.0f, 0.9f, 1.0f},
+                                        kRight = {0.25f, 0.0f, 0.0f, 1.0f};
     const GpuColor shadow{0.0f, 0.0f, 0.0f, 0.35f * occ};
     push_game_pic(GamePic::GaugeShadow, sx, sy, end, sh, kLeft, shadow);
     push_game_pic(GamePic::GaugeShadow, sx + end, sy, sw - 2.0f * end, sh, kMid, shadow);
     push_game_pic(GamePic::GaugeShadow, sx + sw - end, sy, end, sh, kRight, shadow);
   }
-  static constexpr f32 kAll[4] = {0.0f, 0.0f, 1.0f, 1.0f};
+  static constexpr std::array<f32, 4> kAll = {0.0f, 0.0f, 1.0f, 1.0f};
   const GpuColor track{0.16f, 0.13f, 0.11f, 0.92f * occ}, rim{0.93f, 0.88f, 0.76f, occ};
   if (pictures)
     push_game_pic(GamePic::GaugeBase, x, y, bw, bh, kAll, track);
@@ -456,8 +457,8 @@ void draw_bar(const View& v, const ProjectedBar& pb, f32 occ, f32 low_glow, u64 
   const f32 share = std::clamp(bar.hp_frac, 0.0f, 1.0f);
   const f32 lost = std::clamp(drained(bar, share, now), 0.0f, 1.0f);
   if (lost > share) {  // the lost part, pale gold, draining
-    const GpuColor pale[2] = {{0.86f, 0.70f, 0.42f, 0.0f}, {1.0f, 0.95f, 0.78f, 1.0f}};
-    segments(fx, fy, fw, fh, bar.max_hp, share, lost, GpuColor{0.96f, 0.86f, 0.62f, occ}, pale, pictures);
+    const std::array<GpuColor, 2> pale = {{{0.86f, 0.70f, 0.42f, 0.0f}, {1.0f, 0.95f, 0.78f, 1.0f}}};
+    segments(fx, fy, fw, fh, bar.max_hp, share, lost, GpuColor{0.96f, 0.86f, 0.62f, occ}, pale.data(), pictures);
   }
   if (share > 0.0f) {
     const f32 g = share < 0.25f ? low_glow : 1.0f;
@@ -469,7 +470,7 @@ void draw_bar(const View& v, const ProjectedBar& pb, f32 occ, f32 low_glow, u64 
   if (pictures)
     push_game_pic(GamePic::GaugeFrame, x, y, bw, bh, kAll, rim);
   else
-    push_rect_outline(x, y, bw, bh, inset * 0.6f > 1.0f ? inset * 0.6f : 1.0f, rim);
+    push_rect_outline(x, y, bw, bh, std::max(1.0f, inset * 0.6f), rim);
 
   // the life over the most, on the counters' plate
   if (bar.label.empty())
@@ -500,7 +501,7 @@ void draw_bar(const View& v, const ProjectedBar& pb, f32 occ, f32 low_glow, u64 
   // push_text puts the em's middle at y + em / 2: the baseline at y + ascent.
   const f32 asc = static_cast<f32>(game_font_ascent(FontFace::Bold, em));
   const f32 baseline = static_cast<f32>(static_cast<i32>(ply + ph * 0.5f - mid + 0.5f));
-  const f32 sh = px > 1.0f ? px : 1.0f;
+  const f32 sh = std::max(1.0f, px);
   f32 tx = static_cast<f32>(static_cast<i32>(cx - tw * 0.5f + 0.5f));
   for (usize i = 0; i < text.size(); ++i) {
     const std::string_view ch = sv_slice(text, i, 1);
@@ -525,7 +526,7 @@ void emit_bars(const View& v) noexcept {
   // The nearest kMaxBarsDrawn (the last of the list), farthest first; short of quads, the farthest
   // are left out.
   usize most = quad_count() < g_quad_end ? (g_quad_end - quad_count()) / kBarQuads : 0;
-  most = most < kMaxBarsDrawn ? most : kMaxBarsDrawn;
+  most = std::min(kMaxBarsDrawn, most);
   for (usize i = n > most ? n - most : 0; i < n; ++i) {
     const auto& bar = v.ov.bars[bars[i].idx];
     const uptr bar_id = bar.id != 0 ? bar.id : static_cast<uptr>(bar.probe_slot + 1);
@@ -548,7 +549,7 @@ void emit_labels(const View& v) noexcept {
     const i32 lpx = static_cast<i32>(18.0f * v.px_scale + 0.5f);
     GpuColor col = rgba_to_gpu(lbl.rgba);
     col.a *= v.ov.fade;
-    push_text(p->x, p->y, lbl.text.view(), FontFace::Regular, lpx > 12 ? lpx : 12, col);
+    push_text(p->x, p->y, lbl.text.view(), FontFace::Regular, std::max(12, lpx), col);
   }
 }
 

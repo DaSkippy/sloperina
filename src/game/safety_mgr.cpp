@@ -4,6 +4,7 @@
 
 #include "core/hash.hpp"
 #include "game/env.hpp"
+#include "platform/log.hpp"
 
 namespace gz::game {
 
@@ -66,10 +67,40 @@ constexpr std::array<FlagWord, 13> kFlagWords = {{
     {SafetyFlag::NoTempSaveError, "err"},
 }};
 
+// The manager found in the current scene: kept while the scene stays and the manager keeps its
+// vtable. A scene without one is looked through again only after kRescanCalls more calls.
+struct MgrCache {
+  uptr scene = 0;
+  uptr mgr = 0;
+  int rescan_wait = 0;
+};
+constexpr int kRescanCalls = 30;
+constinit MgrCache g_mgr{};
+
 uptr find_safety_mgr(platform::IMemory& mem, uptr main_base, const BuildOffsets& build) noexcept {
   const GameEnv env{&mem, main_base, &build};
-  const auto comps = scene_components(env);
-  return comps ? comps->find(env, build.vt_safety_mgr, kSafetyEntryHint) : 0;
+  if (!build.vt_safety_mgr)
+    return 0;
+  const uptr scene = current_scene(env);
+  if (!scene)
+    return 0;
+  if (scene == g_mgr.scene) {
+    if (g_mgr.mgr && env.has_vtable(g_mgr.mgr, build.vt_safety_mgr))
+      return g_mgr.mgr;
+    if (!g_mgr.mgr && g_mgr.rescan_wait > 0) {
+      --g_mgr.rescan_wait;
+      return 0;
+    }
+  }
+  g_mgr = {scene, 0, kRescanCalls};
+  const auto comps = scene_components(env, scene);
+  const auto found = comps ? comps->find(env, build.vt_safety_mgr, kSafetyEntryHint) : std::nullopt;
+  if (!found)
+    return 0;
+  g_mgr.mgr = found->component;
+  platform::log_printf("safety: GameSafetyMgr %#lx (scene entry %u)", static_cast<unsigned long>(found->component),
+                       static_cast<unsigned>(found->index));
+  return g_mgr.mgr;
 }
 
 }  // namespace

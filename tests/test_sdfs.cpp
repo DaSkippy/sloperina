@@ -1,8 +1,11 @@
+#include <algorithm>
 #include <array>
 #include <cassert>
 #include <cstdio>
 #include <cstring>
+#include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "fakes/fake_fs.hpp"
@@ -15,14 +18,28 @@ using namespace gz::platform;
 
 int main() {
   // 1. Private SD path validation & mount routing ("ootgz:" and legacy "sd:" alias)
-  char out[0x301];
+  SdWirePath out;
   assert(validate_private_sd_path("ootgz:/sloperinaGZ/settings.ini", out));
-  assert(std::strcmp(out, "/sloperinaGZ/settings.ini") == 0);
+  assert(std::strcmp(out.data(), "/sloperinaGZ/settings.ini") == 0);
   assert(validate_private_sd_path("sd:/sloperinaGZ/settings.ini", out));
-  assert(std::strcmp(out, "/sloperinaGZ/settings.ini") == 0);
+  assert(std::strcmp(out.data(), "/sloperinaGZ/settings.ini") == 0);
   assert(validate_private_sd_path("ootgz:/ootgz/settings.ini", out));
-  assert(std::strcmp(out, "/ootgz/settings.ini") == 0);
+  assert(std::strcmp(out.data(), "/ootgz/settings.ini") == 0);
   assert(validate_private_sd_path("ootgz:/sloperinaGZ", out));
+  // the whole buffer after the path is NUL, whatever it held
+  out.fill('#');
+  assert(validate_private_sd_path("sd:/ootgz", out));
+  assert(std::string_view(out.data(), 6) == "/ootgz");
+  assert(std::ranges::all_of(std::span(out).subspan(6), [](char c) { return c == '\0'; }));
+  // the longest path that fits leaves the final NUL; one more is refused and the buffer untouched
+  {
+    std::string longest = "ootgz:/sloperinaGZ/" + std::string(0x300 - 13, 'a');
+    assert(validate_private_sd_path(longest, out));
+    assert(std::strlen(out.data()) == 0x300 && out[0x300] == '\0');
+    out.fill('#');
+    longest += 'a';
+    assert(!validate_private_sd_path(longest, out) && out[0] == '#' && out[0x300] == '#');
+  }
   assert(!validate_private_sd_path("ootgz:/atmosphere/config.ini", out));
   assert(!validate_private_sd_path("sd:/atmosphere/config.ini", out));
   assert(!validate_private_sd_path("ootgz:/sloperinaGZ/../secret", out));

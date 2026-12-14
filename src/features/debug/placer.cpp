@@ -1309,9 +1309,13 @@ bool PlacerFeature::remote_placer(std::string_view args, StringSink& out) noexce
     stop();
     out.cat("off");
   } else if (args == "explore") {
-    out.cat(explore() ? "explore" : "failed");
+    if (!explore())
+      return app::reply_err(out, "placer explore failed");
+    out.cat("explore");
   } else if (args == "look") {
-    out.cat(look(look_kind) ? "look" : "failed");
+    if (!look(look_kind))
+      return app::reply_err(out, "placer look failed");
+    out.cat("look");
   } else if (!args.empty()) {
     // Only the names the game has: one it has no ActorInfo row for would take a template slot for
     // good.
@@ -1321,7 +1325,9 @@ bool PlacerFeature::remote_placer(std::string_view args, StringSink& out) noexce
     if (actor.empty())
       return app::reply_printf(out, false, "placer: %.*s isn't one of the %d actors the game has",
                                app::pf_len(name), name.data(), actor_names_count);
-    out.cat(actors_menu_feature().place(actor, false) ? "place" : "failed");
+    if (!actors_menu_feature().place(actor, false))
+      return app::reply_err(out, "placer place failed");
+    out.cat("place");
   } else {
     out.cat(mode == PlacerMode::Off ? "off" : "active");
   }

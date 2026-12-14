@@ -28,12 +28,8 @@ struct WallFrame {
 
 // The airmap_t named `map` in `maps` (data_airmaps or data_exitmaps), or nullptr.
 const airmap_t* find_airmap(std::span<const airmap_t> maps, std::string_view map) noexcept;
-inline std::span<const airmap_t> wall_maps() noexcept {
-  return {data_airmaps, static_cast<usize>(data_n_airmaps)};
-}
-inline std::span<const airmap_t> exit_maps() noexcept {
-  return {data_exitmaps, static_cast<usize>(data_n_exitmaps)};
-}
+inline std::span<const airmap_t> wall_maps() noexcept { return game::data::airmaps(); }
+inline std::span<const airmap_t> exit_maps() noexcept { return game::data::exitmaps(); }
 
 // How far (world units) `local` (a point in the wall's local space) is inside `sh`, grown by
 // `margin` world units; 0 when outside.

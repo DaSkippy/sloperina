@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <cstddef>
@@ -258,13 +259,16 @@ enum class PathRoute : i8 {
   Rejected = -1,
 };
 
+// A path as the kaiHEN SD service takes it: from the card's root, NUL-padded to the full size.
+using SdWirePath = std::array<char, 0x301>;
+
 inline bool is_sd_mount_path(std::string_view path) noexcept {
   return path.starts_with("ootgz:") || path.starts_with("sd:");
 }
 
 // Validates and strips "ootgz:" / "sd:" prefix for kaiHEN private SD fallback
 // (strictly confined to /sloperinaGZ and /ootgz, rejecting traversal and backslashes).
-inline bool validate_private_sd_path(std::string_view full_path, char out[0x301]) noexcept {
+inline bool validate_private_sd_path(std::string_view full_path, SdWirePath& out) noexcept {
   std::string_view p = full_path;
   if (p.starts_with("ootgz:"))
     p.remove_prefix(6);
@@ -276,7 +280,7 @@ inline bool validate_private_sd_path(std::string_view full_path, char out[0x301]
   const bool ok_root =
       (p.starts_with("/sloperinaGZ") && (p.size() == 12 || p[12] == '/')) ||
       (p.starts_with("/ootgz") && (p.size() == 6 || p[6] == '/'));
-  if (!ok_root || p.size() >= 0x301)
+  if (!ok_root || p.size() >= out.size())
     return false;
   for (usize i = 0; i < p.size(); ++i) {
     if (p[i] == '\\' || p[i] == ':')
@@ -293,15 +297,14 @@ inline bool validate_private_sd_path(std::string_view full_path, char out[0x301]
       }
     }
   }
-  for (usize i = 0; i < 0x301; ++i)
-    out[i] = (i < p.size()) ? p[i] : '\0';
+  std::fill(std::ranges::copy(p, out.begin()).out, out.end(), '\0');
   return true;
 }
 
 // Decides whether a path goes to nn::fs SDK (e.g. save:, content:, or native SD mount)
 // or to kaiHEN private SD IPC.
 inline PathRoute route_sd_path(std::string_view path, bool kaihen_active,
-                               char out[0x301]) noexcept {
+                               SdWirePath& out) noexcept {
   if (!kaihen_active || !is_sd_mount_path(path))
     return PathRoute::Sdk;
   return validate_private_sd_path(path, out) ? PathRoute::PrivateSd : PathRoute::Rejected;
@@ -360,12 +363,12 @@ class SdFs final : public IFileSystem {
   u32 session() const noexcept;
   // The shared prologue of every path operation: an SD path needs the SD card mounted (tried once),
   // then picks the route (filling `wire` for PrivateSd); Rejected becomes InvalidPath.
-  [[nodiscard]] Result<PathRoute, FsError> route(std::string_view path, char (&wire)[0x301]) noexcept;
+  [[nodiscard]] Result<PathRoute, FsError> route(std::string_view path, SdWirePath& wire) noexcept;
   // kaiHEN path command `command` on `wire`, under the lock.
-  u32 private_path_call(u32 command, const char (&wire)[0x301], const void* input = nullptr,
+  u32 private_path_call(u32 command, const SdWirePath& wire, const void* input = nullptr,
                         usize input_size = 0, u32* out_handle = nullptr) noexcept;
   // Opens `wire` (command 8: file, 9: directory) and gives it a tagged handle slot.
-  void* private_open(u32 command, const char (&wire)[0x301], int mode, u8 kind) noexcept;
+  void* private_open(u32 command, const SdWirePath& wire, int mode, u8 kind) noexcept;
   // An IPC call on the tagged handle `token` (kSdIpcBad when it's stale), under the lock.
   u32 private_handle_call(void* token, u8 kind, SdIpcRequest req) noexcept;
   u32 note_call(void* token, u8 kind, SdIpcRequest req) noexcept { return note(private_handle_call(token, kind, req)); }

@@ -323,9 +323,7 @@ bool make_line_texture(i32 w, i32 h) noexcept {
   g_fns.tb_format(&tb, kNvnFmtDepth32F);
   g_fns.tb_size(&tb, w, h);
   g_fns.tb_flags(&tb, kNvnTextureCompressible);
-  usize align = g_fns.tb_storage_align(&tb);
-  if (align < kPageSize)
-    align = kPageSize;
+  const usize align = std::max(g_fns.tb_storage_align(&tb), kPageSize);
   const usize size = (g_fns.tb_storage_size(&tb) + align - 1) / align * align;
   g_line_mem = GameBuf::alloc(size, align);
   if (!g_line_mem ||

@@ -1,5 +1,6 @@
 #include "features/views/hitview.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstring>
@@ -239,10 +240,7 @@ std::string_view actor_name(const game::GameEnv& env, uptr actor, std::array<cha
 bool is_explosive(const game::GameEnv& env, uptr actor) noexcept {
   std::array<char, 72> buf{};
   const std::string_view n = actor ? actor_name(env, actor, buf) : std::string_view{};
-  for (const auto e : kExplosive)
-    if (n == e)
-      return true;
-  return false;
+  return std::ranges::contains(kExplosive, n);
 }
 
 bool is_pickup(const game::GameEnv& env, uptr actor) noexcept {
@@ -286,12 +284,11 @@ bool switched_on(const game::GameEnv& env, uptr owner) noexcept {
 
 // This frame's answer for an actor: invincible now, and Link or an actor that can be fought.
 void combat_of(uptr actor, uptr link, bool& invincible, bool& fightable) noexcept {
-  for (usize i = 0; i < g.seen.size(); ++i)
-    if (g.seen[i].actor == actor) {
-      invincible = g.seen[i].invincible;
-      fightable = g.seen[i].fightable;
-      return;
-    }
+  if (const Seen* s = g.seen.find([actor](const Seen& e) { return e.actor == actor; })) {
+    invincible = s->invincible;
+    fightable = s->fightable;
+    return;
+  }
   bool killable = false;
   game::actor_combat(actor, invincible, killable);
   fightable = actor == link || killable;
@@ -420,7 +417,7 @@ void consider(const game::GameEnv& env, const HitViewFeature& f, int world, uptr
   if (!p.bounded(game::kPlausibleCoord))
     return;
   const f32 to_link = dist(p, link_pos), to_cam = dist(p, g.cam.pos);
-  const f32 distance = to_link < to_cam ? to_link : to_cam;
+  const f32 distance = std::min(to_cam, to_link);
   if (distance > kRange)
     return;
   const int kind = classify(env, f, world, owner, link, shape);
@@ -553,7 +550,7 @@ void capsule_mesh(Vec3 a, Vec3 b, f32 r, u32 colour) noexcept {
     const Vec3 ab = b - a, ac = g.cam.pos - a;
     const f32 len2 = ab.len_sq();
     f32 t = len2 > 0 ? ac.dot(ab) / len2 : 0;
-    t = t < 0 ? 0 : t > 1 ? 1 : t;
+    t = std::clamp(t, 0.0f, 1.0f);
     const Vec3 off = ac - ab * t;
     g.camera_inside = off.len_sq() < r * r;
   }
@@ -643,8 +640,8 @@ void polytope(const Found& f, std::span<const u8> shape, std::span<const Vec3> l
     // The points' box in the shape's own axes.
     Vec3 lo = local[0], hi = local[0];
     for (const Vec3& l : local) {
-      lo = {l.x < lo.x ? l.x : lo.x, l.y < lo.y ? l.y : lo.y, l.z < lo.z ? l.z : lo.z};
-      hi = {l.x > hi.x ? l.x : hi.x, l.y > hi.y ? l.y : hi.y, l.z > hi.z ? l.z : hi.z};
+      lo = {std::min(lo.x, l.x), std::min(lo.y, l.y), std::min(lo.z, l.z)};
+      hi = {std::max(hi.x, l.x), std::max(hi.y, l.y), std::max(hi.z, l.z)};
     }
     std::array<Vec3, 8> c{};
     for (int i = 0; i < 8; ++i)
@@ -787,8 +784,8 @@ void guards(const game::GameEnv& env, const HitViewFeature& f, Vec3 link_pos, up
     return;
   static std::array<game::ActorNear, kGuardMaxActors> near{};
   const usize n = game::actors_near(kRange, near);
-  for (usize i = 0; i < n; ++i) {
-    const uptr a = near[i].ptr;
+  for (const game::ActorNear& one : std::span(near).first(n)) {
+    const uptr a = one.ptr;
     if (a == link || !running(env, a) || !guard_held(env, a))
       continue;
     const auto fx = env.read_opt<f32>(a + kActorRot + 2 * 4);
@@ -798,7 +795,7 @@ void guards(const game::GameEnv& env, const HitViewFeature& f, Vec3 link_pos, up
     const f32 len = fast_sqrtf(*fx * *fx + *fz * *fz);
     if (!(len > 1e-3f))
       continue;
-    guard_shape({near[i].pos.x, near[i].pos.y + kGuardHeightEnemy, near[i].pos.z}, *fx / len,
+    guard_shape({one.pos.x, one.pos.y + kGuardHeightEnemy, one.pos.z}, *fx / len,
                 *fz / len, kGuardEnemyDeg);
   }
 }
@@ -966,8 +963,11 @@ namespace {
 // The bodies found this frame onto `out`, then the summary to the log.
 void draw_found(const game::GameEnv& env, HitViewFeature& hv, const render::BudgetedOverlay& out) noexcept {
   g.out = out;
-  for (usize i = 0; i < g.found.size() && !g.out.lines_full(); ++i)
-    draw(env, hv, g.found[i]);
+  for (const Found& f : g.found) {
+    if (g.out.lines_full())
+      break;
+    draw(env, hv, f);
+  }
   if (hv.shown && hv.guard)
     guards(env, hv, g.link_pos, game::link_actor());
   report(env, g.out.lines(), g.out.faces());
@@ -1176,8 +1176,9 @@ static usize list_found(StringSink& out) noexcept {
   if (!env)
     return 0;
   usize n = 0;
-  for (usize i = 0; i < g.found.size() && list_room(out, kFoundLineRoom); ++i) {
-    const Found& f = g.found[i];
+  for (const Found& f : g.found) {
+    if (!list_room(out, kFoundLineRoom))
+      break;
     const uptr owner = rd_ptr(env, f.body, kBodyOwner);
     const uptr lo = rd_ptr(env, owner, kOwnerLayer), al = rd_ptr(env, owner, kOwnerActor);
     const uptr actor = al ? rd_ptr(env, al, 8) : 0;
@@ -1209,15 +1210,15 @@ bool HitViewFeature::remote_hitparts(std::string_view args, StringSink& out) noe
                                                                      "hurt", "pickup"};
   std::array<uptr, 8> found{};
   const usize n = game::actors_named(args, found);
-  for (usize i = 0; i < n; ++i) {
-    const u8 parts = parts_of(found[i]);
+  for (const uptr actor : std::span(found).first(n)) {
+    const u8 parts = parts_of(actor);
     FixedString<96> text;
     for (usize p = 0; p < kHitParts; ++p) {
       if ((parts >> p) & 1u)
         text.cat(' ', kPartNames[p]);
     }
     app::reply_printf(out, true, "hitparts: %.*s %#lx:%s", app::pf_len(args), args.data(),
-                      static_cast<unsigned long>(found[i]), parts ? text.c_str() : " none");
+                      static_cast<unsigned long>(actor), parts ? text.c_str() : " none");
   }
   return app::reply_printf(out, n > 0, "hitparts: %d named %.*s", static_cast<int>(n),
                            app::pf_len(args), args.data());

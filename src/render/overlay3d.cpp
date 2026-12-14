@@ -82,10 +82,10 @@ bool line_on_picture(const Mat44& vp, Vec3 a, Vec3 b) noexcept {
   // Liang-Barsky against the picture, -1..1 each way.
   const f32 x0 = ca.x / ca.w, y0 = ca.y / ca.w, x1 = cb.x / cb.w, y1 = cb.y / cb.w;
   const f32 dx = x1 - x0, dy = y1 - y0;
-  const f32 p[4] = {-dx, dx, -dy, dy};
-  const f32 q[4] = {x0 + 1.0f, 1.0f - x0, y0 + 1.0f, 1.0f - y0};
+  const std::array<f32, 4> p = {-dx, dx, -dy, dy};
+  const std::array<f32, 4> q = {x0 + 1.0f, 1.0f - x0, y0 + 1.0f, 1.0f - y0};
   f32 t0 = 0.0f, t1 = 1.0f;
-  for (int i = 0; i < 4; ++i) {
+  for (usize i = 0; i < 4; ++i) {
     if (p[i] == 0.0f) {
       if (q[i] < 0.0f)
         return false;
@@ -95,13 +95,11 @@ bool line_on_picture(const Mat44& vp, Vec3 a, Vec3 b) noexcept {
     if (p[i] < 0.0f) {
       if (r > t1)
         return false;
-      if (r > t0)
-        t0 = r;
+      t0 = std::max(t0, r);
     } else {
       if (r < t0)
         return false;
-      if (r < t1)
-        t1 = r;
+      t1 = std::min(t1, r);
     }
   }
   return true;
@@ -164,25 +162,22 @@ void Overlay3D::quad(Vec3 a, Vec3 b, Vec3 /*c*/, Vec3 d, u32 rgba, bool depth_te
 }
 
 void Overlay3D::box(Vec3 lo, Vec3 hi, u32 rgba, bool depth_test, f32 width, bool xray) noexcept {
-  const Vec3 c[8] = {
+  const std::array<Vec3, 8> c = {{
       {lo.x, lo.y, lo.z}, {hi.x, lo.y, lo.z}, {hi.x, lo.y, hi.z}, {lo.x, lo.y, hi.z},
       {lo.x, hi.y, lo.z}, {hi.x, hi.y, lo.z}, {hi.x, hi.y, hi.z}, {lo.x, hi.y, hi.z},
-  };
-  constexpr int edges[12][2] = {
+  }};
+  constexpr std::array<std::array<int, 2>, 12> edges = {{
       {0, 1}, {1, 2}, {2, 3}, {3, 0},
       {4, 5}, {5, 6}, {6, 7}, {7, 4},
       {0, 4}, {1, 5}, {2, 6}, {3, 7},
-  };
-  for (const auto& e : edges)
-    line(c[e[0]], c[e[1]], rgba, depth_test, width, xray);
+  }};
+  for (const auto& [from, to] : edges)
+    line(c[from], c[to], rgba, depth_test, width, xray);
 }
 
 void Overlay3D::ring(Vec3 center, f32 radius, u32 segments, u32 rgba, bool depth_test, f32 width,
                      bool xray) noexcept {
-  if (segments < 3)
-    segments = 3;
-  if (segments > 64)
-    segments = 64;
+  segments = std::clamp(segments, 3u, 64u);
   for (u32 i = 0; i < segments; ++i) {
     const f32 a0 = (2.0f * kPi * static_cast<f32>(i)) / static_cast<f32>(segments);
     const f32 a1 = (2.0f * kPi * static_cast<f32>(i + 1)) / static_cast<f32>(segments);
@@ -245,7 +240,7 @@ std::optional<ProjectedLine> clip_and_project_line(const Mat44& vp, Vec3 a, Vec3
       .zb = cb.z * inv_b,
       .wa = ca.w,
       .wb = cb.w,
-      .near = ca.w < cb.w ? ca.w : cb.w,
+      .near = std::min(cb.w, ca.w),
   };
 }
 
@@ -262,7 +257,7 @@ std::optional<std::array<f32, 3>> on_picture(const Mat44& vp, Vec3 p) noexcept {
 }
 
 // The plane through three picture points (x, y, depth) as depth = g[0] x + g[1] y + g[2].
-std::optional<std::array<f32, 3>> plane_through(const std::array<f32, 3> (&p)[3]) noexcept {
+std::optional<std::array<f32, 3>> plane_through(const std::array<std::array<f32, 3>, 3>& p) noexcept {
   const f32 ax = p[1][0] - p[0][0], ay = p[1][1] - p[0][1], ad = p[1][2] - p[0][2];
   const f32 bx = p[2][0] - p[0][0], by = p[2][1] - p[0][1], bd = p[2][2] - p[0][2];
   const f32 det = ax * by - ay * bx;
@@ -282,8 +277,7 @@ std::optional<std::array<f32, 3>> depth_plane(const Mat44& vp, Vec3 o, Vec3 u, V
   const auto c = on_picture(vp, o + v);
   if (!a || !b || !c)
     return std::nullopt;
-  const std::array<f32, 3> pts[3] = {*a, *b, *c};
-  return plane_through(pts);
+  return plane_through({*a, *b, *c});
 }
 
 }  // namespace
@@ -311,10 +305,10 @@ std::optional<OverlayLinkBox> link_box_on_picture(const Mat44& vp, Vec3 feet, f3
                                    feet.z + sr * right->z + sa * ahead->z});
     if (!p)
       return std::nullopt;
-    box.x0 = (*p)[0] < box.x0 ? (*p)[0] : box.x0;
-    box.x1 = (*p)[0] > box.x1 ? (*p)[0] : box.x1;
-    box.y0 = (*p)[1] < box.y0 ? (*p)[1] : box.y0;
-    box.y1 = (*p)[1] > box.y1 ? (*p)[1] : box.y1;
+    box.x0 = std::min(box.x0, (*p)[0]);
+    box.x1 = std::max(box.x1, (*p)[0]);
+    box.y0 = std::min(box.y0, (*p)[1]);
+    box.y1 = std::max(box.y1, (*p)[1]);
   }
   box.x0 = std::clamp(box.x0, 0.0f, 1.0f);
   box.y0 = std::clamp(box.y0, 0.0f, 1.0f);

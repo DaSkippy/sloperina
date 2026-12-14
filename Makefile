@@ -3,13 +3,18 @@
 #   make            build bin/subsdk9 and one bin/<build id>.ips per supported game
 #   make patches    build only the IPS patches (host mkips)
 #   make test       syntax-check Switch-only units on host, then compile and run host unit tests
+#   make test-asan  the host unit tests again, built with AddressSanitizer and UndefinedBehaviorSanitizer
 #   make dist       stage install trees in dist/ (atmosphere/, lichii/, exefs/, console/)
+#   make nativepreview  draw sample panels on the PC into obj/host/nativepreview.ppm
 #   make clean
 #
-# Needs devkitA64 (DEVKITPRO set) and a host C++23 compiler, or ./docker-make.
+# Needs devkitA64 (DEVKITPRO set) and a host C++23 compiler (GCC 13 or newer for the tests), or ./docker-make.
 
+# "<VERSION> (<git describe>)", or "<VERSION>" alone on its own tag v<VERSION> (as ./docker-make makes it).
 ifeq ($(origin PACKAGE_VERSION), undefined)
-PACKAGE_VERSION      := $(shell cat VERSION 2>/dev/null || echo 0) ($(shell git describe --tags --always --dirty 2>/dev/null || echo unknown))
+VERSION_NUMBER       := $(shell cat VERSION 2>/dev/null || echo 0)
+VERSION_DESCRIBE     := $(shell git describe --tags --always --dirty 2>/dev/null || echo unknown)
+PACKAGE_VERSION      := $(if $(filter v$(VERSION_NUMBER),$(VERSION_DESCRIBE)),$(VERSION_NUMBER),$(VERSION_NUMBER) ($(VERSION_DESCRIBE)))
 endif
 DEVKITPRO            ?= /opt/devkitpro
 TOOLS                 = $(DEVKITPRO)/devkitA64/bin/aarch64-none-elf-
@@ -41,8 +46,7 @@ COMMON_FLAGS          = -O2 $(DEBUG_INFO) -Wall -Wextra -Wno-unused-parameter $(
                         -fno-math-errno -fvisibility=hidden -ffunction-sections -fdata-sections \
                         -fno-asynchronous-unwind-tables -fno-unwind-tables \
                         -fno-stack-protector -fno-plt -fno-common \
-                        -I$(SRCDIR) -I$(OBJDIR) \
-                        -DPACKAGE_VERSION='"$(PACKAGE_VERSION)"' $(addprefix -D,$(OPTIONS))
+                        -I$(SRCDIR) -I$(OBJDIR) $(addprefix -D,$(OPTIONS))
 CFLAGS                = -std=gnu11 -MMD -MP $(COMMON_FLAGS)
 CXXFLAGS              = -std=c++23 -MMD -MP $(COMMON_FLAGS) \
                         -fno-exceptions -fno-rtti -fno-threadsafe-statics -fno-use-cxa-atexit
@@ -53,7 +57,14 @@ LDFLAGS               = -shared -nostdlib -nostartfiles -T $(LDSCRIPT) \
                         -Wl,-init=ootgz_module_init -Wl,--exclude-libs=ALL
 LDLIBS                = -lgcc
 
-HOST_CXXFLAGS         = -std=c++23 -O2 -MMD -MP -fno-math-errno -Wall -Wextra -Werror -Wno-unused-parameter -I$(SRCDIR)
+# -ffp-contract=off: a*b+c stays two roundings at every -O level and on every host (GCC fuses it into one fma
+# on aarch64 at -O2 only), so the suites' hashes of drawn geometry are the same under test-asan's -O1 and on x86.
+HOST_FPFLAGS          = -ffp-contract=off
+HOST_CXXFLAGS         = -std=c++23 -O2 -MMD -MP -fno-math-errno $(HOST_FPFLAGS) -Wall -Wextra -Werror -Wno-unused-parameter -I$(SRCDIR)
+# Host unit tests: their objects live under HOST_OBJDIR, built with HOST_SANFLAGS added (test-asan sets both).
+HOST_OBJDIR          ?= $(OBJDIR)
+HOST_SANFLAGS        ?=
+HOST_TEST_CXXFLAGS    = $(HOST_CXXFLAGS) $(HOST_SANFLAGS)
 
 NSO_DIRS              = platform game render app features
 CXXSRC                = $(foreach d,$(NSO_DIRS),$(wildcard $(SRCDIR)/$(d)/*.cpp) $(wildcard $(SRCDIR)/$(d)/*/*.cpp))
@@ -66,19 +77,27 @@ OBJS                  = $(patsubst $(SRCDIR)/%.S,$(OBJDIR)/%.o,$(SSRC)) \
 
 PATCHES               = $(addprefix $(BINDIR)/,$(addsuffix .ips,$(BUILD_IDS)))
 TEST_SRCS             = $(wildcard $(TESTDIR)/test_*.cpp)
-TEST_BINS             = $(patsubst $(TESTDIR)/%.cpp,$(OBJDIR)/tests/%,$(TEST_SRCS))
+TEST_BINS             = $(patsubst $(TESTDIR)/%.cpp,$(HOST_OBJDIR)/tests/%,$(TEST_SRCS))
 
 all: $(BINDIR)/$(SUBSDK) $(PATCHES)
 
 patches: $(PATCHES)
 
-$(OBJDIR)/build_info.hpp: VERSION FORCE
+# Each is rewritten only when its text changes, so a unit is rebuilt only when what it includes changed: a new
+# PACKAGE_VERSION rebuilds the units that include build_version.hpp (core/version.hpp), not the whole tree.
+$(OBJDIR)/build_version.hpp: VERSION FORCE
+	@mkdir -p $(@D)
+	@{ printf '#pragma once\n'; \
+	  printf 'inline constexpr const char kBuildVersion[] = "%s";\n' "$(PACKAGE_VERSION)"; } > $@.tmp
+	@cmp -s $@.tmp $@ || mv $@.tmp $@; rm -f $@.tmp
+
+$(OBJDIR)/build_info.hpp: FORCE | $(OBJDIR)/build_version.hpp
 	@mkdir -p $(@D)
 	@d=$$(LC_ALL=C date +%-d); \
 	case $$d in 11|12|13) o=th;; *1) o=st;; *2) o=nd;; *3) o=rd;; *) o=th;; esac; \
 	{ printf '#pragma once\n'; \
-	  printf 'inline constexpr const char* kBuildWhen = "%s%s %s";\n' "$$d" "$$o" "$$(LC_ALL=C date +'%B, %Y')"; \
-	  printf 'inline constexpr const char* kBuildVersion = "%s";\n' "$(PACKAGE_VERSION)"; } > $@.tmp
+	  printf '#include "core/version.hpp"\n'; \
+	  printf 'inline constexpr const char* kBuildWhen = "%s%s %s";\n' "$$d" "$$o" "$$(LC_ALL=C date +'%B, %Y')"; } > $@.tmp
 	@cmp -s $@.tmp $@ || mv $@.tmp $@; rm -f $@.tmp
 FORCE:
 
@@ -123,9 +142,16 @@ $(OBJDIR)/host/mkips: $(HOSTDIR)/mkips.cpp
 $(PATCHES): $(OBJDIR)/host/mkips | $(BINDIR)
 	$(OBJDIR)/host/mkips $@
 
-$(OBJDIR)/host/nativepreview: $(HOSTDIR)/nativepreview.cpp $(HOSTDIR)/native_ui.cpp $(SRCDIR)/render/cpu_ui.cpp
+# The PC preview: a unit at a time, so each has its own dependency file.
+NATIVEPREVIEW_SRCS    = $(HOSTDIR)/nativepreview.cpp $(HOSTDIR)/native_ui.cpp $(SRCDIR)/render/cpu_ui.cpp
+NATIVEPREVIEW_OBJS    = $(patsubst %.cpp,$(OBJDIR)/host/preview/%.o,$(NATIVEPREVIEW_SRCS))
+
+$(OBJDIR)/host/preview/%.o: %.cpp
 	@mkdir -p $(@D)
-	$(HOSTCXX) $(HOST_CXXFLAGS) -o $@ $(HOSTDIR)/nativepreview.cpp $(HOSTDIR)/native_ui.cpp $(SRCDIR)/render/cpu_ui.cpp
+	$(HOSTCXX) $(HOST_CXXFLAGS) -c $< -o $@
+
+$(OBJDIR)/host/nativepreview: $(NATIVEPREVIEW_OBJS)
+	$(HOSTCXX) $(HOST_CXXFLAGS) -o $@ $^
 
 nativepreview: $(OBJDIR)/host/nativepreview
 	$(OBJDIR)/host/nativepreview $(OBJDIR)/host/nativepreview.ppm
@@ -143,29 +169,37 @@ NSO_ONLY_SRCS         = $(addprefix $(SRCDIR)/, \
                         render/gpu/gpu_menu.cpp render/gpu/gpu_overlay3d.cpp \
                         render/gpu/gpu_shapes.cpp \
                         app/runtime.cpp)
-HOST_LIB_SRCS         = $(filter-out $(NSO_ONLY_SRCS),$(CXXSRC)) $(HOSTDIR)/native_ui.cpp $(TESTDIR)/fakes/host_stubs.cpp
+HOST_LIB_SRCS         = $(filter-out $(NSO_ONLY_SRCS),$(CXXSRC)) $(HOSTDIR)/native_ui.cpp \
+                        $(wildcard $(TESTDIR)/fakes/*.cpp)
 HOST_GEN_SRCS         = $(wildcard $(SRCDIR)/game/generated/*.c)
-HOST_LIB_OBJS         = $(patsubst %.cpp,$(OBJDIR)/host_lib/%.o,$(HOST_LIB_SRCS)) \
-                        $(patsubst %.c,$(OBJDIR)/host_lib/%.o,$(HOST_GEN_SRCS))
-HOST_LIB_ARCHIVE      = $(OBJDIR)/host_lib/libhost.a
-.SECONDARY: $(HOST_LIB_OBJS)
+HOST_LIB_OBJS         = $(patsubst %.cpp,$(HOST_OBJDIR)/host_lib/%.o,$(HOST_LIB_SRCS)) \
+                        $(patsubst %.c,$(HOST_OBJDIR)/host_lib/%.o,$(HOST_GEN_SRCS))
+HOST_LIB_ARCHIVE      = $(HOST_OBJDIR)/host_lib/libhost.a
+# Switch-only units whose logic a suite tests on the host against fakes of what they call (the SDK,
+# the IPC transport, the GOT): built like the host library, linked only into the suite named here.
+HOST_SEAM_OBJS        = $(HOST_OBJDIR)/host_lib/$(SRCDIR)/platform/fs.o \
+                        $(HOST_OBJDIR)/host_lib/$(SRCDIR)/render/gpu/gpu_menu.o
+$(HOST_OBJDIR)/tests/test_fs_adapter: $(HOST_OBJDIR)/host_lib/$(SRCDIR)/platform/fs.o
+$(HOST_OBJDIR)/tests/test_gpu_menu: $(HOST_OBJDIR)/host_lib/$(SRCDIR)/render/gpu/gpu_menu.o
+.SECONDARY: $(HOST_LIB_OBJS) $(HOST_SEAM_OBJS)
 
-$(OBJDIR)/host_lib/%.o: %.c
+$(HOST_OBJDIR)/host_lib/%.o: %.c
 	@mkdir -p $(@D)
-	$(HOSTCC) -std=gnu11 -O2 -MMD -MP -Wall -Wextra -Wno-unused-parameter -I$(SRCDIR) -c $< -o $@
+	$(HOSTCC) -std=gnu11 -O2 -MMD -MP $(HOST_FPFLAGS) -Wall -Wextra -Wno-unused-parameter $(HOST_SANFLAGS) -I$(SRCDIR) -c $< -o $@
 
-$(OBJDIR)/host_lib/%.o: %.cpp
+$(HOST_OBJDIR)/host_lib/%.o: %.cpp
 	@mkdir -p $(@D)
-	$(HOSTCXX) $(HOST_CXXFLAGS) -I$(TESTDIR) -c $< -o $@
+	$(HOSTCXX) $(HOST_TEST_CXXFLAGS) -I$(TESTDIR) -c $< -o $@
 
 $(HOST_LIB_ARCHIVE): $(HOST_LIB_OBJS)
 	@mkdir -p $(@D)
 	@rm -f $@
 	ar rcs $@ $^
 
-$(OBJDIR)/tests/%: $(TESTDIR)/%.cpp $(HOST_LIB_ARCHIVE)
+# A suite's own seam objects (prerequisites above) come before the library, so they take precedence.
+$(HOST_OBJDIR)/tests/%: $(TESTDIR)/%.cpp $(HOST_LIB_ARCHIVE)
 	@mkdir -p $(@D)
-	$(HOSTCXX) $(HOST_CXXFLAGS) -I$(TESTDIR) -o $@ $< $(HOST_LIB_ARCHIVE)
+	$(HOSTCXX) $(HOST_TEST_CXXFLAGS) -I$(TESTDIR) -o $@ $< $(filter $(HOST_SEAM_OBJS),$^) $(HOST_LIB_ARCHIVE)
 
 # Syntax-check Switch-only units on host so `make test` still catches broken includes/signatures.
 NSO_SYNTAX_STAMPS     = $(patsubst $(SRCDIR)/%.cpp,$(OBJDIR)/host_syntax/%.ok,$(NSO_ONLY_SRCS))
@@ -189,8 +223,31 @@ check-layers:
 	if [ -n "$$hits" ]; then echo "layer violation (core -> non-core):"; echo "$$hits"; fail=1; fi; \
 	exit $$fail
 
-test: check-layers $(NSO_SYNTAX_STAMPS) $(TEST_BINS)
+# lang/template.json is what tools/lang_template.py makes of the sources: a menu text added, changed or
+# removed without regenerating it fails here.
+check-lang:
+	@mkdir -p $(OBJDIR)/lang
+	@python3 tools/lang_template.py $(OBJDIR)/lang/template.json >/dev/null
+	@cmp -s $(OBJDIR)/lang/template.json lang/template.json || { \
+	  echo "lang/template.json differs from what the sources make: run python3 tools/lang_template.py"; \
+	  diff lang/template.json $(OBJDIR)/lang/template.json | head -40; exit 1; }
+
+test: check-layers check-lang $(NSO_SYNTAX_STAMPS) test-run
+
+# Builds and runs every suite (TEST_BINS), stopping at the first that fails.
+test-run: $(TEST_BINS)
 	@for t in $(TEST_BINS); do echo "=== $$t ==="; $$t || exit 1; done
+
+# The suites built in their own object tree with AddressSanitizer and UndefinedBehaviorSanitizer; any
+# finding stops the suite with an error. GCC's null, nonnull-attribute and returns-nonnull-attribute
+# checks make a global's address non-constant (builds.hpp's static_asserts fail), so they are left out;
+# ASan still stops on a null access. float-cast-overflow (not part of GCC's "undefined") catches a float
+# converted to an integer type that can't hold it, which gives different results on aarch64 and x86-64.
+ASAN_FLAGS            = -O1 -g -fno-omit-frame-pointer -fsanitize=address,undefined,float-cast-overflow \
+                        -fno-sanitize=null,nonnull-attribute,returns-nonnull-attribute -fno-sanitize-recover=all
+test-asan:
+	@ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=print_stacktrace=1 \
+	  $(MAKE) --no-print-directory test-run HOST_OBJDIR=$(OBJDIR)/asan HOST_SANFLAGS="$(ASAN_FLAGS)"
 
 $(OBJDIR) $(BINDIR):
 	mkdir -p $@
@@ -212,7 +269,7 @@ dist: all
 clean:
 	rm -rf $(OBJDIR) $(BINDIR) $(DISTDIR)
 
-.PHONY: all patches test syntax-check check-layers nativepreview dist clean FORCE
+.PHONY: all patches test test-run test-asan syntax-check check-layers check-lang nativepreview dist clean FORCE
 
--include $(OBJS:.o=.d) $(HOST_LIB_OBJS:.o=.d) $(TEST_BINS:=.d) $(NSO_SYNTAX_STAMPS:.ok=.d) \
-         $(OBJDIR)/host/mkips.d $(OBJDIR)/host/nativepreview.d
+-include $(OBJS:.o=.d) $(HOST_LIB_OBJS:.o=.d) $(HOST_SEAM_OBJS:.o=.d) $(TEST_BINS:=.d) $(NSO_SYNTAX_STAMPS:.ok=.d) \
+         $(OBJDIR)/host/mkips.d $(NATIVEPREVIEW_OBJS:.o=.d)

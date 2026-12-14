@@ -241,10 +241,10 @@ uptr find_again(u64 id, std::string_view pack) noexcept {
     return 0;
   std::array<game::ActorNear, 16> near{};
   const usize n = game::actors_near(15.0f, near);
-  for (usize i = 0; i < n; ++i) {
+  for (const game::ActorNear& a : std::span(near).first(n)) {
     FixedString<64> p{};
-    if (game::actor_pack_name(near[i].ptr, p) && p.view() == pack)
-      return near[i].ptr;
+    if (game::actor_pack_name(a.ptr, p) && p.view() == pack)
+      return a.ptr;
   }
   return 0;
 }

@@ -13,6 +13,7 @@
 
 #include "core/hash.hpp"
 #include "fakes/fake_fs.hpp"
+#include "fakes/fake_svc.hpp"
 #include "features/saves/memfile.hpp"
 #include "features/saves/memfile_actors.hpp"
 #include "game/builds.hpp"
@@ -20,6 +21,7 @@
 #include "game/gamedata.hpp"
 #include "game/generated/memfilefields.h"
 #include "game/patch_abi.hpp"
+#include "game/phive.hpp"
 #include "platform/memory.hpp"
 #include "render/cpu_ui.hpp"
 
@@ -1136,12 +1138,44 @@ void test_camera_ai_chain() {
     }
   }
 
-  // Corrupted back-pointers find nothing (the scan isn't available on the host).
+  // Corrupted back-pointers: the AI chain finds nothing, and with no memory region known for the
+  // camera component there is nothing to scan.
   const uptr wrong = 0x1234;
   put<uptr>(unit_ok_mem + 0x08, wrong);
   MemfileSlot probe{};
   memfile_camera_take(probe);
   assert(probe.camera_actions == 0);
+
+  // The fallback: a bounded scan of the component's own writable region finds an action node there (its
+  // vtable in main, +0x20 pointing at the camera state); one with a vtable outside main is not one.
+  {
+    auto& svc = test::fake_svc();
+    svc.reset();
+    svc.add_region(&cam_region, sizeof cam_region, static_cast<u32>(platform::MemPerm::ReadWrite));
+    u8* scan = cam_region.scan_node;
+    put<uptr>(scan, g_main + 0x20000);
+    put<u16>(scan + 0x1C, 33);
+    put<uptr>(scan + 0x20, reinterpret_cast<uptr>(cam_comp_mem) + CAMERA_STATE);
+    for (const auto& r : kActionRanges)
+      for (u32 o = r[0]; o < r[1]; o += 4)
+        put<f32>(scan + o, 300.0f + static_cast<f32>(o));
+    MemfileSlot scanned{};
+    memfile_camera_take(scanned);
+    assert(scanned.camera_actions == 1 && scanned.action_node_idx[0] == 33);
+    for (const auto& r : kActionRanges)
+      for (u32 o = r[0]; o < r[1]; o += 4)
+        put<f32>(scan + o, -1.0f);
+    memfile_camera_put_actions(scanned, true);
+    for (const auto& r : kActionRanges)
+      for (u32 o = r[0]; o < r[1]; o += 4)
+        assert(get<f32>(scan + o) == 300.0f + static_cast<f32>(o));
+    put<uptr>(scan, 0x1000);  // not a vtable in main
+    MemfileSlot not_node{};
+    memfile_camera_take(not_node);
+    assert(not_node.camera_actions == 0);
+    std::memset(scan, 0, kActionBytes);
+    svc.reset();
+  }
   put_ptr(unit_ok_mem + 0x08, ctrl_ok_mem);
   memfile_camera_take(probe);
   assert(probe.camera_actions == 2);
@@ -1154,7 +1188,7 @@ void test_camera_ai_chain() {
   MemfileSlot none{};
   memfile_camera_take(none);
   assert(!none.have_camera && !none.have_component && none.camera_actions == 0);
-  std::puts("PASS: camera AI node traversal, node-idx match, plain-float copies, and safety");
+  std::puts("PASS: camera AI node traversal, node-idx match, scan fallback, plain-float copies, and safety");
 }
 
 // --- Test 8: Main.module and WarpMgr through the scene's components (in a fast load) --------------
@@ -1302,6 +1336,41 @@ void test_savepos_fall_void_ring() {
   g_mem.add(player_comp, sizeof player_comp);
   g_mem.add(base_comp, sizeof base_comp);
   g_mem.add(probe_comp, sizeof probe_comp);
+  // Link's character controller (+0x50 -> +0x20 -> +0x10 -> +0x08: the property, +0x20: its body),
+  // its velocity at body +0xE0, set through the game's setter.
+  alignas(16) static u8 cct_phys[0x40], cct_p1[0x40], cct_p2[0x40], cct_prop[0x80], cct_body[0x320], cct_lists[0x80];
+  std::memset(cct_phys, 0, sizeof cct_phys);
+  std::memset(cct_p1, 0, sizeof cct_p1);
+  std::memset(cct_p2, 0, sizeof cct_p2);
+  std::memset(cct_prop, 0, sizeof cct_prop);
+  std::memset(cct_body, 0, sizeof cct_body);
+  std::memset(cct_lists, 0, sizeof cct_lists);
+  put_ptr(link_comps + 0x50, cct_phys);
+  put_ptr(cct_phys + 0x20, cct_p1);
+  put_ptr(cct_p1 + 0x10, cct_p2);
+  put_ptr(cct_p2 + 0x08, cct_prop);
+  put<uptr>(cct_prop, g_main + g_build.vt_cct_property);
+  put_ptr(cct_prop + 0x20, cct_body);
+  put_ptr(cct_prop + 0x58, cct_lists);
+  put<uptr>(cct_body, g_main + g_build.vt_cct_body);
+  for (const auto& [p, n] : std::initializer_list<std::pair<const void*, usize>>{
+           {cct_phys, sizeof cct_phys}, {cct_p1, sizeof cct_p1}, {cct_p2, sizeof cct_p2},
+           {cct_prop, sizeof cct_prop}, {cct_body, sizeof cct_body}, {cct_lists, sizeof cct_lists}})
+    g_mem.add(p, n);
+  static u8* s_cct_body = nullptr;
+  static int s_set_vel_calls = 0;
+  s_cct_body = cct_body;
+  s_set_vel_calls = 0;
+  static const game::CctTestHooks kCctHooks{
+      .set_velocity = [](uptr body, const Vec3* v) noexcept {
+        assert(body == reinterpret_cast<uptr>(s_cct_body));
+        ++s_set_vel_calls;
+        std::memcpy(s_cct_body + 0xE0, v, sizeof(Vec3));
+      },
+  };
+  game::cct_set_test_hooks(&kCctHooks);
+  const Vec3 saved_vel{4.5f, -12.25f, 6.75f};
+  std::memcpy(cct_body + 0xE0, &saved_vel, sizeof saved_vel);
 
   // AutoSaveMgr at scene component 12.
   alignas(16) static u8 smgr[0x200], scene[0x80], scomps[24 * 8], autosave[0x200];
@@ -1352,6 +1421,7 @@ void test_savepos_fall_void_ring() {
   assert(phase() == kIdle && s0.have_fall && s0.have_savepos && s0.have_restart && s0.have_void_ring);
   assert(s0.have_nayru && s0.nayru_left == 300.0f && s0.nayru_total == 1200.0f);
   assert(s0.void_ring_hit == 1 && s0.void_ring_phase == 7 && s0.void_ring_face == 3);
+  assert(s0.have_vel && s0.vel.x == 4.5f && s0.vel.y == -12.25f && s0.vel.z == 6.75f);
 
   // Round trip through a .szm into slot 1.
   test::FakeFileSystem fs;
@@ -1360,6 +1430,8 @@ void test_savepos_fall_void_ring() {
   const auto& s1 = mf().slot(1);
   assert(s1.have_fall && s1.have_savepos && s1.have_restart && s1.have_void_ring && s1.nayru_left == 300.0f);
   assert(s1.fall[2] == 2.75f && s1.savepos_a[0] == 0xA1 && s1.void_ring_point[0] == 14.0f);
+  assert(s1.have_vel && s1.vel.y == -12.25f);
+  std::memset(cct_body + 0xE0, 0, sizeof(Vec3));  // Link stands still
 
   put<f32>(player_comp + 0x18E8, 0.0f);
   put<f32>(player_comp + 0x190C, 0.0f);
@@ -1383,6 +1455,9 @@ void test_savepos_fall_void_ring() {
   assert(get<f32>(player_comp + 0x18E8) == 2.75f && get<f32>(player_comp + 0x190C) == 10.0f);
   assert(get<f32>(base_comp + 0x1898) == 15.0f);
   assert(player_comp[0x18A4] == 0x5A && autosave[0x198] == 0xA1 && autosave[0x178] == 0xB2);
+  // His velocity set back once, through the setter.
+  assert(s_set_vel_calls == 1 && get<f32>(cct_body + 0xE0) == 4.5f && get<f32>(cct_body + 0xE4) == -12.25f &&
+         get<f32>(cct_body + 0xE8) == 6.75f);
   // Nayru's Love back on with its time, its mark -1.
   assert(get<f32>(player_comp + 0x1634) == 300.0f && get<f32>(player_comp + 0x1638) == 1200.0f &&
          get<f32>(player_comp + 0x163C) == -1.0f);
@@ -1405,7 +1480,8 @@ void test_savepos_fall_void_ring() {
          get<u32>(probe_comp + 0x115C) == 0x7F7FFFFFu && get<u32>(probe_comp + 0x1160) == 0);
   assert(get<u32>(player_comp + 0x13D0) == 0);
   put_ptr(link_mem + 0x270, nullptr);
-  std::puts("PASS: fall/JS height, AutoSaveMgr SavePos, restart point, Nayru's Love, void fence + .szm");
+  game::cct_set_test_hooks(nullptr);
+  std::puts("PASS: Link's velocity, fall/JS height, AutoSaveMgr SavePos, restart point, Nayru's Love, void fence + .szm");
 }
 
 // --- Test 13: RNG through its holder, Timer/Minigame resync, loading during a cutscene ------------

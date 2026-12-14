@@ -14,6 +14,7 @@
 #include "platform/memory.hpp"
 #include "platform/svc.hpp"
 #include "platform/time.hpp"
+#include "render/cpu_overlay.hpp"
 #include "render/cpu_ui.hpp"
 #include "render/gpu/ui_text.hpp"
 #include "render/gpu_ui.hpp"
@@ -68,6 +69,9 @@ struct NvnFns {
   void (*pool_finalize)(NvnMemoryPool*) = nullptr;
   void (*pool_invalidate)(const NvnMemoryPool*, isize, usize) = nullptr;
   void (*cmd_copy_stride)(NvnCommandBuffer*, isize) = nullptr;
+  void (*cmd_targets)(NvnCommandBuffer*, int, NvnTexture* const*, const void* const*, const NvnTexture*,
+                      const void*) = nullptr;
+  usize (*cmd_free)(const NvnCommandBuffer*) = nullptr;
 };
 
 // A slot's command memory, and the CPU panels' pixels, taken the first time they're drawn on the
@@ -107,6 +111,7 @@ constinit int g_swapchain_format = 0;
 constinit bool g_warned_format = false;
 constinit bool g_on_screen = false;
 constinit bool g_pixels_held = false;
+constinit bool g_origin_lower_left = false;  // scissor rectangles count from the bottom
 constinit u64 g_slot_waiting_since = 0;
 constinit NvnRect g_logged_area{};
 constinit std::atomic<u32> g_presents{0};
@@ -133,12 +138,18 @@ struct BindRun {
 };
 constexpr usize kRunCmds = 32;
 constexpr usize kRunHist = 16;
-constinit std::array<BindRun, kRunCmds> g_runs{};
-constinit usize g_n_runs = 0;
+constinit FixedVec<BindRun, kRunCmds> g_runs{};
 constinit u32 g_runs_frame = 0;
 constinit std::array<u32, kRunHist> g_run_hist{};
 constinit std::atomic<const NvnTexture*> g_hud_picture{nullptr};
 constinit std::atomic<bool> g_runs_lock{false};
+
+// rtbinds' history of the last 64 presents: those whose overlay was drawn at present time (every one
+// but the held presents', which aren't counted; the world's overlays are never called into the game's
+// own frames, so its calls and ready rows stay 0).
+constexpr usize kPresentHist = 64;
+constinit std::array<bool, kPresentHist> g_present_hist{};
+constinit bool g_presenting_held = false;
 
 constinit std::atomic<uptr> g_hud_test_target{0};
 constinit std::atomic<uptr> g_hud_test_cmd{0};
@@ -165,28 +176,25 @@ void after_set_rt(NvnCommandBuffer* cmd, const NvnTexture* target) noexcept {
   const u32 presents = g_presents.load(std::memory_order_relaxed);
   runs_lock();
   if (g_runs_frame != presents) {
-    for (usize i = 0; i < g_n_runs; ++i)
-      g_runs[i].k = 0;
+    for (BindRun& run : g_runs)
+      run.k = 0;
     g_runs_frame = presents;
   }
-  usize i = 0;
-  while (i < g_n_runs && g_runs[i].cmd != cmd_addr)
-    ++i;
-  if (i == g_n_runs) {
-    if (g_n_runs == kRunCmds) {
-      runs_unlock();
-      return;
-    }
-    g_runs[g_n_runs++] = BindRun{cmd_addr, nullptr, 0, 0};
+  BindRun* found = g_runs.find([&](const BindRun& run) noexcept { return run.cmd == cmd_addr; });
+  if (!found)
+    found = g_runs.emplace_back(BindRun{cmd_addr, nullptr, 0, 0});
+  if (!found) {
+    runs_unlock();
+    return;
   }
-  BindRun& r = g_runs[i];
+  BindRun& r = *found;
   const NvnTexture* before = r.last;
   r.last = target;
   if (is_swapchain(target) && before && !is_swapchain(before))
     g_hud_picture.store(before, std::memory_order_relaxed);
   const bool hud = target && target == g_hud_picture.load(std::memory_order_relaxed);
   if (r.run && !(hud && before == target))
-    ++g_run_hist[static_cast<usize>(r.run) < kRunHist - 1 ? static_cast<usize>(r.run) : kRunHist - 1];
+    ++g_run_hist[std::min(static_cast<usize>(r.run), kRunHist - 1)];
   r.run = hud ? (before == target ? r.run + 1 : 1) : 0;
   const uptr test_target = g_hud_test_target.load(std::memory_order_relaxed);
   const int k = test_target && target_addr == test_target ? ++r.k : 0;
@@ -196,10 +204,10 @@ void after_set_rt(NvnCommandBuffer* cmd, const NvnTexture* target) noexcept {
   const uptr test_cmd = g_hud_test_cmd.load(std::memory_order_relaxed);
   if (k && k == bind && (!test_cmd || test_cmd == cmd_addr) && g_fn.cmd_clear_color &&
       g_fn.cmd_scissor && g_fn.tex_width && g_fn.tex_height) {
-    static constexpr f32 kMagenta[4] = {1.0f, 0.0f, 1.0f, 1.0f};
+    static constexpr std::array<f32, 4> kMagenta = {1.0f, 0.0f, 1.0f, 1.0f};
     const int w = g_fn.tex_width(target), h = g_fn.tex_height(target);
     g_fn.cmd_scissor(cmd, 0, 0, w / 2, h / 2);
-    g_fn.cmd_clear_color(cmd, 0, kMagenta, 0xF);
+    g_fn.cmd_clear_color(cmd, 0, kMagenta.data(), 0xF);
     g_fn.cmd_scissor(cmd, 0, 0, w, h);
   }
 }
@@ -271,6 +279,8 @@ bool load_nvn_procs() noexcept {
   load_opt(g_fn.pool_finalize, "nvnMemoryPoolFinalize");
   load_opt(g_fn.pool_invalidate, "nvnMemoryPoolInvalidateMappedRange");
   load_opt(g_fn.cmd_copy_stride, "nvnCommandBufferSetCopyRowStride");
+  load_opt(g_fn.cmd_targets, "nvnCommandBufferSetRenderTargets");
+  load_opt(g_fn.cmd_free, "nvnCommandBufferGetCommandMemoryFree");
   return ok;
 }
 
@@ -319,8 +329,9 @@ bool init_render_slots() noexcept {
   g_ready = true;
   using OriginFn = int (*)(const NvnDevice*);
   const auto origin = reinterpret_cast<OriginFn>(g_real_getproc(g_device, "nvnDeviceGetWindowOriginMode"));
+  g_origin_lower_left = origin && origin(g_device) == 0;
   platform::log_printf("on-screen drawing ready (scale %d, origin %s)", gz_auto_scale(g_fn.tex_height(first)),
-                       origin && origin(g_device) == 0 ? "lower left" : "upper left");
+                       g_origin_lower_left ? "lower left" : "upper left");
   return true;
 }
 
@@ -418,6 +429,56 @@ NvnRect visible_area(const NvnWindow* window, i32 tw, i32 th) noexcept {
   return crop;
 }
 
+// gz's menu scale in 16ths: the size chosen, else the screen's, at most what the start-up's allows.
+i32 gz_menu_scale_units(const CpuUiFrame& frame, i32 area_h) noexcept {
+  const i32 most = gz_auto_scale(g_fn.tex_height(g_swapchain[0])) * kScaleOne;
+  const i32 chosen = frame.scale_units >= kScaleOne ? frame.scale_units : gz_auto_scale(area_h) * kScaleOne;
+  return std::min(chosen, most);
+}
+
+// --- the world overlays without the GPU UI: cleared rectangles ------------------------------------
+constexpr int kClearAllChannels = 0xF;  // nvnCommandBufferClearColor's mask: R, G, B and A
+constexpr int kScissorAll = 65535;      // a scissor size that covers any texture
+constexpr usize kCmdCheckEvery = 64;    // rectangles between checks of the command memory left
+constexpr usize kCmdFreeMin = 16384;    // stop well before it runs out
+constinit std::array<CpuRect, kMaxLineRects> g_line_rects{};
+constinit std::array<CpuRect, kMaxBarRects> g_bar_rects{};
+
+// Each rectangle cleared into `tex` with a scissor (no shader); false if there were none.
+bool clear_rects(NvnCommandBuffer* cmd, NvnTexture* tex, NvnRect area, i32 tex_h, std::span<const CpuRect> rects,
+                 i32 dot) noexcept {
+  if (rects.empty())
+    return false;
+  const std::array<NvnTexture*, 1> targets = {tex};
+  g_fn.cmd_targets(cmd, 1, targets.data(), nullptr, nullptr, nullptr);
+  for (usize i = 0; i < rects.size(); ++i) {
+    if (i % kCmdCheckEvery == 0 && g_fn.cmd_free(cmd) < kCmdFreeMin)
+      break;
+    const CpuRectPx r = cpu_rect_on_screen(rects[i], area.w, area.h, dot);
+    const u32 rgb = rects[i].rgb;
+    const std::array<f32, 4> rgba = {static_cast<f32>(rgb >> 16 & 0xFFu) / 255.0f,
+                                     static_cast<f32>(rgb >> 8 & 0xFFu) / 255.0f, static_cast<f32>(rgb & 0xFFu) / 255.0f,
+                                     1.0f};
+    const i32 y = area.y + r.y;
+    g_fn.cmd_scissor(cmd, area.x + r.x, g_origin_lower_left ? tex_h - y - r.h : y, r.w, r.h);
+    g_fn.cmd_clear_color(cmd, 0, rgba.data(), kClearAllChannels);
+  }
+  g_fn.cmd_scissor(cmd, 0, 0, kScissorAll, kScissorAll);
+  return true;
+}
+
+// The overlay list's lines, then its enemy health bars, as rectangles `dot` pixels thick at least.
+bool draw_world_rects(NvnCommandBuffer* cmd, NvnTexture* tex, NvnRect area, i32 tex_h, const Overlay3DList& ov,
+                      i32 dot) noexcept {
+  if (!g_fn.cmd_targets || !g_fn.cmd_scissor || !g_fn.cmd_clear_color || !g_fn.cmd_free)
+    return false;
+  const usize n_lines = overlay_line_rects(ov, g_line_rects);
+  const usize n_bars = overlay_bar_rects(ov, g_bar_rects);
+  const bool lines = clear_rects(cmd, tex, area, tex_h, std::span(g_line_rects).first(n_lines), dot);
+  const bool bars = clear_rects(cmd, tex, area, tex_h, std::span(g_bar_rects).first(n_bars), dot);
+  return lines || bars;
+}
+
 // Equal-size formats share the buffers; another size isn't drawn on.
 void drop_kept_picture() noexcept;
 
@@ -506,6 +567,9 @@ void draw_overlay(NvnQueue* queue, const NvnWindow* window, int tex_index) noexc
     }
   }
 
+  if (!g_presenting_held)
+    g_present_hist[g_presents.load(std::memory_order_relaxed) % kPresentHist] = true;
+
   if (!gpu_ui_ready() && gpu_ui_can_init()) {
     if (!pixels_give_back())  // their memory first: the GPU's drawing needs some
       return;
@@ -517,12 +581,18 @@ void draw_overlay(NvnQueue* queue, const NvnWindow* window, int tex_index) noexc
   g_fn.cmd_begin(&slot.cmd);
 
   bool drew_any = false;
-  if (gpu_ui_ready()) {
+  const bool gpu = gpu_ui_ready();
+  if (gpu) {
     const GpuTarget target{tex, area, th, g_game_texture_pool.load(std::memory_order_relaxed),
                            g_game_sampler_pool.load(std::memory_order_relaxed)};
     if (gpu_ui_render(&slot.cmd, target, g_cur_slot, frame, ov))
       drew_any = true;
-  } else if (pixels_take()) {
+  } else {
+    // gz's style: the world overlays first, under the panels
+    const i32 dot = std::max(gz_menu_scale_units(frame, area.h) / kScaleOne, kMinDotPx);
+    drew_any = draw_world_rects(&slot.cmd, tex, area, th, ov, dot);
+  }
+  if (!gpu && pixels_take()) {
     // gz's style: each panel rasterised in gz's font into the slot's pixels and copied in, the menu
     // last (over the rest); the pause icon as solid rectangles.
     const usize bpp = nvn_format_bpp(fmt);
@@ -557,9 +627,9 @@ void draw_overlay(NvnQueue* queue, const NvnWindow* window, int tex_index) noexc
         return;
       PanelPos at = place(sz.w, sz.h);
       // kept on screen: not above the margin, cut at the right and bottom margins
-      at.y = at.y < margin ? margin : at.y;
-      const i32 w = sz.w < area.w - at.x - margin ? sz.w : area.w - at.x - margin;
-      const i32 h = sz.h < area.h - at.y - margin ? sz.h : area.h - at.y - margin;
+      at.y = std::max(at.y, margin);
+      const i32 w = std::min(sz.w, area.w - at.x - margin);
+      const i32 h = std::min(sz.h, area.h - at.y - margin);
       if (at.x < 0 || w <= 0 || h <= 0 || (w < sz.w && !g_fn.cmd_copy_stride))
         return;
       if (w < sz.w)
@@ -658,11 +728,7 @@ void draw_overlay(NvnQueue* queue, const NvnWindow* window, int tex_index) noexc
     if (!g_on_screen) {
       g_on_screen = true;
       set_drawn_on_screen();
-      // gz's menu scale in 16ths: the size chosen, else the screen's, at most what the start-up's allows
-      const i32 most = gz_auto_scale(g_fn.tex_height(g_swapchain[0])) * 16;
-      i32 menu_scale = frame.scale_units >= 16 ? frame.scale_units : gz_auto_scale(area.h) * 16;
-      menu_scale = menu_scale > most ? most : menu_scale;
-      platform::log_printf("drawing on screen: scale %d/16 on %dx%d", menu_scale, tw, th);
+      platform::log_printf("drawing on screen: scale %d/16 on %dx%d", gz_menu_scale_units(frame, area.h), tw, th);
     }
   }
 }
@@ -677,8 +743,8 @@ void draw_overlay(NvnQueue* queue, const NvnWindow* window, int tex_index) noexc
 // own .bss (kCleanMaxBytes), outside the game's heap; a larger picture (or a format of more than 4
 // bytes a pixel) isn't drawn on while paused.
 constexpr usize kCleanMaxBytes = 2560u * 1440u * 4u;
-alignas(kPage) constinit u8 g_clean_storage[kCleanMaxBytes + kPage];  // + a page of commands
-alignas(16) constinit u8 g_clean_control[kCtrlMemSize];
+alignas(kPage) constinit std::array<u8, kCleanMaxBytes + kPage> g_clean_storage{};  // + a page of commands
+alignas(16) constinit std::array<u8, kCtrlMemSize> g_clean_control{};
 
 using WindowAcquireFn = int (*)(NvnWindow*, NvnSync*, int*);
 using QueueWaitSyncFn = void (*)(NvnQueue*, const NvnSync*);
@@ -772,7 +838,7 @@ bool clean_ready() noexcept {
   }
   if (!g_clean_pool_made) {
     const int pool_flags = (NvnPoolFlag::CpuUncached | NvnPoolFlag::GpuCached).raw();
-    if (!g_fn.pool.make_pool(g_device, &g_clean_pool, g_clean_storage, sizeof(g_clean_storage),
+    if (!g_fn.pool.make_pool(g_device, &g_clean_pool, g_clean_storage.data(), g_clean_storage.size(),
                              pool_flags)) {
       held_fail("memory pool");
       return false;
@@ -791,7 +857,7 @@ void clean_copy(NvnQueue* queue, NvnTexture* tex, bool out) noexcept {
   const NvnAddr addr = g_fn.pool.address(&g_clean_pool);
   const NvnRegion whole{0, 0, 0, g_clean_w, g_clean_h, 1};
   g_fn.cmd_add_command(&g_clean_cmd, &g_clean_pool, static_cast<isize>(kCleanMaxBytes), kPage);
-  g_fn.cmd_add_control(&g_clean_cmd, g_clean_control, sizeof(g_clean_control));
+  g_fn.cmd_add_control(&g_clean_cmd, g_clean_control.data(), g_clean_control.size());
   g_fn.cmd_begin(&g_clean_cmd);
   if (out)
     g_fn.cmd_copy_to_buffer(&g_clean_cmd, tex, nullptr, &whole, addr, 0);
@@ -849,12 +915,12 @@ void texdump_present(NvnQueue* queue) noexcept {
   }
   const int bpp = g_texdump_bpp.load(std::memory_order_relaxed);
   int rows = static_cast<int>(kCleanMaxBytes / (static_cast<usize>(w) * static_cast<usize>(bpp)));
-  rows = rows < h ? rows : h;
+  rows = std::min(rows, h);
   const NvnAddr addr = g_fn.pool.address(&g_clean_pool);
   const NvnRegion part{0, 0, 0, w, rows, 1};
   g_clean_valid = false;  // the kept picture's memory holds the rows now
   g_fn.cmd_add_command(&g_clean_cmd, &g_clean_pool, static_cast<isize>(kCleanMaxBytes), kPage);
-  g_fn.cmd_add_control(&g_clean_cmd, g_clean_control, sizeof(g_clean_control));
+  g_fn.cmd_add_control(&g_clean_cmd, g_clean_control.data(), g_clean_control.size());
   g_fn.cmd_begin(&g_clean_cmd);
   g_fn.cmd_copy_to_buffer(&g_clean_cmd, const_cast<NvnTexture*>(tex), nullptr, &part, addr, 0);
   const NvnHandle handle = g_fn.cmd_end(&g_clean_cmd);
@@ -899,7 +965,7 @@ void hook_present(NvnQueue* queue, NvnWindow* window, int index) {
 
 void hook_set_textures(void* builder, int count, NvnTexture* const* textures) {
   g_swapchain_count = 0;  // none usable while the list is being rewritten
-  const int n = count < static_cast<int>(kMaxTextures) ? count : static_cast<int>(kMaxTextures);
+  const int n = std::min(count, static_cast<int>(kMaxTextures));
   for (int i = 0; i < n; ++i)
     g_swapchain[static_cast<usize>(i)] = textures[i];
   g_swapchain_count = n;
@@ -1014,7 +1080,7 @@ void nvn_texdump_write() noexcept {
   if (file.has_value()) {
     (void)file->write_at(0, {reinterpret_cast<const u8*>(head.data()), sizeof(head)});
     (void)file->write_at(static_cast<i64>(sizeof(head)),
-                         {g_clean_storage, static_cast<usize>(g_texdump_rows_bytes)});
+                         {g_clean_storage.data(), static_cast<usize>(g_texdump_rows_bytes)});
     platform::log_printf("texdump: %dx%d format %#x, %d rows of %d bytes a pixel", head[0], head[1], head[2],
                          head[3], bpp);
   }
@@ -1064,7 +1130,9 @@ bool nvn_present_held() noexcept {
     NvnTexture* tex = g_swapchain[static_cast<usize>(index)];
     if (clean_target_matches(g_fn.tex_width(tex), g_fn.tex_height(tex), g_fn.tex_format(tex)))
       clean_copy(queue, tex, false);
+    g_presenting_held = true;
     draw_overlay(queue, window, index);
+    g_presenting_held = false;
   }
   unlock_present();
   g_real_present(queue, window, index);
@@ -1085,7 +1153,7 @@ void nvn_set_hud_test(uptr target, uptr cmd, int bind) noexcept {
 usize nvn_hud_binds(std::span<uptr> cmds, std::span<int> runs) noexcept {
   runs_lock();
   usize n = 0;
-  for (; n < g_n_runs && n < cmds.size() && n < runs.size(); ++n) {
+  for (; n < g_runs.size() && n < cmds.size() && n < runs.size(); ++n) {
     cmds[n] = g_runs[n].cmd;
     runs[n] = g_runs[n].run;
   }
@@ -1094,9 +1162,23 @@ usize nvn_hud_binds(std::span<uptr> cmds, std::span<int> runs) noexcept {
 }
 
 void nvn_hud_bind_log(StringSink& out) noexcept {
-  out.cat("the HUD's picture 0x");
-  out.cat(Hex{reinterpret_cast<uptr>(g_hud_picture.load(std::memory_order_relaxed)), 0, false});
-  out.cat(", present ", g_presents.load(std::memory_order_relaxed), "\nruns");
+  const uptr picture = reinterpret_cast<uptr>(g_hud_picture.load(std::memory_order_relaxed));
+  const u32 presents = g_presents.load(std::memory_order_relaxed);
+  out.cat("the HUD's picture ");
+  if (picture)
+    out.cat("0x", Hex{picture, 0, false});
+  else
+    out.push_back('0');
+  out.cat("; world called 0 times, last at 0 (now ", presents, ")\ncalls   ");
+  for (usize i = 0; i < kPresentHist; ++i)
+    out.push_back('0');
+  out.cat("\npresent ");
+  for (usize i = 0; i < kPresentHist; ++i)
+    out.push_back(g_present_hist[(presents + 1 + i) % kPresentHist] ? 'P' : '.');
+  out.cat("\nready   ");
+  for (usize i = 0; i < kPresentHist; ++i)
+    out.push_back('0');
+  out.cat("\nruns");
   runs_lock();
   for (usize i = 1; i < kRunHist; ++i) {
     out.cat(' ', i, ':', g_run_hist[i]);

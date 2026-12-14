@@ -43,34 +43,27 @@ make test
 ```
 
 `make test` checks the layer boundaries (`make check-layers`: no `features/` include of `platform/got.hpp`,
-`svc.hpp` or `nn_sdk.hpp`, no lower layer including a higher one), compiles every Switch-only unit on the host with
+`svc.hpp` or `nn_sdk.hpp`, no lower layer including a higher one), checks that `lang/template.json` is what
+`tools/lang_template.py` makes of the sources (`make check-lang`: it fails on a file the tool can't parse, and on
+a template not regenerated after a menu text changed), compiles every Switch-only unit on the host with
 `-fsyntax-only`, then builds and runs each `tests/test_*.cpp` against `obj/host_lib/libhost.a` (every unit that
 isn't Switch-only, plus the fakes in `tests/fakes/`: file system, memory, input, svc). The tests compile with
 `-std=c++23 -Wall -Wextra -Werror`.
 
-They need GCC 13 or newer. The devkitA64 image's host GCC is older, so with Docker run them in a `gcc` image:
+They need GCC 13 or newer. The devkitA64 image's host GCC is older, so `./docker-make test` runs them in a pinned
+`gcc:13` image, as CI does. Run it on its own (not with `dist` in the same command); after switching host compilers,
+delete `obj/host_lib`, `obj/host_syntax` and `obj/tests`, which Make doesn't rebuild for a new compiler.
 
-```
-docker run --rm -u "$(id -u):$(id -g)" -v "$PWD":/src -w /src gcc:14 make test
-```
+The suites are the `tests/test_*.cpp` files, one suite a file, each named for what it checks (the list:
+[ARCHITECTURE.md](ARCHITECTURE.md#2-codebase-layout), `tests/`). They model the game; none of them runs it.
+`make test-asan` runs them again under AddressSanitizer and UndefinedBehaviorSanitizer. The host build turns off
+fused multiply-add (`-ffp-contract=off`), so the suites that hash drawn geometry give the same hash at every
+optimisation level and on every host. CI runs them on x86-64; on an arm64 machine, run them there too with
+`DOCKER_DEFAULT_PLATFORM=linux/amd64 ./docker-make test OBJDIR=obj/amd64` (emulated, slow; the other object
+directory keeps the two architectures' objects apart), and the other way round on x86-64 with `linux/arm64`.
 
-The suites, one per file: `test_core` (strings, containers, math), `test_memory` (memory checks, pointer chains),
-`test_gamedata` (GameData fields), `test_settings` (settings.ini round trip and the move from `sd:/ootgz`, the menu
-builder, the job queue, the language table, the keyboard), `test_binds`, `test_remote` (the remote control's
-scripts), `test_cct` (Link's physics body, the pause manager, the UI manager), `test_safety` (the safety watch),
-`test_gamepatch` (game file patches, ASTC), `test_memfile` (`.szm` files, the memfile pool and folders),
-`test_save_caption_reload` (save management: the Load list read again after a restore, the copies),
-`test_render_format` (swapchain formats and the overlay), `test_sdfs` and `test_sd_ipc` (the SD card through `nn::fs`
-and the kaiHEN fallback, and its wire format), `test_actors` (the actor tree, actor life and invincibility, an
-actor's layout entry, the running event's flow name), `test_frame_order` (the order of the features' work in a
-frame), `test_levitate` (levitation's steps on a simulated physics record), `test_markers` (the markers file),
-`test_memfile_actors` (memfile scene actors, the held actor, a cucco's drown and fade), `test_memfile_core` (the
-memfile save and load phases), `test_views` (the shared overlay lists, hitbox settings, view verbs) and
-`test_watches` (the watches' values, the jump height's pointer chain, `watch_list`, the box, locks). They model the
-game; none of them runs it.
-
-`make nativepreview` renders a menu panel to `obj/host/nativepreview.ppm` on the PC, to check drawing without the
-game.
+`make nativepreview` writes a PC preview of a sample frame to `obj/host/nativepreview.ppm`. It draws with a layout
+of its own, not the module's drawing code ([NATIVE_UI.md](NATIVE_UI.md#status)).
 
 ## Layout
 

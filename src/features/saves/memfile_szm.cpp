@@ -1,5 +1,6 @@
 #include "features/saves/memfile.hpp"
 
+#include <algorithm>
 #include <cstring>
 
 #include "core/binary.hpp"
@@ -26,15 +27,13 @@ struct SzmHeader {
 static_assert(sizeof(SzmHeader) >= kSzmHeaderMin, "SzmHeader must be >= 164 bytes");
 static_assert(sizeof(SzmHeader) == 164, "SzmHeader must match the .szm file's layout");
 
-void copy_padded_str(char* dst, usize len, std::string_view src) noexcept {
-  usize n = src.size();
-  if (len == 0)
+void copy_padded_str(std::span<char> dst, std::string_view src) noexcept {
+  if (dst.empty())
     return;
-  if (n >= len)
-    n = len - 1;
+  const usize n = std::min(src.size(), dst.size() - 1);
   if (n > 0)
-    std::memcpy(dst, src.data(), n);
-  std::memset(dst + n, 0, len - n);
+    std::memcpy(dst.data(), src.data(), n);
+  std::memset(dst.data() + n, 0, dst.size() - n);
 }
 
 bool valid_instance_id(u64 id) noexcept {
@@ -49,16 +48,16 @@ struct SzmWriter {
 
   explicit SzmWriter(std::span<u8> buf) noexcept : w(buf), base(buf.data()) {}
 
-  void write_raw(const void* src, usize n) noexcept {
-    if (!ok || n == 0)
+  void write_raw(std::span<const u8> src) noexcept {
+    if (!ok || src.empty())
       return;
-    if (!w.write_bytes({static_cast<const u8*>(src), n}))
+    if (!w.write_bytes(src))
       ok = false;
   }
 
   template <typename... T>
   void write(const T&... v) noexcept {
-    (write_raw(&v, sizeof(T)), ...);
+    (write_raw(bytes_of(v)), ...);
   }
 
   usize begin_sized() noexcept {
@@ -76,14 +75,14 @@ struct SzmWriter {
     if (!ok)
       return;
     const u32 len = static_cast<u32>(w.pos() - (size_at + 4u));
-    std::memcpy(base + size_at, &len, 4);
+    store_le(base + size_at, len);
   }
   void end_section(usize size_at) noexcept { end_sized(size_at); }
 
-  void write_blob(const void* src, u32 n) noexcept {
-    write(n);
-    if (n > 0 && src)
-      write_raw(src, n);
+  void write_blob(std::span<const u8> src) noexcept {
+    write(static_cast<u32>(src.size()));
+    if (!src.empty() && src.data())
+      write_raw(src);
   }
 };
 
@@ -95,12 +94,12 @@ struct SzmReader {
 
   std::span<const u8> rest() const noexcept { return r.peek_rest(); }
 
-  bool read_raw(void* dst, u32 len) noexcept {
-    const auto bytes = r.read_bytes(len);
+  bool read_raw(std::span<u8> dst) noexcept {
+    const auto bytes = r.read_bytes(dst.size());
     if (!bytes)
       return false;
-    if (len > 0)
-      std::memcpy(dst, bytes->data(), len);
+    if (!dst.empty())
+      std::memcpy(dst.data(), bytes->data(), dst.size());
     return true;
   }
 
@@ -125,16 +124,16 @@ struct SzmReader {
     return true;
   }
 
-  bool read_blob(void* dst, u32 want) noexcept {
+  bool read_blob(std::span<u8> dst) noexcept {
     SzmReader blob{};
-    return read_sized(blob) && blob.read_raw(dst, want);
+    return read_sized(blob) && blob.read_raw(dst);
   }
 };
 
 u32 read_records_hdr(const u8*& p, u32 size, u32 min_record, u32& record_out) noexcept {
   if (size < 4u)
     return 0;
-  std::memcpy(&record_out, p, 4);
+  record_out = load_le<u32>(p);
   p += 4;
   return record_out >= min_record ? (size - 4u) / record_out : 0u;
 }
@@ -143,7 +142,7 @@ bool decode_state(SzmReader& in, MemfileSlot& st) noexcept {
   std::array<char, kGdStrLen> start_buf{};
   u8 flags = 0;
   i32 child = -1;
-  if (!in.read_raw(start_buf.data(), static_cast<u32>(kGdStrLen)) ||
+  if (!in.read_raw(bytes_of(start_buf)) ||
       !in.read(st.x, st.y, st.z, st.fx, st.fz, flags, st.life, st.magic, st.nayru_left,
                st.nayru_total, st.time_sec, child)) {
     return false;
@@ -162,16 +161,14 @@ bool decode_state(SzmReader& in, MemfileSlot& st) noexcept {
 void decode_camera(SzmReader& in, MemfileSlot& st) noexcept {
   u8 cam = 0;
   u8 actions = 0;
-  if (!in.read(cam) || !in.read_blob(st.camera.data(), static_cast<u32>(kCameraBytes)) ||
-      !in.read_blob(st.comp_head.data(), static_cast<u32>(kCameraCompHead)) ||
-      !in.read_blob(st.comp_turn.data(), static_cast<u32>(kCameraTurnBytes)) ||
-      !in.read(st.view, actions) || actions > kCameraActionsMax) {
+  if (!in.read(cam) || !in.read_blob(st.camera) || !in.read_blob(st.comp_head) ||
+      !in.read_blob(st.comp_turn) || !in.read(st.view, actions) || actions > kCameraActionsMax) {
     return;
   }
   for (u8 i = 0; i < actions; ++i) {
     SzmReader entry{};
     if (!in.read_sized(entry) || !entry.read(st.action_vtable[i], st.action_node_idx[i]) ||
-        !entry.read_blob(st.action[i].data(), static_cast<u32>(kActionBytes))) {
+        !entry.read_blob(st.action[i])) {
       return;
     }
   }
@@ -192,7 +189,7 @@ bool decode_scalars(const u8* p, u32 size, MemfileSlot& st, MemfilePool& pool) n
   st.s_scalar_count = 0;
   for (u32 i = 0; i < count; ++i, p += record) {
     SessionScalar e{};
-    std::memcpy(&e.hash, p, 4);
+    e.hash = load_le<u32>(p);
     e.kind = p[4];
     e.width = p[5];
     std::memcpy(e.val.data(), p + 6, e.val.size());
@@ -217,7 +214,7 @@ bool decode_strings(const u8* p, u32 size, MemfileSlot& st, MemfilePool& pool) n
   st.s_str_count = 0;
   for (u32 i = 0; i < count; ++i, p += record) {
     auto& e = dst[st.s_str_count++];
-    std::memcpy(&e.hash, p, 4);
+    e.hash = load_le<u32>(p);
     std::memcpy(e.val.data(), p + 4, kGdStrLen);
     e.val[kGdStrLen - 1] = '\0';
   }
@@ -244,18 +241,18 @@ bool decode_actors(const u8* p, u32 size, MemfileSlot& st, MemfilePool& pool) no
     st.actor_count = 0;
     for (u32 i = 0; i < count; ++i, p += record) {
       MemfileActor e{};
-      std::memcpy(&e.instance_id, p, 8);
+      e.instance_id = load_le<u64>(p);
       std::memcpy(e.pos.data(), p + 8, 12);
       std::memcpy(e.rot.data(), p + 20, 36);
-      std::memcpy(&e.life, p + 56, 4);
-      std::memcpy(&e.max_life, p + 60, 4);
+      e.life = load_le<i32>(p + 56);
+      e.max_life = load_le<i32>(p + 60);
       e.state = p[64];
       e.flags = p[65];
       if (record >= 70u)
-        std::memcpy(&e.name_hash, p + 66, 4);
+        e.name_hash = load_le<u32>(p + 66);
       if (record >= szm::kActorRecordSize) {
-        std::memcpy(&e.bb_off, p + 70, 4);
-        std::memcpy(&e.bb_len, p + 74, 4);
+        e.bb_off = load_le<u32>(p + 70);
+        e.bb_len = load_le<u32>(p + 74);
       } else {
         e.flags &= static_cast<u8>(~kActorFBb);
       }
@@ -282,23 +279,23 @@ bool decode_cuccos(const u8* p, u32 size, MemfileSlot& st, MemfilePool& pool) no
   st.cucco_count = 0;
   for (u32 i = 0; i < count; ++i, p += record) {
     MemfileCucco c{};
-    std::memcpy(&c.instance_id, p + 0, 8);
-    std::memcpy(&c.name_hash, p + 8, 4);
+    c.instance_id = load_le<u64>(p + 0);
+    c.name_hash = load_le<u32>(p + 8);
     c.flags = p[12];
     c.model_fade_active = p[13];
     c.model_vis_flags = p[14];
-    std::memcpy(&c.active_node, p + 16, 2);
+    c.active_node = load_le<u16>(p + 16);
     std::memcpy(c.home_pos.data(), p + 20, 12);
-    std::memcpy(&c.counter_val, p + 32, 4);
-    std::memcpy(&c.air_val, p + 36, 4);
-    std::memcpy(&c.landing_water_count, p + 40, 4);
-    std::memcpy(&c.model_alpha, p + 44, 4);
-    std::memcpy(&c.model_fade_step, p + 48, 4);
-    std::memcpy(&c.model_fade_flags, p + 52, 4);
+    c.counter_val = load_le<f32>(p + 32);
+    c.air_val = load_le<f32>(p + 36);
+    c.landing_water_count = load_le<i32>(p + 40);
+    c.model_alpha = load_le<f32>(p + 44);
+    c.model_fade_step = load_le<f32>(p + 48);
+    c.model_fade_flags = load_le<u32>(p + 52);
     if (record >= szm::kCuccoRecordSize) {
-      std::memcpy(&c.water_1d0, p + 56, 2);
+      c.water_1d0 = load_le<u16>(p + 56);
       c.water_190 = p[58];
-      std::memcpy(&c.water_depth, p + 60, 4);
+      c.water_depth = load_le<f32>(p + 60);
     } else {
       c.flags &= static_cast<u8>(~kCuccoFWater);
     }
@@ -313,7 +310,7 @@ bool decode_held(SzmReader& in, MemfileSlot& st, MemfilePool& pool) noexcept {
   SzmReader abb{};
   SzmReader aibb{};
   if (!in.read(h.flags, h.instance_id, h.name_hash) ||
-      !in.read_raw(h.pack_name.data(), static_cast<u32>(kHeldNameLen)) ||
+      !in.read_raw(bytes_of(h.pack_name)) ||
       !in.read(h.pos, h.rot, h.life, h.max_life) || !in.read_sized(abb) || !in.read_sized(aibb)) {
     return true;
   }
@@ -363,13 +360,11 @@ void decode_extra(SzmReader& in, MemfileSlot& st) noexcept {
     st.have_vel = true;
   if (in.read(st.fall) && (xflags & szm::kExtraFall) != 0)
     st.have_fall = true;
-  if (in.read_raw(st.savepos_a.data(), static_cast<u32>(kSavePosSlotBytes)) &&
-      in.read_raw(st.savepos_b.data(), static_cast<u32>(kSavePosSlotBytes)) &&
+  if (in.read_raw(st.savepos_a) && in.read_raw(st.savepos_b) &&
       (xflags & szm::kExtraSavePos) != 0) {
     st.have_savepos = true;
   }
-  if (in.read_raw(st.player_restart.data(), static_cast<u32>(kPlayerRestartBytes)) &&
-      (xflags & szm::kExtraRestart) != 0) {
+  if (in.read_raw(st.player_restart) && (xflags & szm::kExtraRestart) != 0) {
     st.have_restart = true;
   }
   if (in.read(st.rng) && (xflags & szm::kExtraRng) != 0 &&
@@ -392,7 +387,7 @@ void decode_extra(SzmReader& in, MemfileSlot& st) noexcept {
 void write_game_data(SzmWriter& o, const MemfileSlot& st) noexcept {
   const usize at = o.begin_section(szm::kGameData);
   if (st.save_buf && !st.save_buf.empty())
-    o.write_raw(st.save_buf.data(), st.save_buf.size());
+    o.write_raw(st.save_buf.span());
   o.end_section(at);
 }
 
@@ -402,10 +397,9 @@ void write_scalars(SzmWriter& o, const MemfileSlot& st) noexcept {
   const u32 record = szm::kScalarRecordSize;
   o.write(record);
   if (st.s_scalars && st.s_scalar_count > 0) {
-    const auto* arr = st.s_scalars.as<SessionScalar>();
-    for (u32 i = 0; i < st.s_scalar_count; ++i) {
-      o.write(arr[i].hash, arr[i].kind, arr[i].width);
-      o.write_raw(arr[i].val.data(), arr[i].val.size());
+    for (const SessionScalar& e : std::span(st.s_scalars.as<SessionScalar>(), st.s_scalar_count)) {
+      o.write(e.hash, e.kind, e.width);
+      o.write_raw(e.val);
     }
   }
   o.end_section(at);
@@ -417,10 +411,9 @@ void write_strings(SzmWriter& o, const MemfileSlot& st) noexcept {
   const u32 record = szm::kStringRecordSize;
   o.write(record);
   if (st.s_strs && st.s_str_count > 0) {
-    const auto* arr = st.s_strs.as<SessionStr>();
-    for (u32 i = 0; i < st.s_str_count; ++i) {
-      o.write(arr[i].hash);
-      o.write_raw(arr[i].val.data(), kGdStrLen);
+    for (const SessionStr& e : std::span(st.s_strs.as<SessionStr>(), st.s_str_count)) {
+      o.write(e.hash);
+      o.write_raw(bytes_of(e.val));
     }
   }
   o.end_section(at);
@@ -434,8 +427,8 @@ void write_state(SzmWriter& o, const MemfileSlot& st) noexcept {
                    (st.have_time ? szm::kStateTime : 0u) |
                    (st.have_nayru ? szm::kStateNayru : 0u);
   std::array<char, kGdStrLen> start_buf{};
-  copy_padded_str(start_buf.data(), kGdStrLen, st.start.view());
-  o.write_raw(start_buf.data(), kGdStrLen);
+  copy_padded_str(start_buf, st.start.view());
+  o.write_raw(bytes_of(start_buf));
   o.write(st.x, st.y, st.z, st.fx, st.fz, flags, st.life, st.magic, st.nayru_left,
           st.nayru_total, st.time_sec, szm_child(st));
   o.end_section(at);
@@ -446,20 +439,17 @@ void write_camera(SzmWriter& o, const MemfileSlot& st) noexcept {
   const usize at = o.begin_section(szm::kCamera);
   const u8 cam =
       (st.have_camera ? szm::kCamState : 0u) | (st.have_component ? szm::kCamComponent : 0u);
-  const u8 actions = static_cast<u8>(
-      st.camera_actions > 0
-          ? (st.camera_actions > static_cast<i32>(kCameraActionsMax) ? kCameraActionsMax
-                                                                     : st.camera_actions)
-          : 0);
+  const u8 actions =
+      static_cast<u8>(std::clamp(st.camera_actions, 0, static_cast<i32>(kCameraActionsMax)));
   o.write(cam);
-  o.write_blob(st.camera.data(), static_cast<u32>(kCameraBytes));
-  o.write_blob(st.comp_head.data(), static_cast<u32>(kCameraCompHead));
-  o.write_blob(st.comp_turn.data(), static_cast<u32>(kCameraTurnBytes));
+  o.write_blob(st.camera);
+  o.write_blob(st.comp_head);
+  o.write_blob(st.comp_turn);
   o.write(st.view, actions);
   for (u8 i = 0; i < actions; ++i) {
     const usize entry = o.begin_sized();
     o.write(st.action_vtable[i], st.action_node_idx[i]);
-    o.write_blob(st.action[i].data(), static_cast<u32>(kActionBytes));
+    o.write_blob(st.action[i]);
     o.end_sized(entry);
   }
   o.end_section(at);
@@ -474,9 +464,7 @@ void write_actors(SzmWriter& o, const MemfileSlot& st) noexcept {
   const u32 record = szm::kActorRecordSize;
   o.write(aflags, record);
   if (st.actors && st.actor_count > 0) {
-    const auto* arr = st.actors.as<MemfileActor>();
-    for (u32 i = 0; i < st.actor_count; ++i) {
-      const auto& e = arr[i];
+    for (const MemfileActor& e : std::span(st.actors.as<MemfileActor>(), st.actor_count)) {
       o.write(e.instance_id, e.pos, e.rot, e.life, e.max_life, e.state, e.flags, e.name_hash,
               e.bb_off, e.bb_len);
     }
@@ -489,7 +477,7 @@ void write_actor_bb(SzmWriter& o, const MemfileSlot& st) noexcept {
   if (!(st.actor_bb && !st.actor_bb.empty()))
     return;
   const usize at = o.begin_section(szm::kActorBb);
-  o.write_raw(st.actor_bb.data(), st.actor_bb.size());
+  o.write_raw(st.actor_bb.span());
   o.end_section(at);
 }
 
@@ -500,9 +488,7 @@ void write_cuccos(SzmWriter& o, const MemfileSlot& st) noexcept {
   const usize at = o.begin_section(szm::kCucco);
   const u32 record = szm::kCuccoRecordSize;
   o.write(record);
-  const auto* arr = st.cuccos.as<MemfileCucco>();
-  for (u32 i = 0; i < st.cucco_count; ++i) {
-    const auto& c = arr[i];
+  for (const MemfileCucco& c : std::span(st.cuccos.as<MemfileCucco>(), st.cucco_count)) {
     o.write(c.instance_id, c.name_hash, c.flags, c.model_fade_active, c.model_vis_flags, u8{0},
             c.active_node, u16{0}, c.home_pos, c.counter_val, c.air_val, c.landing_water_count,
             c.model_alpha, c.model_fade_step, c.model_fade_flags, c.water_1d0, c.water_190, u8{0},
@@ -518,10 +504,10 @@ void write_held(SzmWriter& o, const MemfileSlot& st) noexcept {
   const auto& h = st.held;
   const usize at = o.begin_section(szm::kHeld);
   o.write(h.flags, h.instance_id, h.name_hash);
-  o.write_raw(h.pack_name.data(), kHeldNameLen);
+  o.write_raw(bytes_of(h.pack_name));
   o.write(h.pos, h.rot, h.life, h.max_life);
-  o.write_blob(h.actor_bb.data(), static_cast<u32>(h.actor_bb.size()));
-  o.write_blob(h.ai_bb.data(), static_cast<u32>(h.ai_bb.size()));
+  o.write_blob(h.actor_bb.span());
+  o.write_blob(h.ai_bb.span());
   if ((h.flags & kHeldFCucco) != 0) {
     const auto& c = h.cucco;
     o.write(c.flags, c.model_fade_active, c.model_vis_flags, c.active_node, c.home_pos,
@@ -545,9 +531,9 @@ void write_extra(SzmWriter& o, const MemfileSlot& st) noexcept {
       (st.have_restart ? szm::kExtraRestart : 0u) | (st.have_rng ? szm::kExtraRng : 0u) |
       (st.have_void_ring ? szm::kExtraVoidRing : 0u);
   o.write(xflags, st.vel, st.fall);
-  o.write_raw(st.savepos_a.data(), kSavePosSlotBytes);
-  o.write_raw(st.savepos_b.data(), kSavePosSlotBytes);
-  o.write_raw(st.player_restart.data(), kPlayerRestartBytes);
+  o.write_raw(st.savepos_a);
+  o.write_raw(st.savepos_b);
+  o.write_raw(st.player_restart);
   o.write(st.rng, st.void_ring_hit, st.void_ring_point, st.void_ring_origin, st.void_ring_cell,
           st.void_ring_face, st.void_ring_phase);
   o.end_section(at);
@@ -620,10 +606,10 @@ Result<usize, SzmError> encode_szm(const MemfileSlot& st, std::string_view name,
   h.body_size = static_cast<u32>(total_size - sizeof(SzmHeader));
   h.body_crc = szm_crc32({out.data() + sizeof(SzmHeader), h.body_size});
   h.child = static_cast<i8>(szm_child(st));
-  copy_padded_str(h.game, sizeof(h.game), game_version);
-  copy_padded_str(h.sloperina, sizeof(h.sloperina), sloperina_version);
-  copy_padded_str(h.map, sizeof(h.map), st.map.view());
-  copy_padded_str(h.name, sizeof(h.name), name);
+  copy_padded_str(h.game, game_version);
+  copy_padded_str(h.sloperina, sloperina_version);
+  copy_padded_str(h.map, st.map.view());
+  copy_padded_str(h.name, name);
   std::memcpy(out.data(), &h, sizeof(SzmHeader));
   return total_size;
 }
@@ -705,11 +691,9 @@ Result<void, SzmError> decode_szm(std::span<const u8> in, MemfileSlot& out_slot,
     SzmReader sub{BinaryReader(*body_r), h.format};
 
     if (tag == szm::kGameData) {
-      u32 magic = 0;
       if (out_slot.save_buf || size < 16u || size > kGdMaxSaveBuf)
         return fail(SzmError::UnreadableGameData);
-      std::memcpy(&magic, body, 4);
-      if (magic != kGdSaveMagic)
+      if (load_le<u32>(body) != kGdSaveMagic)
         return fail(SzmError::UnreadableGameData);
       out_slot.save_buf = MemfileBuf::alloc(pool, size);
       if (!out_slot.save_buf)

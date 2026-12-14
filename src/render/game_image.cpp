@@ -32,6 +32,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <bit>
 #include <cstring>
 #include <span>
 #include <string_view>
@@ -39,6 +40,7 @@
 #include "core/alloc.hpp"
 #include "core/binary.hpp"
 #include "core/string.hpp"
+#include "core/version.hpp"
 #include "game/astc.hpp"
 #include "game/env.hpp"
 #include "game/romfs.hpp"
@@ -48,10 +50,6 @@
 #include "platform/log.hpp"
 #include "platform/time.hpp"
 #include "render/gpu_ui.hpp"
-
-#ifndef PACKAGE_VERSION
-#define PACKAGE_VERSION "host"
-#endif
 
 namespace gz::render {
 
@@ -262,13 +260,6 @@ constinit bool g_heart_done = false;
 constinit int g_frames = 0;
 constinit u64 g_ticks = 0, g_decoded = 0;
 
-u64 rd(const u8* p, int bytes) noexcept {
-  u64 v = 0;
-  for (int i = 0; i < bytes; ++i)
-    v |= static_cast<u64>(p[i]) << (8 * i);
-  return v;
-}
-
 constexpr usize round_up(usize n, usize to) noexcept { return (n + to - 1) / to * to; }
 
 // n bytes at `at` are in the header (written so a damaged offset can't wrap around)
@@ -278,7 +269,7 @@ bool in_head(u64 at, u64 n) noexcept { return at <= g_head_len && n <= g_head_le
 bool name_is(u64 at, std::string_view name) noexcept {
   if (!in_head(at, 2))
     return false;
-  const u64 n = rd(g_head.data() + at, 2);
+  const u64 n = load_le<u16>(g_head.data() + at);
   if (!in_head(at + 2, n) || n != name.size())
     return false;
   return std::memcmp(g_head.data() + at + 2, name.data(), name.size()) == 0;
@@ -302,31 +293,31 @@ void shrink_start(i32 w, i32 h, u8 layout0) noexcept {
 bool parse() noexcept {
   g_sink_why = "its header isn't the one this module knows";
   const u8* head = g_head.data();
-  const u32 platform = g_head_len >= 0x48 ? static_cast<u32>(rd(head + 0x20, 4)) : 0;
+  const u32 platform = g_head_len >= 0x48 ? load_le<u32>(head + 0x20) : 0;
   if (platform != kPlatformNx && platform != kPlatformOunc)
     return false;
-  const u64 count = rd(head + 0x24, 4), table = rd(head + 0x28, 8);
+  const u64 count = load_le<u32>(head + 0x24), table = load_le<u64>(head + 0x28);
   if (!in_head(table, 8 * count))
     return false;
   for (u64 i = 0; i < count; ++i) {
-    const u64 r = rd(head + table + 8 * i, 8);
-    if (!in_head(r, 0x78) || rd(head + r, 4) != kBrtiMagic)
+    const u64 r = load_le<u64>(head + table + 8 * i);
+    if (!in_head(r, 0x78) || load_le<u32>(head + r) != kBrtiMagic)
       return false;
     for (usize k = g_lo; k < g_hi; ++k) {
-      if (g_want[k].gpu.size || !name_is(rd(head + r + 0x60, 8), name_of(k)))
+      if (g_want[k].gpu.size || !name_is(load_le<u64>(head + r + 0x60), name_of(k)))
         continue;
-      const u32 format = static_cast<u32>(rd(head + r + 0x1c, 4));
-      const u64 levels = rd(head + r + 0x70, 8);
-      const i32 width = static_cast<i32>(rd(head + r + 0x24, 4));
-      const i32 height = static_cast<i32>(rd(head + r + 0x28, 4));
-      const u64 size = rd(head + r + 0x50, 4);
+      const u32 format = load_le<u32>(head + r + 0x1c);
+      const u64 levels = load_le<u64>(head + r + 0x70);
+      const i32 width = static_cast<i32>(load_le<u32>(head + r + 0x24));
+      const i32 height = static_cast<i32>(load_le<u32>(head + r + 0x28));
+      const u64 size = load_le<u32>(head + r + 0x50);
       const i32 nvn = format == kBntxBc4Unorm ? kNvnFormatBc4
                       : format == kBntxAstc4x4Unorm || format == kBntxAstc4x4Srgb ? kNvnFormatAstc4x4
                                                                                    : 0;
       if (!nvn || !in_head(levels, 8) || width <= 0 || height <= 0 || width > kImageSideMax ||
           height > kImageSideMax || !size || size > kImageMax)
         return false;
-      g_want[k].at = rd(head + levels, 8);
+      g_want[k].at = load_le<u64>(head + levels);
       if (g_want[k].at < g_head_need || g_want[k].at > ~u64{0} - size)
         return false;
       g_want[k].gpu = SharedPicDesc{.offset = 0, .size = size, .width = width, .height = height, .format = nvn};
@@ -411,7 +402,7 @@ void icon_block(const u8* block, u64 off) noexcept {
 void icon_bytes(const u8* p, u64 off, usize n) noexcept {
   while (n) {
     if (g_carried || n < 16) {  // a block split between reads
-      const usize take = 16 - g_carried < n ? 16 - g_carried : n;
+      const usize take = std::min(16 - g_carried, n);
       std::memcpy(g_carry.data() + g_carried, p, take);
       g_carried += take;
       p += take;
@@ -520,7 +511,7 @@ bool sink(void*, u64 at, const u8* data, usize n) noexcept {
   g_decoded = at + n;
   if (!g_parsed) {
     if (!g_head) {  // the first block: the header's size is in it
-      g_head_need = at == 0 && n >= 0x38 ? rd(data + 0x30, 8) : 0;
+      g_head_need = at == 0 && n >= 0x38 ? load_le<u64>(data + 0x30) : 0;
       if (g_head_need < 0x48 || g_head_need > kHeaderMax) {
         g_sink_why = "its header isn't the one this module knows";
         return false;
@@ -671,9 +662,7 @@ alignas(64) constinit std::array<u8, kCacheStep> g_bounce{};
 u64 hash(u64 h, const void* data, usize n) noexcept {
   const auto* p = static_cast<const u8*>(data);
   for (; n >= 8; p += 8, n -= 8) {
-    u64 w;
-    std::memcpy(&w, p, 8);
-    h = (h ^ w) * kHashPrime;
+    h = (h ^ load_le<u64>(p)) * kHashPrime;
     h ^= h >> 32;
   }
   for (; n; ++p, --n)
@@ -688,7 +677,7 @@ u64 key_start(usize from, usize to) noexcept {
                                      static_cast<u32>(kIconSizePx), static_cast<u32>(kIconAtlasCols),
                                      static_cast<u32>(kIconAtlasRows), kCoveredAlpha};
   u64 h = hash(kHashStart, layout.data(), sizeof(layout));
-  h = hash(h, PACKAGE_VERSION, sizeof(PACKAGE_VERSION));
+  h = hash(h, kBuildVersion, sizeof(kBuildVersion));
   for (usize k = from; k < to; ++k) {
     const std::string_view n = name_of(k);
     h = hash(h, n.data(), n.size());
@@ -712,14 +701,18 @@ u64 head_sum(const CacheHead& in) noexcept {
   return hash(kHashStart, &h, sizeof(h));
 }
 
-void cache_path(usize kind) noexcept {
+// cache/<kind>-<game version><tail>
+FixedString<96> cache_file(usize kind, std::string_view tail) noexcept {
   const auto& env = game::active_env();
   const std::string_view version = env.build ? env.build->version : std::string_view("game");
-  g_cache.path.assign(platform::sd_path<"cache/">());
-  // "-cpp" in the name: the files of this layout only, apart from any other file of the kind on the
-  // SD card
-  g_cache.path.cat(kCacheKinds[kind], "-", version, "-cpp.bin");
+  FixedString<96> path(platform::sd_path<"cache/">());
+  path.cat(kCacheKinds[kind], "-", version, tail);
+  return path;
 }
+
+// cache/<kind>-<game version>.bin: a file of another layout or module version under the name has
+// another key in its header, and cache_open drops it
+void cache_path(usize kind) noexcept { g_cache.path = cache_file(kind, ".bin"); }
 
 void cache_close() noexcept {
   if (g_cache.open)
@@ -802,6 +795,9 @@ bool cache_start(usize kind, u8* data, usize size) noexcept {
   (void)fs->create_dir(platform::kSdDir);  // these fail harmlessly if they're there
   (void)fs->create_dir(platform::sd_path<"cache">());
   (void)fs->delete_file(g_cache.path.view());
+  // cache/<kind>-<game version>-cpp.bin, the name other builds of this module keep the kind under,
+  // is never read here: deleted with it, so it doesn't stay on the card
+  (void)fs->delete_file(cache_file(kind, "-cpp.bin").view());
   auto fh = fs->create_file(g_cache.path.view(), 0).has_value()
                 ? fs->open_file(g_cache.path.view(), platform::OpenMode::Write | platform::OpenMode::AllowAppend)
                 : Result<platform::FsFileHandle, platform::FsError>(Err(platform::FsError::IoError));
@@ -998,7 +994,7 @@ int open_icon(usize k) noexcept {
 }
 
 int popcount(IconBits b) noexcept {
-  return __builtin_popcountll(static_cast<u64>(b)) + __builtin_popcountll(static_cast<u64>(b >> 64));
+  return std::popcount(static_cast<u64>(b)) + std::popcount(static_cast<u64>(b >> 64));
 }
 
 void icons_done() noexcept {

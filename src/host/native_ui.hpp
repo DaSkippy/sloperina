@@ -7,7 +7,7 @@
 
 namespace gz::render {
 
-// Abstract 2D UI canvas implemented by GpuUiCanvas (Switch 2 NVN) and CpuCanvas (host nativepreview).
+// Abstract 2D UI canvas, implemented by CpuCanvas (host nativepreview).
 class IUiCanvas {
  protected:
   ~IUiCanvas() = default;
@@ -20,7 +20,7 @@ class IUiCanvas {
   }
 };
 
-// Shared game-styled native UI panel layout renderers (used by both Switch 2 and host nativepreview).
+// Game-styled panel layouts drawn on an IUiCanvas, for host nativepreview (the module draws with src/render/gpu).
 void render_native_menu(IUiCanvas& canvas, const TextPanel& panel, i32 screen_w, i32 screen_h,
                         f32 opacity = 0.90f) noexcept;
 void render_native_watches(IUiCanvas& canvas, const WatchFrame& watches, i32 screen_w, i32 screen_h,

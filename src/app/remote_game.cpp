@@ -55,13 +55,13 @@ Until until_kind(std::string_view w) noexcept {
     std::string_view name;
     Until kind;
   };
-  static constexpr Name kNames[] = {
+  static constexpr std::array<Name, 15> kNames{{
       {"control", Until::Control}, {"dialog", Until::Dialog},     {"nodialog", Until::NoDialog},
       {"choice", Until::Choice},   {"event", Until::Event},       {"noevent", Until::NoEvent},
       {"paused", Until::Paused},   {"unpaused", Until::Unpaused}, {"map", Until::Map},
       {"moved", Until::Moved},     {"zr", Until::Zr},             {"still", Until::Still},
       {"actor", Until::Actor},     {"value", Until::Value},       {"wheel", Until::Wheel},
-  };
+  }};
   for (const auto& n : kNames) {
     if (iequals(w, n.name))
       return n.kind;
@@ -77,10 +77,10 @@ bool starts_with_digit(std::string_view s) noexcept {
 
 bool nearest_named(std::string_view name, f32 radius, game::ActorNear* out) noexcept {
   const usize n = game::actors_near(radius, g_near);
-  for (usize i = 0; i < n; ++i) {
-    if (g_near[i].name.view() == name) {
+  for (const game::ActorNear& a : std::span(g_near).first(n)) {
+    if (a.name.view() == name) {
       if (out)
-        *out = g_near[i];
+        *out = a;
       return true;
     }
   }
@@ -281,11 +281,11 @@ void status_text(StringSink& out, bool held) noexcept {
     screen = "-";
   static constexpr std::array<const char*, 3> kWheel{"closed", "opening", "open"};
   const i32 wheel = game::wheel_phase();
-  // the long names bounded, so the fields after them always fit in the reply
+  // whole, as long as they are: a line too long for the reply loses its end
   reply_printf(out, true,
-               "screen=%.*s wheel=%s dialog=%s msg=%.48s event=%.48s frame=%u map=%s link=%s x=%.3f "
+               "screen=%.*s wheel=%s dialog=%s msg=%s event=%s frame=%u map=%s link=%s x=%.3f "
                "y=%.3f z=%.3f facing=%.1f %s hand=%d zr=%d lock=%d ground=%d act=%d wpn=%d "
-               "held=%d menu=%d game_paused=%d warp=%.48s",
+               "held=%d menu=%d game_paused=%d warp=%s",
                pf_len(screen), screen.data(), wheel >= 0 && wheel <= 2 ? kWheel[wheel] : "-",
                dialog.data(), d.msg.empty() ? "-" : d.msg.c_str(), event.c_str(),
                static_cast<unsigned>(game::frame_counter()), map.c_str(), at ? "yes" : "no",

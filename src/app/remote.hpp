@@ -17,7 +17,12 @@ struct InputArbitrator;
 namespace gz::app {
 
 // Direct protocol: every line of remote_cmd.txt runs, its results ("<line> ok|err <text>")
-// overwrite remote_out.txt once the script is done.
+// overwrite remote_out.txt once the script is done (an answer longer than
+// RemoteController::kDirectShortMax bytes may be written as it comes, the first part replacing
+// remote_out.txt and the rest appended), and an answer that long is followed by a line "end". Lines
+// that come after the script has ended (a trace going on) are added after the answer and a line "end"
+// until the next remote_cmd.txt, run or refused, starts a new file, or a cmd.txt is taken and the
+// later ones go to out.txt.
 inline constexpr std::string_view kRemoteCmdPath = platform::sd_path<"remote_cmd.txt">();
 inline constexpr std::string_view kRemoteOutPath = platform::sd_path<"remote_out.txt">();
 // tools/remote.py protocol: "id <tag>" then lines; results are appended to out.txt as
@@ -69,6 +74,13 @@ class RemoteController {
   static constexpr usize kRepeatDepth = 4;
   static constexpr usize kLinesPerTick = 64;
   static constexpr u32 kPollCalls = 6;  // look for cmd.txt every this many calls (10 times a second)
+  // remote_cmd.txt is looked for on every this many looks that find no cmd.txt (once a second idle),
+  // so the direct protocol adds one file open a second to cmd.txt's ten.
+  static constexpr u32 kDirectPollEvery = 10;
+  static constexpr usize kOutMax = 8192;  // the reply buffer
+  // The longest direct answer written whole, with no line "end": a first part of a longer one is
+  // written once the buffer holds more than this (the reply buffer less the longest line).
+  static constexpr usize kDirectShortMax = 7712;
 
   constexpr RemoteController() noexcept = default;
 
@@ -119,8 +131,13 @@ class RemoteController {
     FixedString<96> msg{};
   };
 
-  void poll(platform::IFileSystem& fs) noexcept;
+  // Returns whether it took a file; what the last script left is written out or dropped first.
+  bool poll(platform::IFileSystem& fs) noexcept;
   bool load_direct(platform::IFileSystem& fs) noexcept;
+  // A cmd.txt that can't run: its error, then the script's end, under the script's tag.
+  void refuse(std::string_view tag, std::string_view text) noexcept;
+  // A remote_cmd.txt that can't run: "0 err <text>", the whole of remote_out.txt.
+  void refuse_direct(platform::IFileSystem& fs, std::string_view text) noexcept;
   void start_script(usize len) noexcept;
   // The script's next line with something on it, or nullopt at its end.
   std::optional<std::string_view> next_line() noexcept;
@@ -170,7 +187,12 @@ class RemoteController {
   bool stop_now_ = false;
   bool deferred_ = false;  // the line just run gives its result later
   bool stuck_ = false;     // cmd.txt couldn't be deleted: said once, not run again and again
+  bool direct_stuck_ = false;  // the same for remote_cmd.txt
   u32 poll_calls_ = 0;
+  u32 polls_ = 0;  // looks without cmd.txt since remote_cmd.txt was last looked for
+  bool direct_written_ = false;  // remote_out.txt has the direct answer's start: the rest is added
+  bool direct_open_ = false;     // the direct script isn't done and written out yet
+  bool direct_ended_ = false;    // remote_out.txt has the direct answer's line "end"
   FixedString<24> tag_{};
   std::array<RepeatFrame, kRepeatDepth> repeats_{};
   std::array<remote::Condition, kRepeatDepth> repeat_conds_{};
@@ -200,7 +222,7 @@ class RemoteController {
   platform::InputArbitrator* arb_ = nullptr;
   platform::IFileSystem* fs_ = nullptr;
 
-  FixedString<8192> out_{};
+  FixedString<kOutMax> out_{};
 };
 
 RemoteController& remote_controller() noexcept;
