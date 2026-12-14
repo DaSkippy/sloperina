@@ -652,12 +652,6 @@ void MemfileFeature::on_menu(app::MenuBuilder& root) noexcept {
           .toggle("fast same-map", fast_reload_)
           .hint("same map and age: reset actors in place without a loading screen")
           .log_label("memfile fast same-map:")
-          .toggle("session flags", session_)
-          .hint("loads also restore what the game doesn't save: npc talks, minigames, things broken in a map")
-          .log_label("memfile session flags:")
-          .toggle("restore actors", actors_)
-          .hint("loads also restore scene actors' positions, rotations, HP and dead/alive state")
-          .log_label("memfile restore actors:")
           .back("return");
       for (usize i = 0; i < kMemfileSlots; ++i) {
         m.dynamic_value(

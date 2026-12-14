@@ -635,9 +635,7 @@ void init_env() {
   for (usize i = 0; i < kMemfileSlots; i++)
     mf().clear_slot(i);
   mf().set_active_slot(0);
-  mf().set_session_enabled(true);
   mf().set_fast_reload(true);
-  mf().set_actors_enabled(true);
 
   sim_link_actor = reinterpret_cast<uptr>(link_mem);
   set_hp(12, 20);

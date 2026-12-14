@@ -1855,7 +1855,7 @@ bool capture_actors(MemfileSlot& slot, MemfilePool& pool) noexcept {
 }
 
 void restore_actors_pass(const MemfileSlot& slot, usize slot_idx, bool first, bool last) noexcept {
-  if (!memfile_feature().actors_enabled() || !slot.have_actors || !game::active_env().valid())
+  if (!slot.have_actors || !game::active_env().valid())
     return;
   if (first) {
     g_rest_tot = RestoreTotals{};

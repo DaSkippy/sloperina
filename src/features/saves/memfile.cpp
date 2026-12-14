@@ -484,9 +484,7 @@ void log_restored_field(u8 k, u32 hash, i32& logged) noexcept {
 }
 
 // Each saved value and its shadow, written raw where they differ from the live one.
-u32 restore_session(const MemfileSlot& st, usize slot_idx, bool enabled) noexcept {
-  if (!enabled)
-    return 0;
+u32 restore_session(const MemfileSlot& st, usize slot_idx) noexcept {
   const auto gd = game::active_gamedata();
   if (!gd)
     return 0;
@@ -1452,7 +1450,7 @@ void MemfileFeature::step_fast_load(const MemfileSlot& st, uptr desc0) noexcept 
         fail("memfile load: game data rejected");
         return;
       }
-      (void)restore_session(st, load_slot_, session_);
+      (void)restore_session(st, load_slot_);
       world_hook(game::active_env().build->wm_on_load);
       navi_on_load();
       quests_resync();
@@ -1543,7 +1541,7 @@ void MemfileFeature::step_full_load(const MemfileSlot& st, uptr mgr, uptr desc0,
         fail("memfile load: game data rejected");
         return;
       }
-      (void)restore_session(st, load_slot_, session_);
+      (void)restore_session(st, load_slot_);
       world_hook(game::active_env().build->wm_on_load);
       if (st.have_time && world_manager())
         (void)game::set_world_time_seconds(st.time_sec % kDaySeconds);
@@ -1616,7 +1614,7 @@ void MemfileFeature::begin_held_or_camera(const MemfileSlot& st) noexcept {
 
 void MemfileFeature::begin_actors_or_camera(const MemfileSlot& st) noexcept {
   const auto& env = game::active_env();
-  if (actors_ && st.have_actors && env.valid() && env.build->actor_mgr_ptr)
+  if (st.have_actors && env.valid() && env.build->actor_mgr_ptr)
     set_phase(Phase::Actors);
   else
     begin_held_or_camera(st);
@@ -1632,7 +1630,7 @@ void MemfileFeature::begin_move_or_camera(const MemfileSlot& st) noexcept {
     status_.clear();
     set_phase(Phase::Idle);
   } else {
-    if (!st.have_camera && !(actors_ && st.have_actors))
+    if (!st.have_camera && !st.have_actors)
       platform::log_printf("memfile %d loaded (no position)", static_cast<int>(load_slot_ + 1));
     begin_actors_or_camera(st);
   }
@@ -1967,18 +1965,14 @@ bool MemfileFeature::remote_memfile(std::string_view args, StringSink& out) noex
     out.cat("ok");
     return true;
   }
-  const std::array<std::pair<std::string_view, bool*>, 3> toggles = {{
-      {"fast", &fast_reload_}, {"session", &session_}, {"actors", &actors_}}};
-  for (const auto& [key, flag] : toggles) {
-    if (sub != key)
-      continue;
+  if (sub == "fast") {
     const auto tok = next_tok(args);
     if (!tok.empty())
-      *flag = (tok != "0" && tok != "off");
-    out.cat(*flag ? "on" : "off");
+      fast_reload_ = (tok != "0" && tok != "off");
+    out.cat(fast_reload_ ? "on" : "off");
     return true;
   }
-  return app::reply_err(out, "usage: memfile <save|load|slot|clear|status|fast|session|actors> [1-5]");
+  return app::reply_err(out, "usage: memfile <save|load|slot|clear|status|fast> [1-5]");
 }
 
 std::span<const app::FeatureVerb> MemfileFeature::remote_verbs() const noexcept {

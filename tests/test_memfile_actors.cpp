@@ -276,7 +276,6 @@ void init_env() {
   g_mem.add(&g_amgr_slot, sizeof(g_amgr_slot));
   game::set_active_env(game::GameEnv{&g_mem, g_main, &kBuild});
   memfile_set_actor_hooks(&kHooks);
-  memfile_feature().set_actors_enabled(true);
   clear_post_load_jobs();
   for (usize i = 0; i < kMemfileSlots; ++i)
     memfile_feature().clear_slot(i);
@@ -420,15 +419,6 @@ void test_scene_actors() {
   // The dying Stalfos deleted, the near missing Keese deleted, the far one not.
   assert(s[3].delete_calls == 1 && s[6].delete_calls == 1 && s[7].delete_calls == 0);
 
-  // With "restore actors" off nothing is touched.
-  memfile_feature().set_actors_enabled(false);
-  setup_sim_actor(s[1], "Enemy_Wolfos", 0x1002, 4, def_pos, rot_b, true, true, 18, 18);
-  link_tree_node(&s[1], nullptr, nullptr, nullptr);
-  set_root(amgr, s[1]);
-  run_actor_passes(st);
-  assert(s[1].force_pos_calls == 0 && get<i32>(s[1].param_cur, APARAM_VAL) == 18);
-  memfile_feature().set_actors_enabled(true);
-
   // A full list: priority-2 actors replace priority-1 ones, and the list says it was cut.
   init_env();
   g_mem.add(amgr, sizeof(amgr));
@@ -448,7 +438,7 @@ void test_scene_actors() {
   assert(st.actors.as<MemfileActor>()[0].instance_id == 0x5000 + kMemfileActorsMax);
   st.clear();
   std::puts("PASS: scene actors: tree walk with duplicate chain, priorities, duplicate IDs, transform, HP, "
-            "dead/missing delete, toggle, full list");
+            "dead/missing delete, full list");
 }
 
 // --- the held actor -------------------------------------------------------------------------

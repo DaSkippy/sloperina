@@ -501,10 +501,6 @@ class MemfileFeature final : public app::Feature {
 
   bool fast_reload() const noexcept { return fast_reload_; }
   void set_fast_reload(bool v) noexcept { fast_reload_ = v; }
-  bool session_enabled() const noexcept { return session_; }
-  void set_session_enabled(bool v) noexcept { session_ = v; }
-  bool actors_enabled() const noexcept { return actors_; }
-  void set_actors_enabled(bool v) noexcept { actors_ = v; }
 
  private:
   enum class Phase : u8 {
@@ -571,8 +567,6 @@ class MemfileFeature final : public app::Feature {
 
   usize active_slot_ = 0;
   bool fast_reload_ = true;
-  bool session_ = true;
-  bool actors_ = true;
   FixedString<96> status_{};
 
   // SD folder browser state
