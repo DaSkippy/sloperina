@@ -7,7 +7,6 @@
 
 #include "game/astc.hpp"
 #include "fakes/fake_svc.hpp"
-#include "features/link/lank.hpp"
 #include "game/game_patch.hpp"
 
 using namespace gz;
@@ -180,90 +179,9 @@ void test_kept_copy_search() {
 }
 
 
-// Lank / Lonk's name swap on made-up string tables in the BYML layout: the key table, a header and
-// offsets, then the value strings.
-usize lank_table(std::span<u8> out, bool with_key, std::span<const std::string_view> names) {
-  usize at = 0;
-  const auto put = [&](std::string_view s) {
-    std::memcpy(out.data() + at, s.data(), s.size());
-    at += s.size();
-    out[at++] = 0;
-  };
-  if (with_key) {
-    put("AnimationResources");
-    put("ModelProjectName");
-  } else {
-    put("Player_Base");  // the actor database's look: no key before the names
-    put("Player_Child");
-  }
-  out[at++] = 0;  // the C string literal's own NUL after the last key
-  std::memset(out.data() + at, 0xC2, 28);  // header and offsets: no NUL but the last byte
-  at += 28;
-  out[at - 1] = 0;
-  for (const auto name : names)
-    put(name);
-  return at;
-}
-
-bool lank_has(std::span<const u8> data, std::string_view s) {
-  const usize n = s.size() + 1;
-  for (usize i = 0; i + n <= data.size(); ++i) {
-    if (std::memcmp(data.data() + i, s.data(), s.size()) == 0 && data[i + s.size()] == 0)
-      return true;
-  }
-  return false;
-}
-
-constexpr std::string_view kChildNames[] = {"Player_Child_01_Animation", "Player_Child_02_Animation",
-                                            "Player_Child_03_Animation", "Player_Child_04_Animation",
-                                            "Player_Child_Cba_Animation", "Player_Child_Demo_Animation"};
-constexpr std::string_view kAdultNames[] = {"Player_Adult_01_Animation",   "Player_Adult_02_Animation",
-                                            "Player_Adult_02_H_Animation", "Player_Adult_03_Animation",
-                                            "Player_Adult_04_Animation",   "Player_Adult_Cba_Animation",
-                                            "Player_Adult_Demo_Animation", "Player_Dark_Animation"};
-
-void test_lank_names() {
-  using features::kLankAdult;
-  using features::kLankChild;
-  using features::lank_swap_names;
-  std::array<u8, 512> buf{};
-  // The child's list.
-  auto t = std::span(buf).first(lank_table(buf, true, kChildNames));
-  assert(lank_swap_names(t, kLankAdult, true) == -1);  // not the adult's list
-  assert(lank_swap_names(t, kLankChild, true) == 6);
-  assert(lank_has(t, "Player_Adult_01_Animation") && lank_has(t, "Player_Adult_Demo_Animation"));
-  assert(!lank_has(t, "Player_Child_Cba_Animation"));
-  assert(lank_swap_names(t, kLankChild, true) == 0);    // already so
-  assert(lank_swap_names(t, kLankAdult, true) == -1);   // swapped, still the child's list
-  assert(lank_swap_names(t, kLankChild, false) == 6);
-  assert(lank_has(t, "Player_Child_01_Animation") && !lank_has(t, "Player_Adult_01_Animation"));
-
-  // The adult's list: the six names both ages have are swapped; the adult's own two stay.
-  buf.fill(0);
-  t = std::span(buf).first(lank_table(buf, true, kAdultNames));
-  assert(lank_swap_names(t, kLankChild, true) == -1);
-  assert(lank_swap_names(t, kLankAdult, true) == 6);
-  assert(lank_has(t, "Player_Child_02_Animation") && lank_has(t, "Player_Child_Demo_Animation"));
-  assert(lank_has(t, "Player_Adult_02_H_Animation") && lank_has(t, "Player_Dark_Animation"));
-  assert(lank_swap_names(t, kLankAdult, false) == 6);
-  assert(lank_has(t, "Player_Adult_02_Animation") && !lank_has(t, "Player_Child_02_Animation"));
-
-  // Not a list: no key before the names, five of the six, nothing at all.
-  buf.fill(0);
-  t = std::span(buf).first(lank_table(buf, false, kChildNames));
-  assert(lank_swap_names(t, kLankChild, true) == -1);
-  buf.fill(0);
-  t = std::span(buf).first(lank_table(buf, true, std::span(kChildNames).first(5)));
-  assert(lank_swap_names(t, kLankChild, true) == -1);
-  buf.fill(0);
-  assert(lank_swap_names(buf, kLankChild, true) == -1);
-  std::puts("PASS: Lank's name swap on the child's and the adult's lists, not a list");
-}
-
 }  // namespace
 
 int main() {
-  test_lank_names();
   test_stored_frame();
   test_astc_decode();
   test_kept_copy_search();

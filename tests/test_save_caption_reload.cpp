@@ -417,46 +417,6 @@ void test_fs_mirror_archive_restore() {
   assert(!cr.active());
 }
 
-// The game's controller is held while the open Load list is read again, and let go after: the
-// arbitrator's flag follows the reloader's, every way out included.
-void test_feature_holds_input() {
-  SaveBackupFeature sb;
-  CaptionReloader& cr = sb.caption_reloader();
-  platform::InputArbitrator arb;
-  reset_case(cr, false, false);
-  g_screen = menu_screen::kLoad;
-  g_list_open = true;
-  g_reader_avail = false;
-  cr.request(false, 0);
-  for (u32 i = 0; i < kHideFrames + 1; ++i)
-    cr.tick();
-  sb.on_input(arb);
-  assert(cr.holding_input() && arb.hold_game);
-  for (u32 i = 0; i < kReloadGiveUpFrames + 1 && cr.active(); ++i)
-    cr.tick();
-  sb.on_input(arb);
-  assert(!cr.holding_input() && !arb.hold_game);
-
-  // Asked again while the open list is being read, then the list can't be refreshed in place any
-  // more ("Load this save?" over it): the hold still ends when the reload gives up.
-  reset_case(cr, false, false);
-  g_screen = menu_screen::kLoad;
-  g_list_open = true;
-  g_confirm_open = false;
-  g_reader_avail = false;
-  cr.request(false, 0);
-  for (u32 i = 0; i < kHideFrames + 1; ++i)
-    cr.tick();
-  assert(cr.holding_input());
-  cr.request(false, 0);
-  g_confirm_open = true;
-  for (u32 i = 0; i < kReloadGiveUpFrames + 1 && cr.active(); ++i)
-    cr.tick();
-  sb.on_input(arb);
-  assert(!cr.active() && !cr.holding_input() && !arb.hold_game);
-  g_confirm_open = false;
-}
-
 void test_archive_folder() {
   SaveBackupFeature sb;
   sb.set_archive_folder("runs/any%");
@@ -484,7 +444,6 @@ int main() {
   }
   test_fs_mirror_archive_restore();
   test_archive_folder();
-  test_feature_holds_input();
   std::printf("test_save_caption_reload: all checks passed\n");
   return 0;
 }

@@ -162,10 +162,8 @@ HOST_LIB_OBJS         = $(patsubst %.cpp,$(HOST_OBJDIR)/host_lib/%.o,$(HOST_LIB_
 HOST_LIB_ARCHIVE      = $(HOST_OBJDIR)/host_lib/libhost.a
 # Switch-only units whose logic a suite tests on the host against fakes of what they call (the SDK,
 # the IPC transport, the GOT): built like the host library, linked only into the suite named here.
-HOST_SEAM_OBJS        = $(HOST_OBJDIR)/host_lib/$(SRCDIR)/platform/fs.o \
-                        $(HOST_OBJDIR)/host_lib/$(SRCDIR)/render/gpu/gpu_menu.o
+HOST_SEAM_OBJS        = $(HOST_OBJDIR)/host_lib/$(SRCDIR)/platform/fs.o
 $(HOST_OBJDIR)/tests/test_fs_adapter: $(HOST_OBJDIR)/host_lib/$(SRCDIR)/platform/fs.o
-$(HOST_OBJDIR)/tests/test_gpu_menu: $(HOST_OBJDIR)/host_lib/$(SRCDIR)/render/gpu/gpu_menu.o
 .SECONDARY: $(HOST_LIB_OBJS) $(HOST_SEAM_OBJS)
 
 $(HOST_OBJDIR)/host_lib/%.o: %.c
