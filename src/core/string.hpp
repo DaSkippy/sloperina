@@ -419,11 +419,7 @@ constexpr bool istarts_with(std::string_view s, std::string_view prefix) noexcep
 
 // True when `needle` occurs anywhere in `hay`, ignoring ASCII case; "" occurs in every string.
 constexpr bool icontains(std::string_view hay, std::string_view needle) noexcept {
-  for (usize i = 0; i + needle.size() <= hay.size(); ++i) {
-    if (iequals(sv_slice(hay, i, needle.size()), needle))
-      return true;
-  }
-  return needle.empty();
+  return std::ranges::contains_subrange(hay, needle, {}, ascii_lower, ascii_lower);
 }
 
 constexpr std::optional<u64> parse_u64_core(std::string_view s, u32 base = 10) noexcept {

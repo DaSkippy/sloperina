@@ -175,7 +175,7 @@ void TitleFeature::on_frame(bool menu_open) noexcept {
       const auto flow = eventskip_feature().flow_name();
       if (!flow.empty()) {
         platform::log_printf("title: event %s running", flow.c_str());
-        if (flow.view().find("GameOver") != std::string_view::npos && gd.has_value())
+        if (flow.view().contains("GameOver") && gd.has_value())
           r.set_game_over = gd->set_bool(kFieldFromGameOver, true) || r.set_game_over;
       }
     }

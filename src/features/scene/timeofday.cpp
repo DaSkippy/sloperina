@@ -34,10 +34,9 @@ void set_hour() noexcept {
 // The clock's hour (Minute false) or minute, or kNumUnknown without one.
 template <bool Minute>
 i32 get_part() noexcept {
-  const auto mins = clock_minutes();
-  if (!mins)
-    return app::kNumUnknown;
-  return Minute ? *mins % 60 : *mins / 60;
+  return clock_minutes()
+      .transform([](i32 mins) { return Minute ? mins % 60 : mins / 60; })
+      .value_or(app::kNumUnknown);
 }
 
 template <bool Minute>

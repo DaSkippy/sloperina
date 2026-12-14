@@ -120,9 +120,9 @@ enum class GamePic : i32 {
   Count,
 };
 
-inline constexpr usize kGamePicCount = static_cast<usize>(GamePic::Count);
+inline constexpr usize kGamePicCount = std::to_underlying(GamePic::Count);
 // The pictures of the game's Common UI archive (Pro .. PlateRim), shared index = GamePic - 1.
-inline constexpr usize kSharedPics = static_cast<usize>(GamePic::SharedCount) - 1;
+inline constexpr usize kSharedPics = std::to_underlying(GamePic::SharedCount) - 1;
 inline constexpr i32 kIconSizePx = 64;
 inline constexpr i32 kIconAtlasCols = 10;
 inline constexpr i32 kIconAtlasRows = 10;

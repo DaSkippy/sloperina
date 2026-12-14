@@ -25,7 +25,7 @@ enum class Cheat : u8 {
   Count,
 };
 
-inline constexpr usize kCheatCount = static_cast<usize>(Cheat::Count);
+inline constexpr usize kCheatCount = std::to_underlying(Cheat::Count);
 
 struct CheatMeta {
   Cheat id;
@@ -64,9 +64,9 @@ class CheatsFeature final : public app::Feature {
   bool& enabled(Cheat c) noexcept { return flags_[std::to_underlying(c)]; }
   bool enabled(Cheat c) const noexcept { return flags_[std::to_underlying(c)]; }
 
-  bool& inf_energy = flags_[static_cast<usize>(Cheat::Energy)];
-  bool& inf_rupees = flags_[static_cast<usize>(Cheat::Rupees)];
-  bool& inf_magic = flags_[static_cast<usize>(Cheat::Magic)];
+  bool& inf_energy = flags_[std::to_underlying(Cheat::Energy)];
+  bool& inf_rupees = flags_[std::to_underlying(Cheat::Rupees)];
+  bool& inf_magic = flags_[std::to_underlying(Cheat::Magic)];
 
  private:
   void apply_bgm_mute() noexcept;

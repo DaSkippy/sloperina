@@ -1143,7 +1143,7 @@ static usize list_bodies(std::string_view name, StringSink& out) noexcept {
           const auto number = lo ? env.read_opt<u32>(lo + kLayerNumber) : std::nullopt;
           if (!number || *number != want)
             continue;
-        } else if (actor_nm.empty() || actor_nm.find(name) == std::string_view::npos) {
+        } else if (actor_nm.empty() || !actor_nm.contains(name)) {
           continue;
         }
         const uptr shape = load_le<uptr>(b + kBodyShape);

@@ -92,8 +92,8 @@ constexpr std::array<std::string_view, kShared> kSharedNames = {{
     "NumBaseMiniGame_00", "NumBaseMiniGameDeco_00",
 }};
 constexpr usize kPro = 0, kGrip = 1, kConsole = 2;
-constexpr usize kHeart = static_cast<usize>(GamePic::Heart) - 1;
-constexpr usize kGaugeFill = static_cast<usize>(GamePic::GaugeFill) - 1;
+constexpr usize kHeart = std::to_underlying(GamePic::Heart) - 1;
+constexpr usize kGaugeFill = std::to_underlying(GamePic::GaugeFill) - 1;
 constexpr usize kRomfsIconCount = kIcons;
 
 // RomFS icon asset names (content:/UI/Tex/Icon/<name>.bntx.zs).
@@ -1206,9 +1206,9 @@ void game_image_frame() noexcept {
 i32 game_image_icon_slot(GamePic pic) noexcept {
   if (pic == GamePic::Heart)
     return 0;
-  const i32 idx = static_cast<i32>(pic);
-  if (idx >= static_cast<i32>(GamePic::Rupee) && idx < static_cast<i32>(kGamePicCount)) {
-    const i32 slot = 1 + (idx - static_cast<i32>(GamePic::Rupee));
+  const i32 idx = std::to_underlying(pic);
+  if (idx >= std::to_underlying(GamePic::Rupee) && idx < static_cast<i32>(kGamePicCount)) {
+    const i32 slot = 1 + (idx - std::to_underlying(GamePic::Rupee));
     return slot < kIconAtlasSlots ? slot : -1;
   }
   return -1;

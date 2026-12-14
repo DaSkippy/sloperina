@@ -232,7 +232,7 @@ bool log_problem(std::string_view message) noexcept {
   static constexpr std::array<std::string_view, 7> kWords = {
       "couldn't", "can't", "fail", "refused", "not found", "error", "abandoned"};
   for (const auto w : kWords) {
-    if (message.find(w) != std::string_view::npos)
+    if (message.contains(w))
       return true;
   }
   return false;

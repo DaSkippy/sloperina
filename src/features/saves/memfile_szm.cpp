@@ -193,8 +193,8 @@ bool decode_scalars(const u8* p, u32 size, MemfileSlot& st, MemfilePool& pool) n
     e.kind = p[4];
     e.width = p[5];
     std::memcpy(e.val.data(), p + 6, e.val.size());
-    if (e.kind >= static_cast<u8>(SessionKind::Count) ||
-        e.kind == static_cast<u8>(SessionKind::Str) || e.width != kKindWidth[e.kind]) {
+    if (e.kind >= std::to_underlying(SessionKind::Count) ||
+        e.kind == std::to_underlying(SessionKind::Str) || e.width != kKindWidth[e.kind]) {
       continue;
     }
     dst[st.s_scalar_count++] = e;

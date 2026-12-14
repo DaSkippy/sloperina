@@ -195,11 +195,11 @@ void CheatsFeature::on_menu(app::MenuBuilder& root) noexcept {
   };
   root.submenu("cheats", [&](app::MenuBuilder& sub) {
     const auto toggle = [&](Cheat c) -> app::MenuBuilder& {
-      const usize i = static_cast<usize>(c);
+      const usize i = std::to_underlying(c);
       return sub.setting_toggle(kCheatMeta[i].label, flags_[i]);
     };
     sub.heading("infinite");
-    for (usize i = 0; i <= static_cast<usize>(Cheat::MagicBeans); ++i)
+    for (usize i = 0; i <= std::to_underlying(Cheat::MagicBeans); ++i)
       toggle(static_cast<Cheat>(i)).icon(kInfIcons[i]);
     toggle(Cheat::ScrubSeeds).icon(render::GamePic::ScrubSeed);
     sub.heading("player");

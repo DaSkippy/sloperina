@@ -37,7 +37,7 @@ enum class CommandGroup : u8 {
   Count,
 };
 
-inline constexpr usize kCommandGroupCount = static_cast<usize>(CommandGroup::Count);
+inline constexpr usize kCommandGroupCount = std::to_underlying(CommandGroup::Count);
 
 inline constexpr std::array<std::string_view, kCommandGroupCount> kCommandGroupNames = {{
     "menu",
@@ -83,7 +83,7 @@ enum class Command : u8 {
   Count,
 };
 
-inline constexpr usize kCommandCount = static_cast<usize>(Command::Count);
+inline constexpr usize kCommandCount = std::to_underlying(Command::Count);
 
 struct CommandMeta {
   Command id;

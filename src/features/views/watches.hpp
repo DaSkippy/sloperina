@@ -49,7 +49,7 @@ enum class BuiltinWatch : u8 {
   Count,
 };
 
-inline constexpr usize kBuiltinWatchCount = static_cast<usize>(BuiltinWatch::Count);
+inline constexpr usize kBuiltinWatchCount = std::to_underlying(BuiltinWatch::Count);
 // A list entry's id: a built-in watch, or this for a memory watch.
 inline constexpr i16 kWatchMemory = static_cast<i16>(kBuiltinWatchCount);
 inline constexpr usize kWatchLabelMax = 12;
@@ -76,7 +76,7 @@ enum class WatchType : u8 {
   Hex64 = X64,
 };
 
-inline constexpr usize kWatchTypeCount = static_cast<usize>(WatchType::Count);
+inline constexpr usize kWatchTypeCount = std::to_underlying(WatchType::Count);
 
 // One watch of the list: a built-in one (each at most once) or a memory watch (at most one per
 // address; not saved, since addresses change every time the game starts). All-zero by default so

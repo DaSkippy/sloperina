@@ -200,7 +200,7 @@ const UiShaderProgram* ui_shader_program(UiProgram which) noexcept {
   if (!g_loaded.load(std::memory_order_acquire))
     return nullptr;
   const int idx = std::to_underlying(which);
-  if (idx < 0 || idx >= static_cast<int>(UiProgram::Count))
+  if (idx < 0 || idx >= std::to_underlying(UiProgram::Count))
     return nullptr;
   return &g_programs[static_cast<usize>(idx)];
 }

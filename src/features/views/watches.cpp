@@ -777,7 +777,7 @@ void WatchesFeature::entry_text(const WatchEntry& e, StringSink& out) noexcept {
     return;
   }
   // gz's watch: the value at the address, as its type; "-" if it isn't readable
-  const usize type = e.type < kWatchTypeCount ? e.type : static_cast<usize>(WatchType::X8);
+  const usize type = e.type < kWatchTypeCount ? e.type : std::to_underlying(WatchType::X8);
   const u8 size = kMemoryTypeSize[type];
   const auto& env = game::active_env();
   u64 value = 0;

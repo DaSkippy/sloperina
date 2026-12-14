@@ -409,7 +409,7 @@ Cap capture_session(MemfileSlot& st) noexcept {
   u32 scalar_cap = memfilefields_count > 0 ? static_cast<u32>(memfilefields_count) : 0u;
   if (scalar_cap > kSessionScalarsMax)
     scalar_cap = kSessionScalarsMax;
-  for (u8 ki = 0; ki < static_cast<u8>(SessionKind::Count); ki++) {
+  for (u8 ki = 0; ki < std::to_underlying(SessionKind::Count); ki++) {
     const auto k = static_cast<SessionKind>(ki);
     const auto kt = kind_type(*gd, k);
     if (!kt) {
@@ -490,7 +490,7 @@ u32 restore_session(const MemfileSlot& st, usize slot_idx) noexcept {
     return 0;
   u32 total = 0;
   i32 logged = 0;
-  std::array<std::optional<KindTable>, static_cast<usize>(SessionKind::Count)> types{};
+  std::array<std::optional<KindTable>, std::to_underlying(SessionKind::Count)> types{};
   for (u8 k = 0; k < types.size(); k++)
     types[k] = kind_type(*gd, static_cast<SessionKind>(k));
 
@@ -512,7 +512,7 @@ u32 restore_session(const MemfileSlot& st, usize slot_idx) noexcept {
     log_restored_field(e.kind, e.hash, logged);
     total++;
   }
-  constexpr auto kStr = static_cast<usize>(SessionKind::Str);
+  constexpr usize kStr = std::to_underlying(SessionKind::Str);
   if (types[kStr]) {
     const auto* strs = st.s_strs.as<SessionStr>();
     for (u32 i = 0; strs && i < st.s_str_count; i++) {
@@ -529,7 +529,7 @@ u32 restore_session(const MemfileSlot& st, usize slot_idx) noexcept {
       std::array<char, kGdStrLen> val = e.val;
       val[kGdStrLen - 1] = 0;
       (void)mem().write_bytes(v, {reinterpret_cast<const u8*>(val.data()), kGdStrLen});
-      log_restored_field(static_cast<u8>(SessionKind::Str), e.hash, logged);
+      log_restored_field(std::to_underlying(SessionKind::Str), e.hash, logged);
       total++;
     }
   }

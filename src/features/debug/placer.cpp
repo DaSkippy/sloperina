@@ -1127,7 +1127,7 @@ uptr PlacerFeature::describe_under(PanelText& t) noexcept {
       else
         app::trf(ss, "life %d/%d", static_cast<int>(a.hp), static_cast<int>(a.max_hp));
     }
-    const bool chest = a.name.view().find("TBox") != std::string_view::npos;
+    const bool chest = a.name.view().contains("TBox");
     FixedString<64> drop, check;
     if (game::actor_layout_string(at, "Drop__DropActor", drop)) {
       auto hs = t.holds.sink();
