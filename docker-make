@@ -2,15 +2,15 @@
 # Run make inside a pinned Docker image (no local devkitPro or GCC install needed).
 #   ./docker-make            build                                   (devkitpro/devkita64)
 #   ./docker-make dist       build and stage install trees in dist/  (devkitpro/devkita64)
-#   ./docker-make test       the layer check, the host syntax check and the host tests (gcc:13: the devkitA64
+#   ./docker-make test       the layer check, the host syntax check and the host tests (gcc:14: the devkitA64
 #                            image's host GCC is too old for them)
-#   ./docker-make test-asan  the host tests under AddressSanitizer and UndefinedBehaviorSanitizer (gcc:13)
-#   ./docker-make check-lang whether lang/template.json is what tools/lang_template.py makes (gcc:13)
+#   ./docker-make test-asan  the host tests under AddressSanitizer and UndefinedBehaviorSanitizer (gcc:14)
+#   ./docker-make check-lang whether lang/template.json is what tools/lang_template.py makes (gcc:14)
 #   ./docker-make clean      on its own, not with another goal
 set -e
 cd "$(dirname "$0")"
 DEVKIT_IMAGE="devkitpro/devkita64@sha256:1fc388c3a0d34bd2045a6dadcb1020e069d5f876a187fd705de14b4440c00282"
-HOST_IMAGE="gcc:13@sha256:923dc680fad02d5dd652b722bd0db26a616aa017d6674389bcaa6141c2e0e872"
+HOST_IMAGE="gcc:14@sha256:ae5dd864170e7b0829922d8f25a9bf69443d304ef2b86aef6f86b858a4899779"
 IMAGE=$DEVKIT_IMAGE
 host=0
 module=0

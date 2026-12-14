@@ -55,7 +55,7 @@ goes back. As in gz, every control can be rebound in **settings > rebind command
   `src/third_party/` holds zstd's decoder and stb_truetype.
 - `src/host/`: PC programs: `mkips.cpp` makes the IPS patch, `nativepreview.cpp` draws sample panels to an image
   (`make nativepreview`). `lib/`: the linker script and the list of symbols the module may import.
-- `tests/`: the host tests (`make test`, GCC 13 or newer), with the fakes they run on.
+- `tests/`: the host tests (`make test`, GCC 14 or newer), with the fakes they run on.
 - `Makefile`, `docker-make`: the build (devkitA64, or the devkitpro/devkita64 Docker image). `VERSION`: the
   release number shown in the about menu; `CONTRIBUTORS.md`, `THANKS.md`: the credits.
 - `data/`: the game's field names, hashes and types, story stages, warp and spawn points, air walls (derived from

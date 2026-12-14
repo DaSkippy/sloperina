@@ -109,38 +109,24 @@ class FixedVec {
 
   // First element matching `pred`, or nullptr.
   template <typename Pred>
-  constexpr T* find(Pred pred) noexcept {
-    for (usize i = 0; i < count_; ++i)
-      if (pred(std::as_const(data_[i])))
-        return &data_[i];
-    return nullptr;
-  }
-  template <typename Pred>
-  constexpr const T* find(Pred pred) const noexcept {
-    for (usize i = 0; i < count_; ++i)
-      if (pred(data_[i]))
-        return &data_[i];
-    return nullptr;
+  constexpr auto* find(this auto& self, Pred pred) noexcept {
+    for (usize i = 0; i < self.count_; ++i)
+      if (pred(std::as_const(self.data_[i])))
+        return &self.data_[i];
+    return static_cast<decltype(self.data_.data())>(nullptr);
   }
 
-  constexpr T& front() noexcept { return data_[0]; }
-  constexpr const T& front() const noexcept { return data_[0]; }
-  constexpr T& back() noexcept { return data_[count_ - 1]; }
-  constexpr const T& back() const noexcept { return data_[count_ - 1]; }
+  constexpr auto& front(this auto& self) noexcept { return self.data_[0]; }
+  constexpr auto& back(this auto& self) noexcept { return self.data_[self.count_ - 1]; }
 
-  constexpr T& operator[](usize i) noexcept { return data_[i]; }
-  constexpr const T& operator[](usize i) const noexcept { return data_[i]; }
+  constexpr auto& operator[](this auto& self, usize i) noexcept { return self.data_[i]; }
 
-  constexpr T* data() noexcept { return data_.data(); }
-  constexpr const T* data() const noexcept { return data_.data(); }
+  constexpr auto* data(this auto& self) noexcept { return self.data_.data(); }
 
-  constexpr T* begin() noexcept { return data_.data(); }
-  constexpr T* end() noexcept { return data_.data() + count_; }
-  constexpr const T* begin() const noexcept { return data_.data(); }
-  constexpr const T* end() const noexcept { return data_.data() + count_; }
+  constexpr auto* begin(this auto& self) noexcept { return self.data_.data(); }
+  constexpr auto* end(this auto& self) noexcept { return self.data_.data() + self.count_; }
 
-  constexpr std::span<T> span() noexcept { return {data_.data(), count_}; }
-  constexpr std::span<const T> span() const noexcept { return {data_.data(), count_}; }
+  constexpr auto span(this auto& self) noexcept { return std::span{self.data_.data(), self.count_}; }
 
  private:
   std::array<T, Capacity> data_{};
@@ -171,8 +157,9 @@ class RingBuf {
       head_ = (head_ + 1) % Capacity;
   }
 
-  constexpr const T& operator[](usize i) const noexcept { return data_[(head_ + i) % Capacity]; }
-  constexpr T& operator[](usize i) noexcept { return data_[(head_ + i) % Capacity]; }
+  constexpr auto& operator[](this auto& self, usize i) noexcept {
+    return self.data_[(self.head_ + i) % Capacity];
+  }
 
   // Iterates oldest to newest.
   template <typename Buf, typename Ref>

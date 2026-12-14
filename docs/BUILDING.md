@@ -8,7 +8,7 @@ exceptions, `constinit` globals, the layers) are in [ARCHITECTURE.md](ARCHITECTU
 ## Prerequisites
 
 - [devkitA64](https://devkitpro.org/wiki/Getting_Started) (`DEVKITPRO` set; provides `aarch64-none-elf-g++` and
-  `elf2nso`) and a host C++23 compiler (GCC 13 or newer, `HOSTCXX`, default `g++`), **or**
+  `elf2nso`) and a host C++23 compiler (GCC 14 or newer, `HOSTCXX`, default `g++`), **or**
 - Docker: `./docker-make` runs the Makefile in the pinned `devkitpro/devkita64` image.
 
 ## Building
@@ -50,8 +50,8 @@ a template not regenerated after a menu text changed), compiles every Switch-onl
 isn't Switch-only, plus the fakes in `tests/fakes/`: file system, memory, input, svc). The tests compile with
 `-std=c++23 -Wall -Wextra -Werror`.
 
-They need GCC 13 or newer. The devkitA64 image's host GCC is older, so `./docker-make test` runs them in a pinned
-`gcc:13` image, as CI does. Run it on its own (not with `dist` in the same command); after switching host compilers,
+They need GCC 14 or newer. The devkitA64 image's host GCC is older, so `./docker-make test` runs them in a pinned
+`gcc:14` image, as CI does. Run it on its own (not with `dist` in the same command); after switching host compilers,
 delete `obj/host_lib`, `obj/host_syntax` and `obj/tests`, which Make doesn't rebuild for a new compiler.
 
 The suites are the `tests/test_*.cpp` files, one suite a file, each named for what it checks (the list:

@@ -7,7 +7,7 @@
 #   make dist       stage install trees in dist/ (atmosphere/, lichii/, exefs/, console/)
 #   make clean
 #
-# Needs devkitA64 (DEVKITPRO set) and a host C++23 compiler (GCC 13 or newer for the tests), or ./docker-make.
+# Needs devkitA64 (DEVKITPRO set) and a host C++23 compiler (GCC 14 or newer for the tests), or ./docker-make.
 
 # "<VERSION> (<git describe>)", or "<VERSION>" alone on its own tag v<VERSION> (as ./docker-make makes it).
 ifeq ($(origin PACKAGE_VERSION), undefined)

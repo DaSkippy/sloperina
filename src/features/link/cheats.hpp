@@ -61,8 +61,7 @@ class CheatsFeature final : public app::Feature {
   std::span<const app::FeatureVerb> remote_verbs() const noexcept override;
   bool remote_cheat(std::string_view args, StringSink& out) noexcept;
 
-  bool& enabled(Cheat c) noexcept { return flags_[std::to_underlying(c)]; }
-  bool enabled(Cheat c) const noexcept { return flags_[std::to_underlying(c)]; }
+  auto& enabled(this auto& self, Cheat c) noexcept { return self.flags_[std::to_underlying(c)]; }
 
   bool& inf_energy = flags_[std::to_underlying(Cheat::Energy)];
   bool& inf_rupees = flags_[std::to_underlying(Cheat::Rupees)];

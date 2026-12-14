@@ -22,7 +22,7 @@ lives and how the module loads; [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) t
 
 1. `./docker-make dist`. It must build without warnings; the link fails if the module would import a symbol that
    isn't in `lib/imports.txt` (add one only after checking main or sdk exports it).
-2. `make test` (GCC 13 or newer) or `./docker-make test` (a pinned GCC 13 image, as CI): the layer check, the
+2. `make test` (GCC 14 or newer) or `./docker-make test` (a pinned GCC 14 image, as CI): the layer check, the
    syntax check of the Switch-only code, then every host test. `./docker-make test-asan` runs the tests again under
    AddressSanitizer and UndefinedBehaviorSanitizer. Add a test in `tests/` for logic that can run without the game.
 3. Copy `dist/lichii/load/0400486024DEC000/sloperinaGZ/exefs/*` into the emulator's
