@@ -160,7 +160,6 @@ bool actor_remove(uptr actor) noexcept;
 bool actor_running(uptr actor) noexcept;
 
 // Spawning (fire-and-forget or tracked async handle).
-bool actor_spawn(std::string_view name, Vec3 pos, f32 yaw_degrees, u32* result = nullptr) noexcept;
 bool actor_spawn_handle(std::string_view name, Vec3 pos, f32 yaw_degrees, uptr& handle,
                         u32* result = nullptr) noexcept;
 SpawnPollResult actor_spawn_poll(uptr& handle, uptr& actor_out) noexcept;

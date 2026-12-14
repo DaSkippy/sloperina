@@ -169,11 +169,6 @@ void AgeFeature::set_child(bool child) noexcept {
     (void)gd->set_bool(game::field::kIsChildhood, child);
 }
 
-bool AgeFeature::map_has_version(std::string_view map_name, int age) const noexcept {
-  FixedString<64> tmp{};
-  return resolve_age_version(map_name, age, tmp);
-}
-
 void AgeFeature::apply_age(int age) noexcept {
   auto gd = game::active_gamedata();
   if (!gd.has_value())

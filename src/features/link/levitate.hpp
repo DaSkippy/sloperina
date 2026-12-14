@@ -17,31 +17,6 @@ enum class LinkRecordStatus : u8 {
   Ready = 1,
 };
 
-// Game operations used by levitation: the live game's by default (kLiveLevitateOps), or a host
-// test's stubs (set_test_ops). Every entry is non-null.
-struct LevitateTestOps {
-  uptr (*cct_motion_record)() noexcept = nullptr;
-  bool (*cct_noclip_begin)() noexcept = nullptr;
-  bool (*cct_noclip_active)() noexcept = nullptr;
-  bool (*cct_noclip_move)(Vec3 pos) noexcept = nullptr;
-  void (*cct_noclip_end)() noexcept = nullptr;
-  bool (*cct_reset_vertical_velocity)(uptr actor) noexcept = nullptr;
-  bool (*cct_clear_fall_distance)(uptr actor) noexcept = nullptr;
-  std::optional<bool> (*cct_on_ground)(uptr actor) noexcept = nullptr;
-  uptr (*link_actor)() noexcept = nullptr;
-  std::optional<Vec3> (*link_drawn_pos)() noexcept = nullptr;
-  std::optional<Vec2> (*link_facing)() noexcept = nullptr;
-  std::optional<Vec2> (*camera_forward)() noexcept = nullptr;
-  bool (*is_mapped)(uptr addr, usize len) noexcept = nullptr;
-  bool (*cmd_held)(app::Command cmd) noexcept = nullptr;
-  bool (*cmd_pressed)(app::Command cmd) noexcept = nullptr;
-  void (*sticks)(i32& lx, i32& ly) noexcept = nullptr;
-  u64 (*tick_now)() noexcept = nullptr;
-  u64 (*tick_freq)() noexcept = nullptr;
-};
-
-extern const LevitateTestOps kLiveLevitateOps;
-
 class LevitateFeature final : public app::Feature {
  public:
   static constexpr f64 kPhysY = 0.585;
@@ -65,28 +40,6 @@ class LevitateFeature final : public app::Feature {
   bool floating() const noexcept { return active; }
   std::string_view state_text() noexcept;
   void drop() noexcept;
-
-  // Host-test helpers.
-  // nullptr restores the live game's operations.
-  void set_test_ops(const LevitateTestOps* ops) noexcept { ops_ = ops ? ops : &kLiveLevitateOps; }
-  void reset_for_test() noexcept;
-  void start_float_for_test(uptr rec, bool has_motion) noexcept;
-  void step_float_for_test(f64 dt, bool menu_open) noexcept;
-  void set_heading_state_for_test(f64 clock, f64 next_sample, f64 vx, f64 hx) noexcept;
-  f64 vel_y_for_test() const noexcept { return vel_y_; }
-  f64 pos_y_for_test() const noexcept { return pos_y_; }
-  uptr record_for_test() const noexcept { return record_; }
-  bool record_has_motion_for_test() const noexcept { return record_has_motion_; }
-  bool moving_link_for_test() const noexcept { return moving_link_; }
-  uptr landing_actor_for_test() const noexcept { return landing_actor_; }
-  void set_record_for_test(uptr rec, bool has_motion) noexcept {
-    record_ = rec;
-    record_has_motion_ = has_motion;
-  }
-  void set_floating_for_test(bool f, bool m) noexcept {
-    active = f;
-    moving_link_ = m;
-  }
 
   bool enabled = false;
   bool active = false;
@@ -123,8 +76,6 @@ class LevitateFeature final : public app::Feature {
   void read_stick(f64& sx, f64& sy) const noexcept;
   bool read_camera_forward(f64& fx, f64& fz) const noexcept;
   bool stick_way(f64& ux, f64& uz, f64& tilt) const noexcept;
-
-  const LevitateTestOps* ops_ = &kLiveLevitateOps;
 
   // Physics record state.
   uptr record_ = 0;

@@ -475,10 +475,4 @@ void scene_depth_set_keep_last(bool keep) noexcept {
   g_keep_last.store(keep, std::memory_order_relaxed);
 }
 
-void scene_depth_reset() noexcept {
-  g_last_result = 0;
-  for (auto& k : g_known)
-    k = {};
-}
-
 }  // namespace gz::render

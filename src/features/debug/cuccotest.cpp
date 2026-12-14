@@ -7,7 +7,6 @@
 #include "app/binds.hpp"
 #include "app/ui/builder.hpp"
 #include "app/ui/menu.hpp"
-#include "core/state_machine.hpp"
 #include "features/link/levitate.hpp"
 #include "features/link/position.hpp"
 #include "features/views/drownview.hpp"

@@ -39,7 +39,6 @@ class AgeFeature final : public app::Feature {
   bool reload_map_as(int age) noexcept;
   bool warp_to_silent(std::string_view map_name, std::string_view last_start,
                       bool have_pos) noexcept;
-  bool map_has_version(std::string_view map_name, int age) const noexcept;
 
  private:
   void apply_age(int age) noexcept;

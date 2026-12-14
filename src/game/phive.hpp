@@ -19,20 +19,7 @@ struct RaycastHit {
   Vec3 normal{};
 };
 
-// Optional host-test call overrides for CCT setters (nullptr = call game functions via call_game).
-struct CctTestHooks {
-  void (*force_no_hit)(uptr body, bool enable) noexcept = nullptr;
-  void (*set_position)(uptr property, const Vec3* pos) noexcept = nullptr;
-  void (*set_velocity)(uptr body, const Vec3* vel) noexcept = nullptr;
-  void (*set_rotation)(uptr property, const f32 rot[9]) noexcept = nullptr;
-};
-
-void cct_set_test_hooks(const CctTestHooks* hooks) noexcept;
-void cct_reset_state_for_test() noexcept;
-
-// Direct low-level setters on a resolved CctHandles.
-bool cct_set_position(const CctHandles& cct, Vec3 pos) noexcept;
-bool cct_set_velocity(const CctHandles& cct, Vec3 vel) noexcept;
+// Direct low-level setter on a resolved CctHandles.
 bool cct_force_no_hit(const CctHandles& cct, bool enable) noexcept;
 
 // Moves Link's controller to `position` (each axis within +-100000) and, when `rotation` (a 3x3

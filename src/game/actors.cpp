@@ -668,10 +668,6 @@ bool actor_remove(uptr actor) noexcept {
   return ok;
 }
 
-bool actor_spawn(std::string_view name, Vec3 pos, f32 yaw_degrees, u32* result) noexcept {
-  return spawn_request(name, pos, yaw_degrees, nullptr, kCreateQueue, result);
-}
-
 bool actor_spawn_handle(std::string_view name, Vec3 pos, f32 yaw_degrees, uptr& handle,
                         u32* result) noexcept {
   handle = 0;

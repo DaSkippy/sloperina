@@ -1,6 +1,5 @@
 #include "features/link/remake.hpp"
 
-#include "core/state_machine.hpp"
 #include "features/link/age.hpp"
 #include "features/link/levitate.hpp"
 #include "features/link/position.hpp"

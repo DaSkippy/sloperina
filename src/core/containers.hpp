@@ -133,64 +133,6 @@ class FixedVec {
   usize count_ = 0;
 };
 
-// Fixed-capacity ring buffer (overwrites oldest on push when full).
-template <typename T, usize Capacity>
-class RingBuf {
-  static_assert(Capacity >= 1);
-
- public:
-  constexpr usize size() const noexcept { return count_; }
-  constexpr bool empty() const noexcept { return count_ == 0; }
-  constexpr usize capacity() const noexcept { return Capacity; }
-
-  constexpr void clear() noexcept {
-    head_ = 0;
-    count_ = 0;
-  }
-
-  constexpr void push(const T& v) noexcept {
-    const usize idx = (head_ + count_) % Capacity;
-    data_[idx] = v;
-    if (count_ < Capacity)
-      ++count_;
-    else
-      head_ = (head_ + 1) % Capacity;
-  }
-
-  constexpr auto& operator[](this auto& self, usize i) noexcept {
-    return self.data_[(self.head_ + i) % Capacity];
-  }
-
-  // Iterates oldest to newest.
-  template <typename Buf, typename Ref>
-  class Iter {
-   public:
-    constexpr Iter(Buf* buf, usize i) noexcept : buf_(buf), i_(i) {}
-    constexpr Ref operator*() const noexcept { return (*buf_)[i_]; }
-    constexpr Iter& operator++() noexcept {
-      ++i_;
-      return *this;
-    }
-    constexpr bool operator==(const Iter& o) const noexcept { return i_ == o.i_; }
-
-   private:
-    Buf* buf_;
-    usize i_;
-  };
-  using iterator = Iter<RingBuf, T&>;
-  using const_iterator = Iter<const RingBuf, const T&>;
-
-  constexpr iterator begin() noexcept { return {this, 0}; }
-  constexpr iterator end() noexcept { return {this, count_}; }
-  constexpr const_iterator begin() const noexcept { return {this, 0}; }
-  constexpr const_iterator end() const noexcept { return {this, count_}; }
-
- private:
-  std::array<T, Capacity> data_{};
-  usize head_ = 0;
-  usize count_ = 0;
-};
-
 // Type-safe bitmask wrapper for scoped enums (C++23 std::to_underlying).
 template <typename Enum>
   requires std::is_enum_v<Enum>

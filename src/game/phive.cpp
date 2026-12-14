@@ -60,7 +60,6 @@ using BodyList = FixedVec<uptr, kMaxSavedBodies>;
 
 constinit FixedVec<SavedBody, kMaxSavedBodies> g_saved{};
 constinit bool g_restore_wait_logged = false;
-constinit const CctTestHooks* g_hooks = nullptr;
 
 bool writable(const GameEnv& env, uptr p, usize size) noexcept {
   return p != 0 && (p & 7u) == 0 && env.mem->is_mapped(p, size, platform::MemPerm::ReadWrite);
@@ -70,25 +69,16 @@ bool same_cct(const CctHandles& a, const CctHandles& b) noexcept {
   return a.actor == b.actor && a.property == b.property && a.body == b.body;
 }
 
-// Calls the test hook when installed, else the game function at `off`.
-template <typename Arg, typename Hook>
-void call_cct(const GameEnv& env, Hook CctTestHooks::* hook, uptr off, uptr handle, Arg arg) noexcept {
-  if (g_hooks && g_hooks->*hook)
-    (g_hooks->*hook)(handle, arg);
-  else
-    call_game<void(uptr, Arg)>(env.main_base, off, handle, arg);
-}
-
 void do_force_no_hit(const GameEnv& env, uptr body, bool enable) noexcept {
-  call_cct(env, &CctTestHooks::force_no_hit, env.build->cct_force_no_hit, body, enable);
+  call_game<void(uptr, bool)>(env.main_base, env.build->cct_force_no_hit, body, enable);
 }
 
 void do_set_position(const GameEnv& env, uptr prop, const Vec3* pos) noexcept {
-  call_cct(env, &CctTestHooks::set_position, env.build->cct_set_position, prop, pos);
+  call_game<void(uptr, const Vec3*)>(env.main_base, env.build->cct_set_position, prop, pos);
 }
 
 void do_set_velocity(const GameEnv& env, uptr body, const Vec3* vel) noexcept {
-  call_cct(env, &CctTestHooks::set_velocity, env.build->cct_set_velocity, body, vel);
+  call_game<void(uptr, const Vec3*)>(env.main_base, env.build->cct_set_velocity, body, vel);
 }
 
 // Actor -> components (off::kActorComponents) -> ... -> CCT property, and its body (+0x20), each checked
@@ -204,26 +194,6 @@ void follow_body(const GameEnv& env, const CctHandles& current) noexcept {
     do_force_no_hit(env, g_owner.body, true);
 }
 
-}  // namespace
-
-void cct_set_test_hooks(const CctTestHooks* hooks) noexcept { g_hooks = hooks; }
-
-void cct_reset_state_for_test() noexcept {
-  g_owner = {};
-  g_saved.clear();
-  g_restore_wait_logged = false;
-}
-
-bool cct_set_position(const CctHandles& cct, Vec3 pos) noexcept {
-  const auto& env = active_env();
-  if (!cct.property || !env || !pos.bounded(kMaxWorldCoord))
-    return false;
-  do_set_position(env, cct.property, &pos);
-  return true;
-}
-
-namespace {
-
 // The controller property's own rotation setter (its vtable slot 0x110), when slot 0xE8 is the
 // position setter this build is known by.
 using SetRotationFn = void(uptr, const f32*);
@@ -253,20 +223,10 @@ bool cct_teleport(Vec3 position, const f32* rotation) noexcept {
   do_set_position(env, cur.property, &position);
   if (rotation) {
     // After the position: the setter keeps the pending one.
-    if (g_hooks && g_hooks->set_rotation)
-      g_hooks->set_rotation(cur.property, rotation);
-    else if (auto* set_rotation = cct_rotation_setter(env))
+    if (auto* set_rotation = cct_rotation_setter(env))
       set_rotation(cur.property, rotation);
   }
   (void)cct_reset_vertical_velocity(cur.actor);
-  return true;
-}
-
-bool cct_set_velocity(const CctHandles& cct, Vec3 vel) noexcept {
-  const auto& env = active_env();
-  if (!cct.body || !env || !vel.bounded(kMaxVelocity))
-    return false;
-  do_set_velocity(env, cct.body, &vel);
   return true;
 }
 

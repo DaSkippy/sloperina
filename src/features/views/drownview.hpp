@@ -33,7 +33,6 @@ class DrownViewFeature final : public app::Feature {
   // Where it comes back after drowning.
   DrownAt respawn(uptr actor, Vec3& out) noexcept;
   // Sets a cucco's WarpPos (where it comes back until the game sets it again).
-  bool set_warp(uptr actor, Vec3 p) noexcept;
 
   // The actor the drown watches follow (0: none; forgotten when it goes).
   void watch(uptr actor) noexcept;

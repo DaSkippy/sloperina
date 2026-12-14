@@ -10,7 +10,6 @@
 #include "app/ui/menu.hpp"
 #include "app/ui/osk.hpp"
 #include "core/containers.hpp"
-#include "core/state_machine.hpp"
 #include "render/game_image.hpp"
 
 namespace gz::app::remote {

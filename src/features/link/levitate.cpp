@@ -116,76 +116,25 @@ std::optional<Vec2> live_camera_forward() noexcept {
   return Vec2{static_cast<f32>(dx / len), static_cast<f32>(dz / len)};
 }
 
+bool is_mapped_rw(uptr addr, usize len) noexcept {
+  const auto& env = game::active_env();
+  return env.mem != nullptr && env.mem->is_mapped(addr, len, platform::MemPerm::ReadWrite);
+}
+
+bool cmd_held(app::Command c) noexcept {
+  return app::binds().held(c, platform::npad_input().held());
+}
+
 }  // namespace
 
-constinit const LevitateTestOps kLiveLevitateOps = {
-    .cct_motion_record = game::cct_motion_record,
-    .cct_noclip_begin = game::cct_noclip_begin,
-    .cct_noclip_active = game::cct_noclip_active,
-    .cct_noclip_move = game::cct_noclip_move,
-    .cct_noclip_end = game::cct_noclip_end,
-    .cct_reset_vertical_velocity = game::cct_reset_vertical_velocity,
-    .cct_clear_fall_distance = game::cct_clear_fall_distance,
-    .cct_on_ground = game::cct_on_ground,
-    .link_actor = game::link_actor,
-    .link_drawn_pos = game::link_drawn_pos,
-    .link_facing = []() noexcept {
-      return game::link_facing().transform([](const game::LinkFacing& f) {
-        return Vec2{static_cast<f32>(f.fx), static_cast<f32>(f.fz)};
-      });
-    },
-    .camera_forward = live_camera_forward,
-    .is_mapped = [](uptr addr, usize len) noexcept {
-      const auto& env = game::active_env();
-      return env.mem != nullptr && env.mem->is_mapped(addr, len, platform::MemPerm::ReadWrite);
-    },
-    .cmd_held = [](app::Command c) noexcept {
-      return app::binds().held(c, platform::npad_input().held());
-    },
-    .cmd_pressed = [](app::Command c) noexcept { return app::binds().triggered(c); },
-    .sticks = [](i32& lx, i32& ly) noexcept {
-      const auto st = platform::npad_input().sticks();
-      lx = st.lx;
-      ly = st.ly;
-    },
-    .tick_now = platform::monotonic_ticks,
-    .tick_freq = platform::tick_frequency,
-};
-
 constinit LevitateFeature g_levitate{};
-
-void LevitateFeature::reset_for_test() noexcept {
-  const auto* ops = ops_;
-  *this = LevitateFeature{};
-  ops_ = ops;
-}
-
-void LevitateFeature::start_float_for_test(uptr rec, bool has_motion) noexcept {
-  record_ = rec;
-  record_has_motion_ = has_motion;
-  float_start();
-}
-
-void LevitateFeature::step_float_for_test(f64 dt, bool menu_open) noexcept {
-  float_step(dt, menu_open);
-}
-
-void LevitateFeature::set_heading_state_for_test(f64 clock, f64 next_sample, f64 vx,
-                                                 f64 hx) noexcept {
-  float_clock_ = clock;
-  next_heading_sample_ = next_sample;
-  vel_x_ = vx;
-  heading_x_ = hx;
-  past_headings_[0][0] = hx;
-  past_headings_[1][0] = hx;
-}
 
 bool LevitateFeature::record_at_follows_link(uptr addr) const noexcept {
   if (!addr || (addr & 7u) != 0)
     return false;
-  if (!ops_->is_mapped(addr, kRecordSize))
+  if (!is_mapped_rw(addr, kRecordSize))
     return false;
-  const auto drawn = ops_->link_drawn_pos();
+  const auto drawn = game::link_drawn_pos();
   if (!drawn.has_value())
     return false;
   const auto* pos = reinterpret_cast<const volatile f64*>(addr);
@@ -199,8 +148,8 @@ bool LevitateFeature::record_follows_link() const noexcept {
 }
 
 uptr LevitateFeature::ensure_record() noexcept {
-  const uptr current = ops_->cct_motion_record();
-  if (current == 0 || !ops_->is_mapped(current, kRecordSize)) {
+  const uptr current = game::cct_motion_record();
+  if (current == 0 || !is_mapped_rw(current, kRecordSize)) {
     record_ = 0;
     return 0;
   }
@@ -225,9 +174,9 @@ void LevitateFeature::write_record(uptr addr, f64 x, f64 y, f64 z, f32 vx, f32 v
   if (!write_motion)
     return;
   if (vx * vx + vz * vz < static_cast<f32>(kStillSpeed * kStillSpeed)) {
-    if (auto facing = ops_->link_facing(); facing.has_value()) {
-      vx = static_cast<f32>(facing->x * kTinyVelocity);
-      vz = static_cast<f32>(facing->y * kTinyVelocity);
+    if (auto facing = game::link_facing(); facing.has_value()) {
+      vx = static_cast<f32>(facing->fx * kTinyVelocity);
+      vz = static_cast<f32>(facing->fz * kTinyVelocity);
     }
   }
   std::array<u8, kMotionSize> motion = kCapturedMotion;
@@ -268,7 +217,7 @@ bool LevitateFeature::record_move(f64 x, f64 y, f64 z, f32 face_vx, f32 face_vz,
 }
 
 void LevitateFeature::record_resync() noexcept {
-  const auto drawn = ops_->link_drawn_pos();
+  const auto drawn = game::link_drawn_pos();
   if (!ensure_record() || !drawn.has_value())
     return;
   auto* pos = reinterpret_cast<volatile f64*>(record_);
@@ -285,16 +234,14 @@ void LevitateFeature::record_resync() noexcept {
 }
 
 int LevitateFeature::vertical_input() const noexcept {
-  if (ops_->cmd_held(app::Command::Hover))
+  if (cmd_held(app::Command::Hover))
     return 0;
-  return (ops_->cmd_held(app::Command::Rise) ? 1 : 0) - (ops_->cmd_held(app::Command::Sink) ? 1 : 0);
+  return (cmd_held(app::Command::Rise) ? 1 : 0) - (cmd_held(app::Command::Sink) ? 1 : 0);
 }
 
 void LevitateFeature::read_stick(f64& sx, f64& sy) const noexcept {
-  i32 lx = 0;
-  i32 ly = 0;
-  ops_->sticks(lx, ly);
-  const f64 len = static_cast<f64>(hypotf(static_cast<f32>(lx), static_cast<f32>(ly)));
+  const auto st = platform::npad_input().sticks();
+  const f64 len = static_cast<f64>(hypotf(static_cast<f32>(st.lx), static_cast<f32>(st.ly)));
   if (len < kStickDead) {
     sx = 0.0;
     sy = 0.0;
@@ -303,12 +250,12 @@ void LevitateFeature::read_stick(f64& sx, f64& sy) const noexcept {
   f64 scale = (len - kStickDead) / (kStickMax - kStickDead) / len;
   if (scale * len > 1.0)
     scale = 1.0 / len;
-  sx = lx * scale;
-  sy = ly * scale;
+  sx = st.lx * scale;
+  sy = st.ly * scale;
 }
 
 bool LevitateFeature::read_camera_forward(f64& fx, f64& fz) const noexcept {
-  const auto v = ops_->camera_forward();
+  const auto v = live_camera_forward();
   if (!v.has_value())
     return false;
   fx = v->x;
@@ -335,13 +282,13 @@ bool LevitateFeature::stick_way(f64& ux, f64& uz, f64& tilt) const noexcept {
 void LevitateFeature::drop() noexcept {
   if (!active) {
     if (!phasing_)
-      ops_->cct_noclip_end();
+      game::cct_noclip_end();
     return;
   }
   active = false;
   if (moving_link_) {
-    const bool reset = ops_->cct_reset_vertical_velocity(float_actor_);
-    (void)ops_->cct_clear_fall_distance(float_actor_);
+    const bool reset = game::cct_reset_vertical_velocity(float_actor_);
+    (void)game::cct_clear_fall_distance(float_actor_);
     landing_actor_ = float_actor_;
     landed_frames_ = 0;
     platform::log_printf("levitate: release controller velocity reset %s; landing protection on",
@@ -354,11 +301,11 @@ void LevitateFeature::drop() noexcept {
     }
     moving_link_ = false;
   }
-  ops_->cct_noclip_end();
+  game::cct_noclip_end();
 }
 
 void LevitateFeature::float_start() noexcept {
-  float_actor_ = ops_->link_actor();
+  float_actor_ = game::link_actor();
   landing_actor_ = 0;
   landed_frames_ = 0;
   const auto* r = reinterpret_cast<const volatile f64*>(record_);
@@ -370,7 +317,7 @@ void LevitateFeature::float_start() noexcept {
   past_headings_ = {};
   frozen_frames_ = 0;
   float_trace_ = 0;
-  const auto drawn = ops_->link_drawn_pos();
+  const auto drawn = game::link_drawn_pos();
   if (drawn.has_value()) {
     last_drawn_ = *drawn;
     controller_y_offset_ = pos_y_ - drawn->y;
@@ -457,21 +404,21 @@ void LevitateFeature::float_step(f64 dt, bool menu_open) noexcept {
   const f64 cx = pos[0];
   const f64 cy = pos[1];
   const f64 cz = pos[2];
-  const Vec3 drawn = ops_->link_drawn_pos().value_or(Vec3{});
+  const Vec3 drawn = game::link_drawn_pos().value_or(Vec3{});
   track_frozen(cx, cy, cz, drawn);
 
   const int vertical = vertical_input();
   const bool descend_through_floor = !menu_open && no_collision && vertical < 0;
-  const bool noclip_on = ops_->cct_noclip_active();
+  const bool noclip_on = game::cct_noclip_active();
   if (cy > pos_y_ && !descend_through_floor && !noclip_on)
     pos_y_ = cy;
   if (float_trace_ < kFloatTraceFrames) {  // what the game did with our last write
-    const Vec2 facing = ops_->link_facing().value_or(Vec2{});
+    const auto facing = game::link_facing().value_or(game::LinkFacing{});
     platform::log_printf(
         "levitate f%d: record y %.3f (we wrote %.3f) x %.3f z %.3f | drawn y %.3f | facing %.3f,%.3f | "
         "frozen %d clock %.2f",
-        float_trace_, cy, last_written_[1], cx, cz, static_cast<double>(drawn.y), static_cast<double>(facing.x),
-        static_cast<double>(facing.y), frozen_frames_, float_clock_);
+        float_trace_, cy, last_written_[1], cx, cz, static_cast<double>(drawn.y),
+        static_cast<double>(facing.fx), static_cast<double>(facing.fz), frozen_frames_, float_clock_);
     ++float_trace_;
   }
 
@@ -493,7 +440,7 @@ void LevitateFeature::float_step(f64 dt, bool menu_open) noexcept {
   if (noclip_on) {
     const Vec3 target = {static_cast<f32>(pos_x_), static_cast<f32>(pos_y_ - controller_y_offset_),
                          static_cast<f32>(pos_z_)};
-    if (!ops_->cct_noclip_move(target)) {
+    if (!game::cct_noclip_move(target)) {
       drop();
       render::post_notice("levitate: controller unavailable; stopped");
       return;
@@ -506,8 +453,8 @@ void LevitateFeature::float_step(f64 dt, bool menu_open) noexcept {
   write_record(record_, pos_x_, pos_y_, pos_z_, static_cast<f32>(vel_x_), static_cast<f32>(vel_y_),
                static_cast<f32>(vel_z_), record_has_motion_ && cleared);
 
-  const bool reset_ok = ops_->cct_reset_vertical_velocity(float_actor_);
-  const bool clear_ok = ops_->cct_clear_fall_distance(float_actor_);
+  const bool reset_ok = game::cct_reset_vertical_velocity(float_actor_);
+  const bool clear_ok = game::cct_clear_fall_distance(float_actor_);
   if (!reset_ok || !clear_ok) {
     drop();
     render::post_notice("levitate: fall protection unavailable; stopped");
@@ -552,7 +499,7 @@ void LevitateFeature::walls_stop() noexcept {
   walking_through_ = false;
   held_back_for_ = 0.0;
   if (phasing_) {
-    const uptr actor = ops_->link_actor();
+    const uptr actor = game::link_actor();
     (void)game::cct_reset_vertical_velocity(actor);
     (void)game::cct_clear_fall_distance(actor);
     landing_actor_ = actor;
@@ -658,8 +605,8 @@ void LevitateFeature::walls_step(f64 dt, bool double_speed) noexcept {
 }
 
 f64 LevitateFeature::frame_seconds() noexcept {
-  const u64 now = ops_->tick_now();
-  const u64 freq = ops_->tick_freq();
+  const u64 now = platform::monotonic_ticks();
+  const u64 freq = platform::tick_frequency();
   f64 dt = (last_tick_ != 0 && freq != 0)
                ? static_cast<f64>(now - last_tick_) / static_cast<f64>(freq)
                : 0.0;
@@ -672,14 +619,14 @@ f64 LevitateFeature::frame_seconds() noexcept {
 void LevitateFeature::protect_landing(bool menu_open) noexcept {
   if (!landing_actor_)
     return;
-  const uptr actor = ops_->link_actor();
+  const uptr actor = game::link_actor();
   if (actor && actor != landing_actor_) {
     landing_actor_ = 0;
     return;
   }
-  if (!ops_->cct_clear_fall_distance(landing_actor_))
+  if (!game::cct_clear_fall_distance(landing_actor_))
     return;
-  const auto grounded = ops_->cct_on_ground(landing_actor_);
+  const auto grounded = game::cct_on_ground(landing_actor_);
   if (grounded.has_value()) {
     landed_frames_ = *grounded ? landed_frames_ + (!menu_open ? 1u : 0u) : 0u;
     if (landed_frames_ >= 6u) {
@@ -732,7 +679,7 @@ bool LevitateFeature::in_exit_zone() noexcept {
 }
 
 void LevitateFeature::handle_toggle(bool menu_open) noexcept {
-  const bool pressed_toggle = ops_->cmd_pressed(app::Command::Levitate);
+  const bool pressed_toggle = app::binds().triggered(app::Command::Levitate);
   const bool want_walls = cheats_feature().enabled(Cheat::WalkThroughWalls);
   in_exit_ = (active || phasing_ || (enabled && pressed_toggle) || want_walls) && in_exit_zone();
   if (in_exit_ && active) {
@@ -782,8 +729,8 @@ void LevitateFeature::on_frame(bool menu_open) noexcept {
   protect_landing(menu_open);
   handle_toggle(menu_open);
 
-  const uptr current = ops_->cct_motion_record();
-  const bool current_ok = current != 0 && ops_->is_mapped(current, kRecordSize);
+  const uptr current = game::cct_motion_record();
+  const bool current_ok = current != 0 && is_mapped_rw(current, kRecordSize);
   const bool mapped = record_ != 0 && current == record_ && current_ok;
   const bool moved_away = record_ != 0 && current_ok && current != record_;
   if (record_ && (!mapped || moved_away ||
@@ -818,7 +765,7 @@ void LevitateFeature::on_frame(bool menu_open) noexcept {
     walls_known_ = false;
     walls_stop();
     if (!active && !phasing_)
-      ops_->cct_noclip_end();
+      game::cct_noclip_end();
     return;
   }
 
@@ -831,14 +778,14 @@ void LevitateFeature::on_frame(bool menu_open) noexcept {
 
   if (active) {
     if (no_collision) {
-      if (!ops_->cct_noclip_begin()) {
+      if (!game::cct_noclip_begin()) {
         drop();
         render::post_notice("levitate: controller unavailable; stopped");
         return;
       }
     } else {
-      ops_->cct_noclip_end();
-      if (ops_->cct_noclip_active()) {
+      game::cct_noclip_end();
+      if (game::cct_noclip_active()) {
         drop();
         return;
       }
@@ -857,7 +804,7 @@ void LevitateFeature::on_frame(bool menu_open) noexcept {
   }
 
   if (!active && !phasing_)
-    ops_->cct_noclip_end();
+    game::cct_noclip_end();
 }
 
 std::string_view LevitateFeature::state_text() noexcept {

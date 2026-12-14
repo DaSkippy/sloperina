@@ -41,13 +41,6 @@ class TripleBuffer : NonCopyable {
     write_idx_ = (prev & kIndexMask) ^ 1u;
   }
 
-  // Game thread: populate back buffer via callback and publish atomically.
-  template <typename Fn>
-  void publish_with(Fn&& fn) noexcept {
-    fn(write_buf());
-    publish();
-  }
-
   // Render thread: swap in the newest published buffer if one arrived.
   // Returns true if a fresh snapshot was acquired.
   bool acquire() noexcept {

@@ -43,11 +43,6 @@ std::optional<Region> region_at(uptr addr) noexcept {
                 info.type};
 }
 
-bool is_executable(uptr addr) noexcept {
-  const auto r = region_at(addr);
-  return r && r->perm.has(MemPerm::Exec);
-}
-
 void for_each_region(uptr from, uptr to, MemPerms need, FnRef<bool(const Region&)> fn) noexcept {
   for (uptr addr = from; addr < to;) {
     const auto r = region_at(addr);

@@ -53,7 +53,6 @@ inline std::span<u8> span_at(uptr addr, usize n) noexcept {
 }
 
 // True when addr lies in an executable region.
-bool is_executable(uptr addr) noexcept;
 
 // Calls fn for each region overlapping [from, to) whose perms include need, in address order,
 // until fn returns false or a query fails.

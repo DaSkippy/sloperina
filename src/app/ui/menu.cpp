@@ -7,7 +7,6 @@
 #include "app/settings.hpp"
 #include "app/ui/builder.hpp"
 #include "app/ui/osk.hpp"
-#include "core/state_machine.hpp"
 #include "core/string.hpp"
 #include "platform/log.hpp"
 #include "render/game_image.hpp"

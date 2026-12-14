@@ -615,14 +615,6 @@ DrownAt DrownViewFeature::respawn(uptr actor, Vec3& out) noexcept {
   }
 }
 
-bool DrownViewFeature::set_warp(uptr actor, Vec3 p) noexcept {
-  const auto& env = game::active_env();
-  if (kind(actor) != kDrownCucco)
-    return false;
-  const uptr at = blackboard_vec3_at(env, actor, "WarpPos");
-  return at && env.mem->write<Vec3>(at, p).has_value();
-}
-
 void DrownViewFeature::watch(uptr actor) noexcept {
   if (actor == g.watched && (!actor || g.watched_rebind == 0))
     return;

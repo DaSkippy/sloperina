@@ -15,9 +15,7 @@
 #include "core/containers.hpp"
 #include "core/hash.hpp"
 #include "core/math.hpp"
-#include "core/state_machine.hpp"
 #include "core/string.hpp"
-#include "core/text_formats.hpp"
 #include "core/triple_buffer.hpp"
 #include "game/builds.hpp"
 
@@ -282,14 +280,6 @@ static void test_containers() {
   assert(!v.push_back(40));
   assert(v.size() == 3 && v[1] == 20);
 
-  RingBuf<int, 3> r;
-  r.push(1);
-  r.push(2);
-  r.push(3);
-  r.push(4);
-  assert(r.size() == 3);
-  assert(r[0] == 2 && r[1] == 3 && r[2] == 4);
-
   enum class Flag : u32 { A = 1 << 0, B = 1 << 1 };
   BitFlags<Flag> f;
   f.set(Flag::A);
@@ -362,23 +352,6 @@ static void test_binary() {
   assert(!r.read_le<u8>().has_value());
 }
 
-static void test_text_formats() {
-  LineTokenizer tok("# comment\n  foo = bar \r\n\nbaz=123");
-  auto l1 = tok.next();
-  assert(l1.has_value() && !parse_ini_line(*l1).has_value());
-  auto l2 = tok.next();
-  assert(l2.has_value());
-  auto e2 = parse_ini_line(*l2);
-  assert(e2.has_value() && e2->key == "foo" && e2->value == "bar");
-  auto l3 = tok.next();
-  assert(l3.has_value() && !parse_ini_line(*l3).has_value());
-  auto l4 = tok.next();
-  assert(l4.has_value());
-  auto e4 = parse_ini_line(*l4);
-  assert(e4.has_value() && e4->key == "baz" && e4->value == "123");
-  assert(!tok.next().has_value());
-}
-
 static void test_triple_buffer() {
   TripleBuffer<int> tb;
   assert(!tb.acquire());
@@ -396,12 +369,6 @@ static void test_triple_buffer() {
 }
 
 static void test_state_machine_and_math() {
-  FrameTimer t;
-  t.start(2);
-  assert(!t.tick());
-  assert(t.tick());
-  assert(t.expired());
-
   using State = std::variant<int, f32>;
   State st = 7;
   int out = std::visit(Overloaded{[](int x) { return x * 2; }, [](f32) { return 0; }}, st);
@@ -427,7 +394,7 @@ static void test_cpp23_refactors() {
   assert(!parse_i64("+ 7").has_value());
   assert(parse_i64("  -42  ") == -42);
 
-  // PT-07: BitFlags, BinaryReader::read_be, TripleBuffer::publish_with, FixedVec::emplace_back
+  // PT-07: BitFlags, BinaryReader::read_be, FixedVec::emplace_back
   enum class Perm : u32 { R = 1, W = 2, X = 4 };
   BitFlags<Perm> f = Perm::R;
   f |= Perm::W;
@@ -442,10 +409,6 @@ static void test_cpp23_refactors() {
   BinaryReader br(bw.written());
   assert(br.read_be<u32>().value_or(0) == 0x12345678u);
   assert(br.read_be<u16>().value_or(0) == 0xABCDu);
-
-  TripleBuffer<int> tb;
-  tb.publish_with([](int& v) { v = 777; });
-  assert(tb.acquire() && tb.read_buf() == 777);
 
   FixedVec<int, 4> vec;
   assert(vec.emplace_back(10) != nullptr);
@@ -485,7 +448,6 @@ int main() {
   test_containers();
   test_allocators();
   test_binary();
-  test_text_formats();
   test_triple_buffer();
   test_state_machine_and_math();
   test_cpp23_refactors();

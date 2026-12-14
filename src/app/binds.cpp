@@ -3,7 +3,6 @@
 #include "app/lang.hpp"
 #include "app/settings.hpp"
 #include "core/string.hpp"
-#include "core/text_formats.hpp"
 #include "render/ui_frame.hpp"
 
 namespace gz::app {

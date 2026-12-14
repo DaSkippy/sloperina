@@ -44,6 +44,11 @@ struct NonCopyable {
   NonCopyable& operator=(NonCopyable&&) = delete;
 };
 
+template <typename... Ts>
+struct Overloaded : Ts... {
+  using Ts::operator()...;
+};
+
 // Frames in a second, for timeouts written in seconds. The frame hook runs once per game frame
 // (the game's frame counter, main+frame_counter, advances once per hook call).
 inline constexpr u32 kGameFps = 60;
