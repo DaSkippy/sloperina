@@ -17,7 +17,7 @@
 #include "game/phive.hpp"
 #include "platform/log.hpp"
 #include "platform/memory.hpp"
-#include "render/cpu_ui.hpp"
+#include "render/ui_frame.hpp"
 
 // Link's scheduler picks his reaction from his hit component H = [actor+0x270]+0x2B8: with H+0xF4 = 0
 // and the hit's level H+0x2D1 at 3 or 4 it asks main+0x82AD00, which answers HugeHit for level 4. So a

@@ -7,7 +7,7 @@
 #include "core/string.hpp"
 #include "game/env.hpp"
 #include "game/gamedata.hpp"
-#include "render/cpu_ui.hpp"
+#include "render/ui_frame.hpp"
 
 namespace gz::features {
 

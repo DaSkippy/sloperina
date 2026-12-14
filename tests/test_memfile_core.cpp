@@ -23,7 +23,7 @@
 #include "game/patch_abi.hpp"
 #include "game/phive.hpp"
 #include "platform/memory.hpp"
-#include "render/cpu_ui.hpp"
+#include "render/ui_frame.hpp"
 
 using namespace gz;
 using namespace gz::features;

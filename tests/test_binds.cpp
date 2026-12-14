@@ -4,7 +4,7 @@
 
 #include "app/binds.hpp"
 #include "app/settings.hpp"
-#include "render/cpu_ui.hpp"
+#include "render/ui_frame.hpp"
 
 using namespace gz;
 using namespace gz::app;

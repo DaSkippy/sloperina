@@ -13,7 +13,7 @@
 #include "app/ui/menu.hpp"
 #include "app/ui/osk.hpp"
 #include "core/string.hpp"
-#include "render/cpu_ui.hpp"
+#include "render/ui_frame.hpp"
 
 using namespace gz;
 using namespace gz::app;
@@ -36,7 +36,7 @@ struct Hash {
 
 void hash_panel(Hash& h, const render::TextPanel& p) {
   for (const i64 v : {i64{p.visible}, i64{p.is_menu}, i64{p.edit_alone}, i64{p.has_any_hint},
-                      i64{p.title_rows}, i64{p.hint_rows}, i64{p.x}, i64{p.y}, i64{p.scale},
+                      i64{p.title_rows}, i64{p.hint_rows}, i64{p.x}, i64{p.y},
                       static_cast<i64>(p.cols), static_cast<i64>(p.rows), i64{p.scroll_first},
                       i64{p.scroll_visible}, i64{p.scroll_total}, i64{p.scroll_top}, i64{p.inner_first},
                       i64{p.inner_visible}, i64{p.inner_total}, i64{p.inner_top}, i64{p.inner_indent},
@@ -55,10 +55,6 @@ void hash_panel(Hash& h, const render::TextPanel& p) {
     h.a(m.label);
     h.a(m.value);
     h.a(m.widest);
-  }
-  for (const render::TextCell& c : p.cells) {
-    h.b(c.ch);
-    h.b(c.rgb);
   }
 }
 
@@ -227,9 +223,9 @@ int main() {
   std::printf("keyboard hash %#llx\n", static_cast<unsigned long long>(keys.h));
 
   std::fflush(stdout);
-  assert(pages.h == 0x33ef13b266d9f3eeull);
-  assert(named.h == 0xaed3b535046d5f1full);
-  assert(keys.h == 0x89006cb5218c1711ull);
+  assert(pages.h == 0x769b81a9a43cdad8ull);
+  assert(named.h == 0x0b6173ba389329a1ull);
+  assert(keys.h == 0xc57835e8efdb7177ull);
   std::puts("test_menu_pages: ok");
   return 0;
 }

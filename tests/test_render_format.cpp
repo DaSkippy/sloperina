@@ -9,8 +9,7 @@
 #include "app/ui/osk.hpp"
 #include "render/gpu/ui_text.hpp"
 #include "game/astc.hpp"
-#include "render/cpu_ui.hpp"
-#include "host/native_ui.hpp"
+#include "render/ui_frame.hpp"
 #include "render/nvn_types.hpp"
 #include "render/overlay3d.hpp"
 #include "render/scene_depth.hpp"
@@ -29,17 +28,6 @@ void press(gz::app::Command c) {
   bm.cancel(c);
   bm.update(0);
 }
-
-class CountingCanvas final : public IUiCanvas {
- public:
-  void fill_rect(i32, i32, i32, i32, u32) noexcept override { ++rects; }
-  void draw_band(i32, i32, i32, i32, u32, i32) noexcept override { ++bands; }
-  void draw_text(i32, i32, std::string_view, u32, i32) noexcept override { ++texts; }
-
-  int rects = 0;
-  int bands = 0;
-  int texts = 0;
-};
 
 }  // namespace
 
@@ -96,29 +84,7 @@ int main() {
   assert(clipped.has_value());
   assert(!clip_and_project_line(persp, {0.0f, 0.0f, -2.0f}, {0.0f, 0.0f, -1.0f}, 1280, 720).has_value());
 
-  // 3. Shared native_ui rendering across all 4 panel types.
-  CpuUiFrame frame{};
-  frame.menu.visible = true;
-  frame.menu.cols = 24;
-  frame.menu.rows = 2;
-  frame.menu.set_row_meta(0, RowKind::Title, 0, false, "menu");
-  frame.menu.set_row_meta(1, RowKind::ToggleOn, 0, true, "cheats", "on");
-  frame.watches.visible = true;
-  frame.watches.count = 1;
-  std::strncpy(frame.watches.rows[0].label.data(), "x", 15);
-  std::strncpy(frame.watches.rows[0].value.data(), "1.0", 39);
-  frame.input_display.visible = true;
-  frame.input_display.buttons = 1u;
-  frame.guide.visible = true;
-  std::strncpy(frame.guide.text.data(), "A: ok", 191);
-  frame.log_notices.count = 1;
-  std::strncpy(frame.log_notices.entries[0].text.data(), "saved", 95);
-
-  CountingCanvas cc;
-  render_native_frame(cc, frame, 1280, 720);
-  assert(cc.bands >= 5 && cc.texts >= 6 && cc.rects >= 4);
-
-  // 4. SceneDepth bar alpha defaults to 1.0 when depth unavailable.
+  // 3. SceneDepth bar alpha defaults to 1.0 when depth unavailable.
   scene_depth_reset();
   assert(scene_depth_bar_alpha(0x1000u, 12345ull) == 1.0f);
 
@@ -150,43 +116,7 @@ int main() {
   assert(!nvn_same_target(1920, 1440, kNvnFmtRgba8, 2560, 1440, kNvnFmtRgba8));
   assert(!nvn_same_target(2560, 1080, kNvnFmtRgba8, 2560, 1440, kNvnFmtRgba8));
 
-  // 7. The CPU panel at the largest menu size still fits its buffer (at a smaller scale).
-  {
-    TextPanel big{};
-    big.clear();
-    big.visible = true;
-    big.cols = 40;
-    big.rows = 20;
-    big.scale = 48;
-    std::vector<u8> buf(0x180000);
-    const RasterSize sz = rasterize_panel(big, kNvnFmtRgba8, buf.data(), buf.size());
-    assert(sz.w > 0 && sz.h > 0 && static_cast<usize>(sz.w) * static_cast<usize>(sz.h) * 4 <= buf.size());
-    // gz's panel: a cell of margin each side, rows 10 font pixels apart with half a cell above and below,
-    // at least 16 cells wide; the HUD's text a font pixel lower
-    TextPanel small{};
-    small.clear();
-    small.visible = true;
-    small.cols = 5;
-    small.rows = 2;
-    small.scale = 2;
-    small.yoff = 1;
-    small.put_text(0, 1, "x", 0xFFFFFFu);
-    const RasterSize ss = rasterize_panel(small, kNvnFmtRgba8, buf.data(), buf.size());
-    assert(ss.w == (16 + 2) * 8 * 2 && ss.h == (2 * 10 + 8) * 2);
-    // 'x' (8x8 font) in row 1 starts at font pixel (8, 4 + 1 + 10): nothing of it above that row
-    bool lit_above = false, lit_in = false;
-    for (i32 y = 0; y < ss.h; ++y)
-      for (i32 x = 0; x < ss.w; ++x) {
-        const u8* p = buf.data() + (static_cast<usize>(y) * static_cast<usize>(ss.w) + static_cast<usize>(x)) * 4;
-        if (p[0] == 0xFF && p[1] == 0xFF) {
-          lit_above |= y < (4 + 1 + 10) * 2 || x < 8 * 2;
-          lit_in = true;
-        }
-      }
-    assert(lit_in && !lit_above);
-  }
-
-  // 8. The menu: default hints, notices for changes, numbers, the rows that fit on screen.
+  // 7. The menu: default hints, notices for changes, numbers, the rows that fit on screen.
   {
     using namespace gz::app;
     auto& ms = menu_system();
@@ -362,44 +292,6 @@ int main() {
 
   // 11. The overlay's depth: no notice left for the game's thread unless its memory ran out.
   assert(scene_depth_take_notice() == nullptr);
-
-  // gz's style (no GPU UI): the watches as "label (12 cells) value", the padlock after a locked
-  // label; the log right-aligned, newest at the bottom; corners and custom places kept on screen.
-  {
-    WatchFrame w{};
-    w.visible = true;
-    w.show_header = true;
-    w.count = 2;
-    std::strcpy(w.rows[0].label.data(), "speed");
-    std::strcpy(w.rows[0].value.data(), "12.5");
-    std::strcpy(w.rows[1].label.data(), "jump height");
-    std::strcpy(w.rows[1].value.data(), "3");
-    w.rows[1].locked = true;
-    TextPanel p{};
-    gz_watches_panel(w, 3, p);
-    assert(p.visible && p.scale == 3 && p.rows == 3);
-    assert(p.cells[0].ch == 'w' && p.cells[0].rgb == kGzTitleRgb);
-    assert(p.cells[kPanelCols + 0].ch == 's' && p.cells[kPanelCols + 13].ch == '1');
-    assert(p.cells[2 * kPanelCols + 10].ch == 't' && p.cells[2 * kPanelCols + 11].ch == 128);
-    LogFrame log{};
-    log.count = 2;
-    std::strcpy(log.entries[0].text.data(), "new");
-    std::strcpy(log.entries[1].text.data(), "older one");
-    gz_log_panel(log, 2, p);
-    assert(p.visible && p.rows == 2 && p.cols == 9);
-    assert(p.cells[kPanelCols + 6].ch == 'n' && p.cells[0].ch == 'o');
-    InputDisplayFrame in{};
-    in.visible = true;
-    in.show_lstick = true;
-    in.lx = 32767;
-    gz_input_panel(in, 2, p);
-    assert(p.visible && p.cells[1].ch == '1' && p.cells[2].ch == '0' && p.cells[3].ch == '0');
-    assert(gz_auto_scale(1080) == 3 && gz_auto_scale(720) == 2 && gz_auto_scale(200) == 1);
-    const PanelPos br = gz_place(PanelCorner::BottomRight, 0, 0, 100, 50, 1920, 1080, 24);
-    assert(br.x == 1920 - 124 && br.y == 1080 - 74);
-    const PanelPos c = gz_place(PanelCorner::Custom, 990, 10, 100, 50, 1920, 1080, 24);
-    assert(c.x == 1920 - 124 && c.y == 24);
-  }
 
   std::printf("test_render_format: all checks passed\n");
   return 0;

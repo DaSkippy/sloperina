@@ -35,7 +35,7 @@
 #include "game/world.hpp"
 #include "platform/fs.hpp"
 #include "platform/log.hpp"
-#include "render/cpu_ui.hpp"
+#include "render/ui_frame.hpp"
 
 #include "game/generated/flagnames.h"
 #include "game/generated/memfilefields.h"

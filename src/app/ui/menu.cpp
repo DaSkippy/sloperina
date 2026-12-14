@@ -34,12 +34,6 @@ constexpr usize kMaxPartHints = 8;
 constexpr usize kWrapMinW = 8;
 constexpr usize kPictureCells = 3;  // the game's picture of the item and a space
 constexpr i32 kNumberBigStep = 10;  // d-left/right with L held
-constexpr u32 kColorTitle = 0xF5D685u;
-constexpr u32 kColorNormal = 0xECE8DEu;
-constexpr u32 kColorSelected = 0xFFFFFFu;
-constexpr u32 kColorMuted = 0x969187u;
-constexpr u32 kColorOn = 0xF5D685u;
-constexpr u32 kColorOff = 0x969187u;
 
 constinit MenuSystem g_menu{};
 
@@ -380,15 +374,27 @@ void log_menu(const render::TextPanel* menu) noexcept {
     return;
   }
   auto row_text = [&](usize r) noexcept {
-    usize len = 0;
-    for (usize c = 0; c < menu->cols && c < render::kPanelCols; ++c)
-      if (menu->cells[r * render::kPanelCols + c].ch > ' ')
-        len = c + 1;
+    const auto& rm = menu->row_meta[r];
     FixedString<render::kPanelCols + 1> line;
-    for (usize c = 0; c < len; ++c) {
-      const u8 ch = menu->cells[r * render::kPanelCols + c].ch;
-      const bool picture_id = c > 0 && menu->cells[r * render::kPanelCols + c - 1].ch == 0x0E;
-      line.push_back(picture_id ? ' ' : plain_char(ch));
+    if (rm.kind == render::RowKind::Title) {
+      for (const char ch : cstr_view(rm.label.data(), rm.label.size()))
+        line.push_back(ch == '\n' ? ' ' : plain_char(static_cast<u8>(ch)));
+      return line;
+    }
+    if (rm.kind == render::RowKind::Gap)
+      return line;
+    line.append(rm.selected ? "> " : "  ");
+    for (u8 i = 0; i < rm.indent; ++i)
+      line.append("  ");
+    for (const char ch : cstr_view(rm.label.data(), rm.label.size()))
+      line.push_back(plain_char(static_cast<u8>(ch)));
+    const std::string_view val = cstr_view(rm.value.data(), rm.value.size());
+    if (rm.kind == render::RowKind::ToggleOn || rm.kind == render::RowKind::ToggleOff) {
+      line.append(rm.kind == render::RowKind::ToggleOn ? " [on]" : " [off]");
+    } else if (!val.empty()) {
+      line.push_back(' ');
+      for (const char ch : val)
+        line.push_back(plain_char(static_cast<u8>(ch)));
     }
     return line;
   };
@@ -1289,7 +1295,6 @@ void MenuSystem::render_rows(render::TextPanel& out, i32 scale) const noexcept {
   out.edit_alone = edit_alone_;
   out.x = 24;
   out.y = 24;
-  out.scale = scale > 0 ? scale : 2;
   out.scale_units = core_settings().menu_scale;
   out.menu_opacity = core_settings().menu_opacity;
 
@@ -1315,10 +1320,10 @@ void MenuSystem::render_rows(render::TextPanel& out, i32 scale) const noexcept {
     const auto title = tr(p.title);
     out.set_crumb(title);
     out.title_rows = 1;
-    out.put_text(0, 0, title, kColorTitle);
     out.set_row_meta(0, render::RowKind::Title, 0, false, title);
     out.set_row_meta(1, render::RowKind::Gap, 0, false, {});
-    out.put_text(kItemCol, 2, hint_text.view(), kColorMuted);
+    out.rows = 3;
+    out.cols = std::min(std::max(title.size(), kItemCol + hint_text.size()), kGfxCols);
     out.has_any_hint = true;
     out.hint_rows = 1;
     out.set_hint(hint_text.view());
@@ -1337,9 +1342,7 @@ void MenuSystem::render_rows(render::TextPanel& out, i32 scale) const noexcept {
   }
   out.set_crumb(crumb.view());
   out.title_rows = static_cast<u8>(me.title_rows);
-  out.put_text(0, 0, me.crumb[0].view(), kColorTitle);
   out.set_row_meta(0, render::RowKind::Title, 0, false, crumb.view());
-  out.put_text(0, 1, "", kColorMuted);
   out.set_row_meta(1, render::RowKind::Gap, 0, false, {});
 
   // The hint rows are kept only in a menu where some item has a hint.
@@ -1354,13 +1357,7 @@ void MenuSystem::render_rows(render::TextPanel& out, i32 scale) const noexcept {
       return;
     const MenuItem& it = p.items[i];
     const bool sel = (i == p.cursor) && is_selectable(it);
-    const u32 fg = !is_selectable(it) ? kColorMuted : (sel ? kColorSelected : kColorNormal);
     const auto lbl = expand_tr<128>(it.label);
-    const usize col_off = 2u + static_cast<usize>(it.indent) * 2u;
-    const bool heading = is_heading(it);
-
-    out.put_text(0, row, sel ? "> " : "  ", fg);
-    out.put_text(col_off, row, lbl.view(), heading ? kColorTitle : fg);
 
     auto& rm = out.row_meta[row];
     rm.icon = effective_icon(it);
@@ -1382,7 +1379,6 @@ void MenuSystem::render_rows(render::TextPanel& out, i32 scale) const noexcept {
               }
             },
             [&](const SubmenuData&) noexcept {
-              out.put_text(32, row, ">", fg);
               out.set_row_meta(row, render::RowKind::Submenu, it.indent, sel, lbl.view(), ">");
             },
             [&](const ToggleData& t) noexcept {
@@ -1396,7 +1392,6 @@ void MenuSystem::render_rows(render::TextPanel& out, i32 scale) const noexcept {
                 auto vs = val.sink();
                 t.text(vs);
               }
-              out.put_text(30, row, on ? "[on]" : "[off]", on ? kColorOn : kColorOff);
               out.set_row_meta(row, on ? render::RowKind::ToggleOn : render::RowKind::ToggleOff,
                                it.indent, sel, lbl.view(), val.view());
             },
@@ -1408,7 +1403,6 @@ void MenuSystem::render_rows(render::TextPanel& out, i32 scale) const noexcept {
               FixedString<40> num;
               auto sink = num.sink();
               format_int_value(ir, *ir.ptr, sink);
-              out.put_text(30, row, num.view(), fg);
               if (!ir.format)  // "< v > / max"
                 append_max(num, ir.max_val);
               out.set_row_meta(row, render::RowKind::Item, it.indent, sel, lbl.view(), num.view());
@@ -1430,7 +1424,6 @@ void MenuSystem::render_rows(render::TextPanel& out, i32 scale) const noexcept {
               } else {
                 num.cat(v);
               }
-              out.put_text(30, row, num.view(), fg);
               // "/ max" only for a plain number whose maximum is known
               if (const i32 max = nd.max ? nd.max() : kNumUnknown;
                   nd.max && max != kNumUnknown && v != kNumUnknown && !nd.format)
@@ -1450,7 +1443,6 @@ void MenuSystem::render_rows(render::TextPanel& out, i32 scale) const noexcept {
               }
               FixedString<64> btxt =
                   bm.is_recording(bd.cmd) ? bm.record_text() : format_bind(bm.bind(bd.cmd));
-              out.put_text(28, row, btxt.view(), fg);
               out.set_row_meta(row, render::RowKind::Item, it.indent, sel, lbl.view(), btxt.view());
               out.row_meta[row].is_choice = true;  // "< bind >"
             },
@@ -1461,7 +1453,6 @@ void MenuSystem::render_rows(render::TextPanel& out, i32 scale) const noexcept {
                 if (idx >= 0 && static_cast<usize>(idx) < ch.options.size())
                   val = tr(ch.options[static_cast<usize>(idx)]);
               }
-              out.put_text(28, row, val, fg);
               out.set_row_meta(row, render::RowKind::Item, it.indent, sel, lbl.view(), val);
               out.row_meta[row].is_choice = true;
               std::string_view longest;
@@ -1478,13 +1469,10 @@ void MenuSystem::render_rows(render::TextPanel& out, i32 scale) const noexcept {
               const auto kind = dv.selectable ? render::RowKind::Item : render::RowKind::Line;
               if (lbl.empty()) {
                 // No label: the value is the row's whole text.
-                out.put_text(col_off, row, val.view(), fg);
                 out.set_row_meta(row, kind, it.indent, sel, val.view());
                 out.row_meta[row].plain = dv.plain;
                 return;
               }
-              if (!val.empty())
-                out.put_text(28, row, val.view(), fg);
               out.set_row_meta(row, kind, it.indent, sel, lbl.view(), val.view());
               out.row_meta[row].plain = dv.plain;
             },
@@ -1496,7 +1484,6 @@ void MenuSystem::render_rows(render::TextPanel& out, i32 scale) const noexcept {
               } else {
                 line.assign(lbl.view());
               }
-              out.put_text(col_off, row, line.view(), fg);
               out.set_row_meta(row, render::RowKind::Item, it.indent, sel, line.view());
             },
             [&](const BackData&) noexcept {
@@ -1507,7 +1494,6 @@ void MenuSystem::render_rows(render::TextPanel& out, i32 scale) const noexcept {
               if (a.text) {
                 auto sink = val.sink();
                 a.text(sink);
-                out.put_text(28, row, val.view(), fg);
               }
               out.set_row_meta(row, render::RowKind::Item, it.indent, sel, lbl.view(), val.view());
             },

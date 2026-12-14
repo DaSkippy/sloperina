@@ -14,7 +14,7 @@
 #include "game/link.hpp"
 #include "platform/input.hpp"
 #include "platform/log.hpp"
-#include "render/cpu_ui.hpp"
+#include "render/ui_frame.hpp"
 
 namespace gz::features {
 
@@ -35,7 +35,6 @@ f32 axis(i32 v) noexcept {
 
 void panel_line(render::TextPanel& p, usize row, render::RowKind kind, std::string_view text,
                 u8 indent, bool plain) noexcept {
-  p.put_text(0, row, text, plain ? 0xFFFFFFu : 0x9A968Cu);
   p.set_row_meta(row, kind, indent, false, text);
   p.row_meta[row].plain = plain;
 }
@@ -277,7 +276,7 @@ void FreecamFeature::on_frame(bool menu_open) noexcept {
   steer.frame_end();
 }
 
-void FreecamFeature::on_ui_frame(render::CpuUiFrame& ui) noexcept {
+void FreecamFeature::on_ui_frame(render::UiFrame& ui) noexcept {
   if (ui_ == Ui::None || !enabled)
     return;
   ui.guide.visible = true;

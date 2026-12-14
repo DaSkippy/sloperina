@@ -14,7 +14,7 @@
 #include "game/offsets.hpp"
 #include "platform/log.hpp"
 #include "platform/memory.hpp"
-#include "render/cpu_ui.hpp"
+#include "render/ui_frame.hpp"
 #include "render/overlay3d.hpp"
 
 // Hookshot storage (1.0; read live).

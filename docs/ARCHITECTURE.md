@@ -42,7 +42,7 @@ flowchart TD
     L3["Layer 3: render/ (NVN2, GPU/CPU UI, fonts, images, 3D overlay)"]
     L4["Layer 4: app/ (frame loop, Feature registry, declarative UI, binds, settings, remote)"]
     L5["Layer 5: features/ (bolt-on practice & debug features)"]
-    L6["Layer 6: host/ & tests/ (mkips, nativepreview, host unit tests)"]
+    L6["Layer 6: host/ & tests/ (mkips, host unit tests)"]
 
     L1 --> L0
     L2 --> L1
@@ -167,9 +167,7 @@ src/
 │   │   ├── gpu_input_display.cpp # Input display (row, minimal, controller picture)
 │   │   ├── gpu_overlay3d.cpp     # Depth-tested 3D lines, triangles, floating HP bars & world labels
 │   │   └── ui_text.hpp / .cpp    # The words the GPU UI draws itself, translated on the game thread into the frame
-│   ├── cpu_ui.hpp / .cpp         # CpuUiFrame / TextPanel snapshot model, 8x8 fallback rasterizer & notice queue
-│   ├── cpu_overlay.hpp / .cpp    # Without the GPU UI: the overlay list's lines and health bars as rectangles to clear
-│   ├── font_bitmap.hpp           # Header-only constexpr Press Start 2P 8x8 glyph table
+│   ├── ui_frame.hpp / .cpp       # UiFrame / TextPanel snapshot model & notice queue
 │   ├── game_font.hpp / .cpp      # RomFS Clarimo UD PE / button glyph rasterizer (stb_truetype)
 │   ├── game_image.hpp / .cpp     # Controller & item icon loader (RomFS -> ASTC -> GPU texture)
 │   ├── overlay_palette.hpp       # Shared 3D overlay colour constants across visualization features
@@ -253,12 +251,10 @@ src/
 │   ├── zstd_stream.c             # The decoder with a frame's blocks reachable one at a time (game/zstd.cpp's stream)
 │   └── zstd_shim.h
 │
-└── host/                         # Layer 6: Host build/preview utilities
-    ├── mkips.cpp                 # IPS32 patch generator (reads game/builds.hpp directly; no awk script!)
-    ├── native_ui.hpp / .cpp      # IUiCanvas & CPU-rendered panel preview (host nativepreview)
-    └── nativepreview.cpp         # PC preview of host/native_ui (defines CpuCanvas inline)
+└── host/                         # Layer 6: Host build utilities
+    └── mkips.cpp                 # IPS32 patch generator (reads game/builds.hpp directly; no awk script!)
 
-tests/                            # Real C++23 host unit tests (54 suites linking core/ + game/ + app/ + features/)
+tests/                            # Real C++23 host unit tests (53 suites linking core/ + game/ + app/ + features/)
 ├── fakes/                        # FakeMemory, FakeFileSystem, FakeInput, fake_svc.hpp, fake_got.hpp, host stubs
 ├── golden/                       # expected output: test_gpu_menu's and test_remote_replies' text and
 │                                 # test_memfile_szm_golden's .szm files (rewriting them: §3.6)
@@ -268,7 +264,6 @@ tests/                            # Real C++23 host unit tests (54 suites linkin
 ├── test_binds.cpp
 ├── test_cct.cpp
 ├── test_core.cpp
-├── test_cpu_overlay.cpp
 ├── test_debug_actors.cpp
 ├── test_debug_log.cpp
 ├── test_debug_memview.cpp
@@ -355,7 +350,7 @@ tests/                            # Real C++23 host unit tests (54 suites linkin
   - Generated lookup tables live in `src/game/generated/*.{h,c}` with typed C++23 `std::span` adapters in `gz::game::data::*`. Each generated `.c` keeps its strings in one char array (`data_strs`, `flagnames_strs`, `memfilefields_strs`, `actornames_strs`) and a string field is its `uint32_t` offset there (0 for none); C++ sees the field as `Str<strs>` (`strref.h`), which converts to `const char*` (nullptr for none) and `std::string_view`. The tables hold no pointers, so they sit in `.rodata` with no relocations.
 
 ### 3.4 Layer 3 (`render/`) — NVN2 & Unified 3D/2D Presentation
-- **Strict thread separation:** Game-thread code never calls NVN directly. It writes frame snapshots into all-zero `.bss` `TripleBuffer<T>` channels (`CpuUiFrame`, `Overlay3DList`), and the NVN present hook (`nvn_hook.cpp`) consumes the latest complete snapshot on the render thread.
+- **Strict thread separation:** Game-thread code never calls NVN directly. It writes frame snapshots into all-zero `.bss` `TripleBuffer<T>` channels (`UiFrame`, `Overlay3DList`), and the NVN present hook (`nvn_hook.cpp`) consumes the latest complete snapshot on the render thread.
 - **Modular GPU renderer (`src/render/gpu/` + `ui_theme.hpp`):** Split into focused units sharing the drawing API in `gpu_context.hpp` (and, for the first three, the NVN state in `gpu_state.hpp`):
   - `gpu_context.cpp` — NVN procs, pools, shaders, textures & frame submission
   - `gpu_atlas.cpp` — glyph/shape atlas, text, 2D lines & triangles
@@ -366,8 +361,6 @@ tests/                            # Real C++23 host unit tests (54 suites linkin
   - `gpu_input_display.cpp` — input display (minimal/picture)
   - `gpu_overlay3d.cpp` — depth-tested 3D lines, triangles, HP bars & labels (using `scene_depth`)
 - **Unified `Overlay3D` (`render/overlay3d.hpp`):** Every visualization feature emits typed primitives (`line()`, `tri()`, `ring()`, `beam()`, `box()`, `bar()`, `label()`) into one shared `TripleBuffer<Overlay3DList>` with depth-test flags, which `gpu_overlay3d.cpp` renders in a single unified pass.
-- **Without the GPU UI (`render/cpu_ui.cpp`, `render/cpu_overlay.cpp`):** when the GPU drawing can't start, `nvn_hook.cpp` draws the panels in the 8x8 pixel font on the CPU, and the overlay list's lines and enemy health bars as rectangles cleared into the picture with a scissor each (`overlay_line_rects`, `overlay_bar_rects`); faces and labels aren't drawn that way.
-- **Host preview (`host/native_ui.hpp`, `host/nativepreview.cpp`):** `native_ui` renders against `IUiCanvas` (implemented by `CpuCanvas` in `host/nativepreview.cpp` for PC panel previews). It lives in Layer 6: Switch 2 GPU rendering calls `src/render/gpu/*` directly.
 
 ### 3.5 Layer 4 (`app/`) — Extensible Bolt-On Shell & Declarative UI
 This is the core of making features cleanly "bolt on":
@@ -380,7 +373,7 @@ This is the core of making features cleanly "bolt on":
    - `on_input(InputArbitrator&)` — per-frame input masking/injection, run right after the feature's own `on_frame()`
    - `on_frame()` / `on_frame_end()` — per-frame game-thread ticks, in the order `frame_order()` lists (below)
    - `on_overlay(Overlay3D&)` — optional 3D world overlay submission
-   - `on_ui_frame(CpuUiFrame&)` — optional HUD widget snapshot submission (watches, input display, etc.)
+   - `on_ui_frame(UiFrame&)` — optional HUD widget snapshot submission (watches, input display, etc.)
    - `on_menu(MenuBuilder&)` — registers menu items into the 10 pre-registered root tabs
    - `on_settings(SettingsVisitor&)` — single bidirectional visitor (including C++23 `std::is_enum_v` overload) handling **both** INI load and INI save
    - `remote_verbs()` — the feature's remote-control verbs: a `std::span<const FeatureVerb>` of `{name, member function}` (built with `feature_verb()`), each called with the verb's arguments
@@ -399,7 +392,7 @@ This is the core of making features cleanly "bolt on":
 
 ### 3.6 Layer 6 (`host/` & `tests/`) — Host Tools & Real Unit Testing
 - **`host/mkips.cpp`:** Includes `game/builds.hpp` and `game/patch_abi.hpp` directly. Because `builds.hpp` validates offsets with `consteval`, `mkips` needs no external `awk` step.
-- **Host Unit Tests (`tests/`):** 54 C++23 test suites compiled with host `g++ -std=c++23 -Wall -Wextra -Werror` and linked against `obj/host_lib/libhost.a` (built from all non-Switch-only units derived via `filter-out $(NSO_ONLY_SRCS)` plus `host/native_ui.cpp` and `tests/fakes/*.cpp`; `platform/fs.cpp` and `render/gpu/gpu_menu.cpp` are built for the host and linked only into `test_fs_adapter` and `test_gpu_menu`). `make test` also runs `check-layers`, `check-lang` (`lang/template.json` must be what `tools/lang_template.py` makes of the sources) and host `-fsyntax-only` checks of every Switch-only unit; `make test-asan` runs the suites again under AddressSanitizer and UndefinedBehaviorSanitizer.
+- **Host Unit Tests (`tests/`):** 53 C++23 test suites compiled with host `g++ -std=c++23 -Wall -Wextra -Werror` and linked against `obj/host_lib/libhost.a` (built from all non-Switch-only units derived via `filter-out $(NSO_ONLY_SRCS)` plus `tests/fakes/*.cpp`; `platform/fs.cpp` and `render/gpu/gpu_menu.cpp` are built for the host and linked only into `test_fs_adapter` and `test_gpu_menu`). `make test` also runs `check-layers`, `check-lang` (`lang/template.json` must be what `tools/lang_template.py` makes of the sources) and host `-fsyntax-only` checks of every Switch-only unit; `make test-asan` runs the suites again under AddressSanitizer and UndefinedBehaviorSanitizer.
 - **Goldens (`tests/golden/`):** a suite run with `GZ_GOLDEN_WRITE=1` writes its golden files from this build instead of comparing, then fails, so `GZ_GOLDEN_WRITE=1 make test-run` stops after the first of them. Rewrite all three by running each on its own from the repository's top, with GCC 13 or newer (`docker run --rm -u "$(id -u):$(id -g)" -v "$PWD":/src -w /src gcc:13 sh -c '…'` gives the same compiler as `./docker-make test`, which passes no environment through): `make obj/tests/test_gpu_menu obj/tests/test_remote_replies obj/tests/test_memfile_szm_golden`, then `GZ_GOLDEN_WRITE=1 obj/tests/test_gpu_menu`, `GZ_GOLDEN_WRITE=1 obj/tests/test_remote_replies` and `GZ_GOLDEN_WRITE=1 obj/tests/test_memfile_szm_golden`. Check `git diff tests/golden/`, then `make test` must pass.
 
 ---
@@ -409,7 +402,7 @@ This is the core of making features cleanly "bolt on":
 Concrete freestanding, NVN, and architectural notes to keep in mind for ongoing maintenance:
 
 ### 4.1 Freestanding C++23 Runtime & Linker Contract
-- **Eliminating deleting destructors (`_ZdlPvm`/`_ZdlPv`) & `std::__throw_out_of_range_fmt` cleanly:** Rather than keeping trap stubs in `src/platform/runtime.cpp`, every interface base class (`IMemory`, `IInput`, `IFileSystem`, `Feature`, `SettingsVisitor`, `IUiCanvas`) uses a non-virtual **`protected: ~Interface() = default;`** destructor (zero deleting destructors emitted), and **`gz::sv_slice()`** in `core/string.hpp` replaces `std::string_view::substr()` (zero out-of-range throw stubs). As a result, `src/platform/runtime.cpp` only needs `__cxa_pure_virtual()`, and `lib/imports.txt` catches any accidental `operator new`/`delete` or throwing STL call immediately at link time.
+- **Eliminating deleting destructors (`_ZdlPvm`/`_ZdlPv`) & `std::__throw_out_of_range_fmt` cleanly:** Rather than keeping trap stubs in `src/platform/runtime.cpp`, every interface base class (`IMemory`, `IInput`, `IFileSystem`, `Feature`, `SettingsVisitor`) uses a non-virtual **`protected: ~Interface() = default;`** destructor (zero deleting destructors emitted), and **`gz::sv_slice()`** in `core/string.hpp` replaces `std::string_view::substr()` (zero out-of-range throw stubs). As a result, `src/platform/runtime.cpp` only needs `__cxa_pure_virtual()`, and `lib/imports.txt` catches any accidental `operator new`/`delete` or throwing STL call immediately at link time.
 - **Zero-initialized `.bss` vs `.data` bloat:** `TripleBuffer<T>` XOR-encodes its slot indices (`shared_` = `slot ^ 1`, `read_idx_` = `slot ^ 2`, `write_idx_` = `0`) so the entire triple buffer is all-zero bytes and lives in `.bss` instead of `.data`. Similarly, large feature arrays (e.g., `trail.cpp`'s 40 KiB `RingBuf`) must be stored as separate plain `constinit` globals in `.bss` rather than inside polymorphic `Feature` subclasses (whose vtable pointers force the entire object into `.data` in `subsdk9`).
 - **GCC 13 host vs GCC 15 cross-compiler:** Host WSL ships `g++ 13.3.0` while `devkitpro/devkita64` ships `aarch64-none-elf-g++ 15.2.0`. Helper lambdas inside `consteval` functions (`validate_build`) must be `constexpr` rather than `consteval` to satisfy GCC 13, and `BitFlags::operator==` needs an explicit `const BitFlags&` parameter for `= default`.
 - **Safe `sdk` libc imports:** `lib/imports.txt` stays minimal at 38 symbols across `1.0.0` and `1.1.1` (including pure musl `memchr`, `memcmp`, `atan2f`, `cosf`, `sinf`, `tanf`, `hypotf`). Struct/macro-dependent libc APIs (`FILE*`, `stat`, `errno`, `<ctype.h>`) remain strictly forbidden. Always pass `f32` to `std::atan2` (so it calls `atan2f`, not `atan2`), use `fast_sqrtf()` (compiled with `-fno-math-errno`, lowering to a single `fsqrt`) instead of `sqrtf`, and compare strings with `std::string_view ==` instead of `std::strcmp`.

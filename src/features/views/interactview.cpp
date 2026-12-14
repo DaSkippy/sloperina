@@ -20,7 +20,7 @@
 #include "game/offsets.hpp"
 #include "platform/libc_imports.hpp"
 #include "platform/log.hpp"
-#include "render/cpu_ui.hpp"
+#include "render/ui_frame.hpp"
 #include "render/overlay3d.hpp"
 #include "render/overlay_palette.hpp"
 

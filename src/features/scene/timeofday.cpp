@@ -11,7 +11,7 @@
 #include "game/world.hpp"
 #include "game/env.hpp"
 #include "platform/input.hpp"
-#include "render/cpu_ui.hpp"
+#include "render/ui_frame.hpp"
 
 namespace gz::features {
 

@@ -41,7 +41,7 @@ class PlacerFeature final : public app::Feature {
   std::string_view name() const noexcept override { return "placer"; }
   void on_frame(bool menu_open) noexcept override;
   void on_overlay(render::Overlay3D& ov) noexcept override;
-  void on_ui_frame(render::CpuUiFrame& ui) noexcept override;
+  void on_ui_frame(render::UiFrame& ui) noexcept override;
   void on_menu(app::MenuBuilder& root) noexcept override;
   void on_settings(app::SettingsVisitor& s) noexcept override;
   std::span<const app::FeatureVerb> remote_verbs() const noexcept override;
@@ -73,8 +73,8 @@ class PlacerFeature final : public app::Feature {
   void aim_frame(u32 pressed, bool moved) noexcept;
   uptr describe_under(PanelText& t) noexcept;
   void describe_list(PanelText& t) noexcept;
-  usize fill_panel(render::CpuUiFrame& ui, const PanelText& t, uptr at) noexcept;
-  void fill_guide(render::CpuUiFrame& ui, bool has_opts) const noexcept;
+  usize fill_panel(render::UiFrame& ui, const PanelText& t, uptr at) noexcept;
+  void fill_guide(render::UiFrame& ui, bool has_opts) const noexcept;
 };
 
 extern constinit PlacerFeature g_placer;

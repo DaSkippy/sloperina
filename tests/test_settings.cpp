@@ -27,7 +27,7 @@
 #include "features/views/savepos.hpp"
 #include "features/views/voidmap.hpp"
 #include "features/views/watches.hpp"
-#include "render/cpu_ui.hpp"
+#include "render/ui_frame.hpp"
 #include "render/nvn_types.hpp"
 
 using namespace gz;
@@ -415,15 +415,6 @@ int main() {
   render::TextPanel panel{};
   ms.render(panel, 2);
   assert(panel.visible && panel.cols > 0 && panel.rows > 0);
-
-  std::vector<u8> pixels(1024 * 1024 * 8, 0);
-  for (int fmt : {render::kNvnFmtRgba8, render::kNvnFmtRgba8Srgb, render::kNvnFmtRgb10A2, render::kNvnFmtRgba16F}) {
-    auto sz = render::rasterize_panel(panel, fmt, pixels.data(), pixels.size());
-    assert(sz.w > 0 && sz.h > 0);
-  }
-  // Unsupported format rejected cleanly.
-  auto bad = render::rasterize_panel(panel, 999, pixels.data(), pixels.size());
-  assert(bad.w == 0 && bad.h == 0);
 
   // 3. Keyed JobQueue deduplication, multi-step execution & cancellation.
   JobQueue jq;

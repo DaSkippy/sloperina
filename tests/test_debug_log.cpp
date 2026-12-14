@@ -15,7 +15,7 @@
 #include "core/string.hpp"
 #include "fakes/fake_log.hpp"
 #include "features/debug/debuginfo.hpp"
-#include "render/cpu_ui.hpp"
+#include "render/ui_frame.hpp"
 
 using namespace gz;
 

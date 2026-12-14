@@ -10,7 +10,7 @@
 #include "game/gamedata.hpp"
 #include "game/generated/data.h"
 #include "platform/log.hpp"
-#include "render/cpu_ui.hpp"
+#include "render/ui_frame.hpp"
 
 namespace gz::features {
 

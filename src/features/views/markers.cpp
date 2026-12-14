@@ -22,7 +22,7 @@
 #include "game/camera.hpp"
 #include "game/gamedata.hpp"
 #include "platform/log.hpp"
-#include "render/cpu_ui.hpp"
+#include "render/ui_frame.hpp"
 #include "render/overlay3d.hpp"
 
 namespace gz::features {

@@ -3,7 +3,7 @@
 #include <string_view>
 
 #include "core/types.hpp"
-#include "render/cpu_ui.hpp"
+#include "render/ui_frame.hpp"
 #include "render/nvn_types.hpp"
 #include "render/overlay3d.hpp"
 
@@ -42,6 +42,6 @@ struct GpuTarget {
 // Renders the active menu/watch/guide/notice panels and 3D overlay via NVN GPU shaders into `cmd`.
 // Returns true if any GPU draw calls were recorded.
 bool gpu_ui_render(NvnCommandBuffer* cmd, const GpuTarget& target, usize slot_idx,
-                   const CpuUiFrame& frame, const Overlay3DList& ov) noexcept;
+                   const UiFrame& frame, const Overlay3DList& ov) noexcept;
 
 }  // namespace gz::render

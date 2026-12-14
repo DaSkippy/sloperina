@@ -271,7 +271,7 @@ void emit_splash_and_logs_gpu(const SplashState& splash, const LogFrame& logs, f
 
 bool guide_fading() noexcept { return g_guide_alpha > 0.0f; }
 
-f32 emit_hud_widgets_gpu(const CpuUiFrame& frame, i32 tex_w, i32 tex_h, f32 fp_px,
+f32 emit_hud_widgets_gpu(const UiFrame& frame, i32 tex_w, i32 tex_h, f32 fp_px,
                          f32 band_op) noexcept {
   const bool has_w = frame.watches.visible && frame.watches.count > 0;
   const bool has_i = frame.input_display.visible;
@@ -330,7 +330,7 @@ f32 emit_hud_widgets_gpu(const CpuUiFrame& frame, i32 tex_w, i32 tex_h, f32 fp_p
   return -1.0f;
 }
 
-void emit_hud_overlays_gpu(const CpuUiFrame& frame, f32 watches_top, i32 tex_w, i32 tex_h, f32 fp_px) noexcept {
+void emit_hud_overlays_gpu(const UiFrame& frame, f32 watches_top, i32 tex_w, i32 tex_h, f32 fp_px) noexcept {
   emit_splash_and_logs_gpu(frame.splash, frame.log_notices, watches_top, tex_w, tex_h, fp_px);
   emit_guide_gpu(frame.guide, tex_w, tex_h, fp_px);
 }

@@ -22,7 +22,7 @@
 #include "platform/fs.hpp"
 #include "platform/log.hpp"
 #include "platform/time.hpp"
-#include "render/cpu_ui.hpp"
+#include "render/ui_frame.hpp"
 
 #include "game/generated/flagnames.h"
 

@@ -14,7 +14,7 @@
 #include "features/views/watches.hpp"
 #include "game/builds.hpp"
 #include "game/env.hpp"
-#include "render/cpu_ui.hpp"
+#include "render/ui_frame.hpp"
 
 using namespace gz;
 using namespace gz::features;
@@ -161,7 +161,7 @@ void test_hud() {
   auto& w = watches_feature();
   w.set_list({});
   w.show_hud = true;
-  render::CpuUiFrame ui{};
+  render::UiFrame ui{};
   w.on_ui_frame(ui);
   assert(ui.watches.visible && ui.watches.count == 1);
   assert(std::string(ui.watches.rows[0].label.data()) == "jump height");
@@ -333,7 +333,7 @@ void test_js_hud() {
   LinkWorld g;
   g.put(LinkWorld::kPlayerA + LinkWorld::kJs, FLT_MAX);
   w.show_hud = true;
-  render::CpuUiFrame ui{};
+  render::UiFrame ui{};
   w.on_ui_frame(ui);
   assert(ui.watches.visible && ui.watches.count == 1);
   assert(std::string(ui.watches.rows[0].label.data()) == "jump height");

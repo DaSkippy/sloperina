@@ -4,7 +4,7 @@
 #include "app/settings.hpp"
 #include "core/string.hpp"
 #include "core/text_formats.hpp"
-#include "render/cpu_ui.hpp"
+#include "render/ui_frame.hpp"
 
 namespace gz::app {
 

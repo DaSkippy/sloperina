@@ -62,9 +62,6 @@ optimisation level and on every host. CI runs them on x86-64; on an arm64 machin
 `DOCKER_DEFAULT_PLATFORM=linux/amd64 ./docker-make test OBJDIR=obj/amd64` (emulated, slow; the other object
 directory keeps the two architectures' objects apart), and the other way round on x86-64 with `linux/arm64`.
 
-`make nativepreview` writes a PC preview of a sample frame to `obj/host/nativepreview.ppm`. It draws with a layout
-of its own, not the module's drawing code ([NATIVE_UI.md](NATIVE_UI.md#status)).
-
 ## Layout
 
 The code is in layers, each using only the ones below it ([ARCHITECTURE.md](ARCHITECTURE.md) §1.3, §2):

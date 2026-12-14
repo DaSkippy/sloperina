@@ -41,7 +41,7 @@
 #include "platform/memory.hpp"
 #include "platform/nn_sdk.hpp"
 #include "platform/svc.hpp"
-#include "render/cpu_ui.hpp"
+#include "render/ui_frame.hpp"
 #include "render/game_font.hpp"
 #include "render/game_image.hpp"
 #include "render/nvn_hook.hpp"
@@ -548,10 +548,10 @@ bool game_paused() noexcept {
 // The pause icon as frame advance sets it, on the picture published last (the game presents after
 // this hook returns).
 void show_pause_icon(bool on) noexcept {
-  auto& buf = render::cpu_ui_channel().write_buf_carry();
+  auto& buf = render::ui_frame_channel().write_buf_carry();
   buf.pause_icon.visible = on && core_settings().pause_display;
   buf.pause_icon.stepping = false;
-  render::cpu_ui_channel().publish();
+  render::ui_frame_channel().publish();
 }
 
 void fa_unpause() noexcept {
@@ -777,7 +777,7 @@ bool hud_hidden() noexcept {
 void publish_ui_frame(MenuSystem& ms) noexcept {
   const auto& cs = core_settings();
   const bool open = menu_has_input(ms);
-  auto& ui_buf = render::cpu_ui_channel().write_buf();
+  auto& ui_buf = render::ui_frame_channel().write_buf();
   ui_buf.opacity = static_cast<f32>(cs.menu_opacity) / 100.0f;
   ui_buf.scale_units = cs.menu_scale;
   ui_buf.pause_icon.visible = g_fa.paused && cs.pause_display;
@@ -830,7 +830,7 @@ void publish_ui_frame(MenuSystem& ms) noexcept {
     ui_buf.watches.visible = false;
   if (tool && !cs.input_display_while_exploring)
     ui_buf.input_display.visible = false;
-  render::cpu_ui_channel().publish();
+  render::ui_frame_channel().publish();
 }
 
 // The game's pause screen or map is up, or its item wheel with "hide world overlays over item

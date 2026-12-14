@@ -7,7 +7,7 @@
 
 #include "fakes/fake_fs.hpp"
 #include "features/saves/memfile.hpp"
-#include "render/cpu_ui.hpp"
+#include "render/ui_frame.hpp"
 
 using namespace gz;
 using namespace gz::features;

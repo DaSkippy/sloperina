@@ -9,7 +9,7 @@
 #include "core/string.hpp"
 #include "game/events.hpp"
 #include "platform/log.hpp"
-#include "render/cpu_ui.hpp"
+#include "render/ui_frame.hpp"
 
 namespace gz::features {
 

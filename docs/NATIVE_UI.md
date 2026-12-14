@@ -240,20 +240,7 @@ font (`1`) were removed from the menu in 0.0.6.1: a saved `1` loads as the game'
     surfaces, a little under them here and there, and are wanted through walls). The picture-sized depth
     this first used (15 MiB at 2560x1440) and an RGBA8 layer were more than the game's heap gave.
   Settings: scene > through walls (bars) and collision > through Link (lines) turn it off.
-- Without the GPU drawing (it couldn't start), the panels are drawn on the CPU in the 8x8 pixel font
-  (`render/cpu_ui.cpp`), on the cell grid, and copied over the picture on their own opaque background: the
-  menu opacity setting and the game's type, glyphs and pictures are the GPU's alone. The world overlays are
-  drawn there too, as rectangles cleared into the picture with a scissor each (`render/cpu_overlay.cpp`, no
-  shader): a line within about 19 degrees of level or upright as a staircase of a few long rectangles, a
-  steeper one as a row of dots, at least 2 texture pixels thick; an enemy's health bar as a dark back with
-  the life left in green (red under a quarter) and its life/max in seven-segment digits over it. Faces, labels,
-  glows and the hiding behind Link and the scenery need the GPU and aren't drawn that way.
 
-`make nativepreview` builds and runs a PC preview (`src/host/nativepreview.cpp`) that writes a fixed sample frame (a
-menu, two watches, the input display, a guide) to `obj/host/nativepreview.ppm`, 1280x720, or to the file given as its
-argument. It draws that frame with its own layout (`src/host/native_ui.cpp`) in the 8x8 pixel font, from the panel
-types of `render/cpu_ui.hpp`; it runs neither the GPU drawing nor the CPU fallback's, so it doesn't show what the
-module draws.
 Tested on 1.1.1 in an emulator; not yet on a console.
 
 ## Next

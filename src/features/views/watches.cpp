@@ -36,7 +36,7 @@
 #include "platform/input.hpp"
 #include "platform/log.hpp"
 #include "platform/time.hpp"
-#include "render/cpu_ui.hpp"
+#include "render/ui_frame.hpp"
 
 namespace gz::features {
 
@@ -1117,7 +1117,7 @@ void WatchesFeature::fill_input_display(render::InputDisplayFrame& idf) const no
   idf.controller = static_cast<u8>(inp.controller());
 }
 
-void WatchesFeature::on_ui_frame(render::CpuUiFrame& ui) noexcept {
+void WatchesFeature::on_ui_frame(render::UiFrame& ui) noexcept {
   ensure_init();
   const bool menu_open = app::menu_system().is_open();
   // Set each frame by the menu's move: what's moved is shown, and so is the other if it's on, to

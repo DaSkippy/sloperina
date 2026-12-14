@@ -14,7 +14,7 @@
 #include "game/link.hpp"
 #include "platform/log.hpp"
 #include "platform/time.hpp"
-#include "render/cpu_ui.hpp"
+#include "render/ui_frame.hpp"
 
 namespace gz::features {
 

@@ -197,12 +197,11 @@ void OskState::row_line(StringSink& out) const noexcept {
 void OskState::render(render::TextPanel& panel) const noexcept {
   if (!active_)
     return;
-  panel.clear(0x14161Eu);
+  panel.clear();
   render::gpu::translate_ui_words(panel);
   panel.translated = lang_table().count() > 0;
   panel.visible = true;
   panel.is_menu = true;
-  panel.scale = 2;
   panel.scale_units = core_settings().menu_scale;
   panel.menu_opacity = core_settings().menu_opacity;
   panel.rows = 9;
@@ -221,8 +220,6 @@ void OskState::render(render::TextPanel& panel) const noexcept {
   panel.set_crumb(lay.crumb.view());
   panel.title_rows = static_cast<u8>(lay.title_rows);
   panel.hint_rows = static_cast<u8>(lay.hint_rows);
-  const usize nl = lay.crumb.view().find('\n');
-  panel.put_text(0, 0, sv_slice(lay.crumb.view(), 0, nl == std::string_view::npos ? lay.crumb.size() : nl), 0xF5D685u);
   panel.set_row_meta(0, render::RowKind::Title, 0, false, lay.crumb.view());
   panel.set_row_meta(1, render::RowKind::Gap, 0, false, {});
   // its scroll bar over all its rows, the thumb filling it
@@ -234,7 +231,6 @@ void OskState::render(render::TextPanel& panel) const noexcept {
   // A selectable grid row; the selected one carries the cursor span.
   auto grid_row = [&](usize prow, std::string_view text, bool selected, usize cursor_start,
                       usize cursor_len) {
-    panel.put_text(2, prow, text, selected ? 0xFFFFFFu : 0xECE8DEu);
     panel.set_row_meta(prow, render::RowKind::Item, 0, selected, text);
     panel.row_meta[prow].grid = true;
     if (selected) {
@@ -280,7 +276,6 @@ void OskState::render(render::TextPanel& panel) const noexcept {
   grid_row(7, cmd_line.view(), nav_row_ == 5, cmd_start, cmd_len);
 
   // Row 8: return.
-  panel.put_text(2, 8, tr("return"), nav_row_ == kReturnRow ? 0xFFFFFFu : 0xECE8DEu);
   panel.set_row_meta(8, render::RowKind::Back, 0, nav_row_ == kReturnRow, tr("return"));
 
   panel.cols = lay.cols;  // the page's width (the lines put above widen it as they go)

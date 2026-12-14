@@ -14,7 +14,7 @@
 #include "core/containers.hpp"
 #include "core/string.hpp"
 #include "core/types.hpp"
-#include "render/cpu_ui.hpp"
+#include "render/ui_frame.hpp"
 #include "render/game_image.hpp"
 
 namespace gz::app {

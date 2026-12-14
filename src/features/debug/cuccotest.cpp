@@ -16,7 +16,7 @@
 #include "platform/input.hpp"
 #include "platform/libc_imports.hpp"
 #include "platform/log.hpp"
-#include "render/cpu_ui.hpp"
+#include "render/ui_frame.hpp"
 
 namespace gz::features {
 

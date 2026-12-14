@@ -8,7 +8,7 @@ Open clean-up and refactor work, cross-referenced to [ARCHITECTURE.md](ARCHITECT
 
 - [ ] **B8 — CMake migration (deferred; tooling benefit, not LoC).** Design notes:
   - Two configure presets — `switch` (toolchain file for `aarch64-none-elf-*`, `-nostdlib`, custom linker
-    script) and `host` (tests, `mkips`, `nativepreview`) — plus a workflow preset that builds both. CMake has
+    script) and `host` (tests, `mkips`) — plus a workflow preset that builds both. CMake has
     one toolchain per build tree, so the Switch tree gets `mkips` via either the host preset's output path
     (`-DGZ_MKIPS=…`) or `ExternalProject_Add`.
   - Alternative that removes the host compiler from the Switch build: `builds.hpp` is fully `constexpr`, so

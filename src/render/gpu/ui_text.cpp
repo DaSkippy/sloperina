@@ -2,7 +2,7 @@
 
 #include "core/string.hpp"
 #include "core/types.hpp"
-#include "render/cpu_ui.hpp"
+#include "render/ui_frame.hpp"
 
 namespace gz::render::gpu {
 

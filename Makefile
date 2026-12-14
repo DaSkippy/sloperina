@@ -5,7 +5,6 @@
 #   make test       syntax-check Switch-only units on host, then compile and run host unit tests
 #   make test-asan  the host unit tests again, built with AddressSanitizer and UndefinedBehaviorSanitizer
 #   make dist       stage install trees in dist/ (atmosphere/, lichii/, exefs/, console/)
-#   make nativepreview  draw sample panels on the PC into obj/host/nativepreview.ppm
 #   make clean
 #
 # Needs devkitA64 (DEVKITPRO set) and a host C++23 compiler (GCC 13 or newer for the tests), or ./docker-make.
@@ -142,20 +141,6 @@ $(OBJDIR)/host/mkips: $(HOSTDIR)/mkips.cpp
 $(PATCHES): $(OBJDIR)/host/mkips | $(BINDIR)
 	$(OBJDIR)/host/mkips $@
 
-# The PC preview: a unit at a time, so each has its own dependency file.
-NATIVEPREVIEW_SRCS    = $(HOSTDIR)/nativepreview.cpp $(HOSTDIR)/native_ui.cpp $(SRCDIR)/render/cpu_ui.cpp
-NATIVEPREVIEW_OBJS    = $(patsubst %.cpp,$(OBJDIR)/host/preview/%.o,$(NATIVEPREVIEW_SRCS))
-
-$(OBJDIR)/host/preview/%.o: %.cpp
-	@mkdir -p $(@D)
-	$(HOSTCXX) $(HOST_CXXFLAGS) -c $< -o $@
-
-$(OBJDIR)/host/nativepreview: $(NATIVEPREVIEW_OBJS)
-	$(HOSTCXX) $(HOST_CXXFLAGS) -o $@ $^
-
-nativepreview: $(OBJDIR)/host/nativepreview
-	$(OBJDIR)/host/nativepreview $(OBJDIR)/host/nativepreview.ppm
-
 # Switch-only units (render/gpu/, nvn_hook, runtime, platform/ Horizon glue) are not linked into the
 # host tests; derive HOST_LIB_SRCS by excluding them so new features are host-built automatically.
 NSO_ONLY_SRCS         = $(addprefix $(SRCDIR)/, \
@@ -169,7 +154,7 @@ NSO_ONLY_SRCS         = $(addprefix $(SRCDIR)/, \
                         render/gpu/gpu_menu.cpp render/gpu/gpu_overlay3d.cpp \
                         render/gpu/gpu_shapes.cpp \
                         app/runtime.cpp)
-HOST_LIB_SRCS         = $(filter-out $(NSO_ONLY_SRCS),$(CXXSRC)) $(HOSTDIR)/native_ui.cpp \
+HOST_LIB_SRCS         = $(filter-out $(NSO_ONLY_SRCS),$(CXXSRC)) \
                         $(wildcard $(TESTDIR)/fakes/*.cpp)
 HOST_GEN_SRCS         = $(wildcard $(SRCDIR)/game/generated/*.c)
 HOST_LIB_OBJS         = $(patsubst %.cpp,$(HOST_OBJDIR)/host_lib/%.o,$(HOST_LIB_SRCS)) \
@@ -269,7 +254,7 @@ dist: all
 clean:
 	rm -rf $(OBJDIR) $(BINDIR) $(DISTDIR)
 
-.PHONY: all patches test test-run test-asan syntax-check check-layers check-lang nativepreview dist clean FORCE
+.PHONY: all patches test test-run test-asan syntax-check check-layers check-lang dist clean FORCE
 
 -include $(OBJS:.o=.d) $(HOST_LIB_OBJS:.o=.d) $(HOST_SEAM_OBJS:.o=.d) $(TEST_BINS:=.d) $(NSO_SYNTAX_STAMPS:.ok=.d) \
-         $(OBJDIR)/host/mkips.d $(NATIVEPREVIEW_OBJS:.o=.d)
+         $(OBJDIR)/host/mkips.d

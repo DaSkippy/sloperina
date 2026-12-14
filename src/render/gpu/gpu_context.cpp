@@ -447,7 +447,7 @@ void begin_frame_depth(const Overlay3DList& ov, i32 tex_w, i32 tex_h) noexcept {
 }
 
 // Emits all HUD/menu/overlay quads into g_quads; false if there is nothing to draw.
-bool emit_ui_quads(const CpuUiFrame& frame, const Overlay3DList& ov, i32 tex_w,
+bool emit_ui_quads(const UiFrame& frame, const Overlay3DList& ov, i32 tex_w,
                    i32 tex_h) noexcept {
   const bool has_3d = ov.has_camera && (!ov.lines.empty() || !ov.tris.empty() ||
                                         !ov.bars.empty() || !ov.labels.empty());
@@ -823,7 +823,7 @@ void record_quad_draws(NvnCommandBuffer* cmd, const GpuTarget& tgt, usize slot) 
 }  // namespace
 
 bool gpu_ui_render(NvnCommandBuffer* cmd, const GpuTarget& target, usize slot_idx,
-                   const CpuUiFrame& frame, const Overlay3DList& ov) noexcept {
+                   const UiFrame& frame, const Overlay3DList& ov) noexcept {
   if (!g_ready || !cmd || !target.tex || target.area.w <= 0 || target.area.h <= 0)
     return false;
   ensure_ctrl_textures();

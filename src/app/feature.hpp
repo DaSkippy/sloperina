@@ -12,7 +12,7 @@ struct InputArbitrator;
 }
 
 namespace gz::render {
-struct CpuUiFrame;
+struct UiFrame;
 class Overlay3D;
 }
 
@@ -36,7 +36,7 @@ class Feature {
   virtual void on_input(platform::InputArbitrator& /*arb*/) noexcept {}
   virtual void on_frame(bool /*menu_open*/) noexcept {}
   virtual void on_frame_end() noexcept {}
-  virtual void on_ui_frame(render::CpuUiFrame& /*frame*/) noexcept {}
+  virtual void on_ui_frame(render::UiFrame& /*frame*/) noexcept {}
   virtual void on_overlay(render::Overlay3D& /*ov*/) noexcept {}
   virtual void on_menu(MenuBuilder& /*root*/) noexcept {}
   virtual void on_settings(SettingsVisitor& /*v*/) noexcept {}

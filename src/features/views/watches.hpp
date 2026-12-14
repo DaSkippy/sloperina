@@ -10,7 +10,7 @@
 #include "core/math.hpp"
 #include "core/string.hpp"
 #include "platform/memory.hpp"
-#include "render/cpu_ui.hpp"
+#include "render/ui_frame.hpp"
 
 namespace gz::features {
 
@@ -106,7 +106,7 @@ class WatchesFeature final : public app::Feature {
   std::string_view name() const noexcept override { return "watches"; }
   void on_init() noexcept override;
   void on_frame(bool menu_open) noexcept override;
-  void on_ui_frame(render::CpuUiFrame& ui) noexcept override;
+  void on_ui_frame(render::UiFrame& ui) noexcept override;
   void on_menu(app::MenuBuilder& root) noexcept override;
   void on_settings(app::SettingsVisitor& v) noexcept override;
   std::span<const app::FeatureVerb> remote_verbs() const noexcept override;

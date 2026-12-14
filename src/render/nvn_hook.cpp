@@ -14,8 +14,7 @@
 #include "platform/memory.hpp"
 #include "platform/svc.hpp"
 #include "platform/time.hpp"
-#include "render/cpu_overlay.hpp"
-#include "render/cpu_ui.hpp"
+#include "render/ui_frame.hpp"
 #include "render/gpu/ui_text.hpp"
 #include "render/gpu_ui.hpp"
 #include "render/nvn_types.hpp"
@@ -39,12 +38,10 @@ constexpr usize kSlots = 2;
 constexpr usize kPage = 0x1000;
 constexpr usize kCmdMemSize = 0x40000;
 constexpr usize kCtrlMemSize = 0x8000;
-constexpr usize kPixelBufSize = 0x180000;  // 1.5 MiB per slot (CPU fallback)
 constexpr u64 kSlotWaitNs = 100'000'000ull;
-constexpr u64 kSyncTimeoutNs = 1'000'000'000ull;
-constexpr int kSyncTimeoutExpired = 2;
 constexpr u64 kStuckSeconds = 5;  // slots still busy this long: the GPU is stuck
 
+constexpr int kSyncTimeoutExpired = 2;
 struct NvnFns {
   NvnPoolProcs pool{};
   bool (*cmd_init)(NvnCommandBuffer*, NvnDevice*) = nullptr;
@@ -66,25 +63,15 @@ struct NvnFns {
   void (*window_crop)(const NvnWindow*, NvnRect*) = nullptr;
   void (*cmd_copy_to_buffer)(NvnCommandBuffer*, const NvnTexture*, const void*, const NvnRegion*,
                              NvnAddr, int) = nullptr;
-  void (*pool_finalize)(NvnMemoryPool*) = nullptr;
   void (*pool_invalidate)(const NvnMemoryPool*, isize, usize) = nullptr;
-  void (*cmd_copy_stride)(NvnCommandBuffer*, isize) = nullptr;
-  void (*cmd_targets)(NvnCommandBuffer*, int, NvnTexture* const*, const void* const*, const NvnTexture*,
-                      const void*) = nullptr;
-  usize (*cmd_free)(const NvnCommandBuffer*) = nullptr;
 };
 
-// A slot's command memory, and the CPU panels' pixels, taken the first time they're drawn on the
-// CPU and given back once the GPU draws.
 struct RenderSlot {
   GameBuf pool_mem{};
   GameBuf ctrl_mem{};
   NvnMemoryPool pool{};
   NvnCommandBuffer cmd{};
   NvnSync sync{};
-  GameBuf pix_mem{};
-  NvnMemoryPool pix_pool{};
-  NvnAddr pix_gpu_addr = 0;
   bool fenced = false;
 };
 
@@ -110,8 +97,6 @@ constinit u32 g_fail_code = 0;
 constinit int g_swapchain_format = 0;
 constinit bool g_warned_format = false;
 constinit bool g_on_screen = false;
-constinit bool g_pixels_held = false;
-constinit bool g_origin_lower_left = false;  // scissor rectangles count from the bottom
 constinit u64 g_slot_waiting_since = 0;
 constinit NvnRect g_logged_area{};
 constinit std::atomic<u32> g_presents{0};
@@ -276,11 +261,7 @@ bool load_nvn_procs() noexcept {
   load_opt(g_fn.cmd_clear_color, "nvnCommandBufferClearColor");
   load_opt(g_fn.cmd_scissor, "nvnCommandBufferSetScissor");
   load_opt(g_fn.cmd_copy_to_buffer, "nvnCommandBufferCopyTextureToBuffer");
-  load_opt(g_fn.pool_finalize, "nvnMemoryPoolFinalize");
   load_opt(g_fn.pool_invalidate, "nvnMemoryPoolInvalidateMappedRange");
-  load_opt(g_fn.cmd_copy_stride, "nvnCommandBufferSetCopyRowStride");
-  load_opt(g_fn.cmd_targets, "nvnCommandBufferSetRenderTargets");
-  load_opt(g_fn.cmd_free, "nvnCommandBufferGetCommandMemoryFree");
   return ok;
 }
 
@@ -327,87 +308,7 @@ bool init_render_slots() noexcept {
     s.fenced = false;
   }
   g_ready = true;
-  using OriginFn = int (*)(const NvnDevice*);
-  const auto origin = reinterpret_cast<OriginFn>(g_real_getproc(g_device, "nvnDeviceGetWindowOriginMode"));
-  g_origin_lower_left = origin && origin(g_device) == 0;
-  platform::log_printf("on-screen drawing ready (scale %d, origin %s)", gz_auto_scale(g_fn.tex_height(first)),
-                       g_origin_lower_left ? "lower left" : "upper left");
-  return true;
-}
-
-// Waits (up to a second) until the GPU has finished every slot's commands.
-bool wait_gpu_idle() noexcept {
-  for (auto& s : g_slots) {
-    if (s.fenced && g_fn.sync_wait(&s.sync, kSyncTimeoutNs) >= kSyncTimeoutExpired) {
-      overlay_fail("GPU didn't finish the previous copy", 6u);
-      return false;
-    }
-  }
-  return true;
-}
-
-// The CPU panels' pixels of every slot, the first time a panel is drawn on the CPU; without the
-// memory, tried again every kPixelsRetryFrames presents.
-constexpr u32 kPixelsRetryFrames = 300;
-constinit u32 g_pixels_retry_at = 0;
-constinit bool g_pixels_warned = false;
-
-bool pixels_take() noexcept {
-  if (g_pixels_held)
-    return true;
-  const u32 now = g_presents.load(std::memory_order_relaxed);
-  if (static_cast<i32>(now - g_pixels_retry_at) < 0)
-    return false;
-  bool pooled = true;
-  for (auto& s : g_slots) {
-    if (s.pix_mem)
-      continue;  // kept from a try that failed later on: its pool can't be finalized
-    s.pix_mem = GameBuf::alloc(kPixelBufSize, kPage);
-    // uncached for the GPU too: the CPU rewrites them at the same places every other present
-    const int pool_flags = (NvnPoolFlag::CpuUncached | NvnPoolFlag::GpuUncached).raw();
-    if (!s.pix_mem ||
-        !g_fn.pool.make_pool(g_device, &s.pix_pool, s.pix_mem.data(), kPixelBufSize, pool_flags)) {
-      pooled = s.pix_mem ? false : pooled;
-      s.pix_mem = GameBuf{};
-      for (auto& t : g_slots) {  // not half taken: what was had goes back, if its pool can be finalized
-        if (&t == &s || !g_fn.pool_finalize)
-          break;
-        g_fn.pool_finalize(&t.pix_pool);
-        t.pix_mem = GameBuf{};
-        t.pix_gpu_addr = 0;
-      }
-      if (!g_pixels_warned)
-        platform::log_printf("on-screen drawing: %s for the panels (%u KiB) on the CPU; trying again",
-                             pooled ? "no memory" : "no memory pool",
-                             static_cast<unsigned>(kSlots * kPixelBufSize / 1024));
-      g_pixels_warned = true;
-      g_pixels_retry_at = now + kPixelsRetryFrames;
-      return false;
-    }
-    s.pix_gpu_addr = g_fn.pool.address(&s.pix_pool);
-  }
-  g_pixels_held = true;
-  platform::log_printf("on-screen drawing: %u KiB for the panels on the CPU",
-                       static_cast<unsigned>(kSlots * kPixelBufSize / 1024));
-  return true;
-}
-
-// Gives the CPU panels' pixels back once the GPU draws them (without nvnMemoryPoolFinalize they're
-// kept); false: the GPU hung.
-bool pixels_give_back() noexcept {
-  if (!g_pixels_held || !g_fn.pool_finalize)
-    return true;
-  if (!wait_gpu_idle())
-    return false;
-  for (auto& s : g_slots) {
-    if (!s.pix_mem)
-      continue;
-    g_fn.pool_finalize(&s.pix_pool);
-    s.pix_mem = GameBuf{};
-    s.pix_gpu_addr = 0;
-  }
-  g_pixels_held = false;
-  platform::log_printf("on-screen drawing: the panels' buffers given back (the GPU draws them)");
+  platform::log_printf("on-screen drawing ready");
   return true;
 }
 
@@ -427,56 +328,6 @@ NvnRect visible_area(const NvnWindow* window, i32 tw, i32 th) noexcept {
                          tw, th);
   }
   return crop;
-}
-
-// gz's menu scale in 16ths: the size chosen, else the screen's, at most what the start-up's allows.
-i32 gz_menu_scale_units(const CpuUiFrame& frame, i32 area_h) noexcept {
-  const i32 most = gz_auto_scale(g_fn.tex_height(g_swapchain[0])) * kScaleOne;
-  const i32 chosen = frame.scale_units >= kScaleOne ? frame.scale_units : gz_auto_scale(area_h) * kScaleOne;
-  return std::min(chosen, most);
-}
-
-// --- the world overlays without the GPU UI: cleared rectangles ------------------------------------
-constexpr int kClearAllChannels = 0xF;  // nvnCommandBufferClearColor's mask: R, G, B and A
-constexpr int kScissorAll = 65535;      // a scissor size that covers any texture
-constexpr usize kCmdCheckEvery = 64;    // rectangles between checks of the command memory left
-constexpr usize kCmdFreeMin = 16384;    // stop well before it runs out
-constinit std::array<CpuRect, kMaxLineRects> g_line_rects{};
-constinit std::array<CpuRect, kMaxBarRects> g_bar_rects{};
-
-// Each rectangle cleared into `tex` with a scissor (no shader); false if there were none.
-bool clear_rects(NvnCommandBuffer* cmd, NvnTexture* tex, NvnRect area, i32 tex_h, std::span<const CpuRect> rects,
-                 i32 dot) noexcept {
-  if (rects.empty())
-    return false;
-  const std::array<NvnTexture*, 1> targets = {tex};
-  g_fn.cmd_targets(cmd, 1, targets.data(), nullptr, nullptr, nullptr);
-  for (usize i = 0; i < rects.size(); ++i) {
-    if (i % kCmdCheckEvery == 0 && g_fn.cmd_free(cmd) < kCmdFreeMin)
-      break;
-    const CpuRectPx r = cpu_rect_on_screen(rects[i], area.w, area.h, dot);
-    const u32 rgb = rects[i].rgb;
-    const std::array<f32, 4> rgba = {static_cast<f32>(rgb >> 16 & 0xFFu) / 255.0f,
-                                     static_cast<f32>(rgb >> 8 & 0xFFu) / 255.0f, static_cast<f32>(rgb & 0xFFu) / 255.0f,
-                                     1.0f};
-    const i32 y = area.y + r.y;
-    g_fn.cmd_scissor(cmd, area.x + r.x, g_origin_lower_left ? tex_h - y - r.h : y, r.w, r.h);
-    g_fn.cmd_clear_color(cmd, 0, rgba.data(), kClearAllChannels);
-  }
-  g_fn.cmd_scissor(cmd, 0, 0, kScissorAll, kScissorAll);
-  return true;
-}
-
-// The overlay list's lines, then its enemy health bars, as rectangles `dot` pixels thick at least.
-bool draw_world_rects(NvnCommandBuffer* cmd, NvnTexture* tex, NvnRect area, i32 tex_h, const Overlay3DList& ov,
-                      i32 dot) noexcept {
-  if (!g_fn.cmd_targets || !g_fn.cmd_scissor || !g_fn.cmd_clear_color || !g_fn.cmd_free)
-    return false;
-  const usize n_lines = overlay_line_rects(ov, g_line_rects);
-  const usize n_bars = overlay_bar_rects(ov, g_bar_rects);
-  const bool lines = clear_rects(cmd, tex, area, tex_h, std::span(g_line_rects).first(n_lines), dot);
-  const bool bars = clear_rects(cmd, tex, area, tex_h, std::span(g_bar_rects).first(n_bars), dot);
-  return lines || bars;
 }
 
 // Equal-size formats share the buffers; another size isn't drawn on.
@@ -502,7 +353,7 @@ bool accept_format(int format) noexcept {
 }
 
 void draw_overlay(NvnQueue* queue, const NvnWindow* window, int tex_index) noexcept {
-  auto& ch = cpu_ui_channel();
+  auto& ch = ui_frame_channel();
   ch.acquire();
   const auto& frame = ch.read_buf();
   gpu::use_ui_words(&frame.menu);
@@ -570,156 +421,23 @@ void draw_overlay(NvnQueue* queue, const NvnWindow* window, int tex_index) noexc
   if (!g_presenting_held)
     g_present_hist[g_presents.load(std::memory_order_relaxed) % kPresentHist] = true;
 
-  if (!gpu_ui_ready() && gpu_ui_can_init()) {
-    if (!pixels_give_back())  // their memory first: the GPU's drawing needs some
+  if (!gpu_ui_ready()) {
+    if (!gpu_ui_can_init() || !gpu_ui_init(g_device, g_real_getproc))
       return;
-    (void)gpu_ui_init(g_device, g_real_getproc);
   }
 
   g_fn.cmd_add_command(&slot.cmd, &slot.pool, 0, kCmdMemSize);
   g_fn.cmd_add_control(&slot.cmd, slot.ctrl_mem.data(), kCtrlMemSize);
   g_fn.cmd_begin(&slot.cmd);
 
-  bool drew_any = false;
-  const bool gpu = gpu_ui_ready();
-  if (gpu) {
-    const GpuTarget target{tex, area, th, g_game_texture_pool.load(std::memory_order_relaxed),
-                           g_game_sampler_pool.load(std::memory_order_relaxed)};
-    if (gpu_ui_render(&slot.cmd, target, g_cur_slot, frame, ov))
-      drew_any = true;
-  } else {
-    // gz's style: the world overlays first, under the panels
-    const i32 dot = std::max(gz_menu_scale_units(frame, area.h) / kScaleOne, kMinDotPx);
-    drew_any = draw_world_rects(&slot.cmd, tex, area, th, ov, dot);
-  }
-  if (!gpu && pixels_take()) {
-    // gz's style: each panel rasterised in gz's font into the slot's pixels and copied in, the menu
-    // last (over the rest); the pause icon as solid rectangles.
-    const usize bpp = nvn_format_bpp(fmt);
-    const i32 scale = gz_auto_scale(area.h);
-    const i32 margin = kGzMarginFontPx * scale;
-    {  // the menu's rows that fit under the HUD's D-pad, in gz's cells (8 pixels, 10 a row)
-      const i32 space = area.h - area.h * kGzMenuYPermille / 1000 - margin;
-      const i32 fit = (space / scale - 8) / 10;
-      set_menu_rows_fit(std::clamp(fit, 6, 26));  // gz's least and most
-    }
-    usize buf_off = 0;
-    struct Rastered {
-      usize off = 0;
-      RasterSize sz{};
-    };
-    auto raster = [&](const TextPanel& panel) {
-      if (!panel.visible)
-        return Rastered{};
-      buf_off = (buf_off + 255u) & ~usize{255u};
-      if (buf_off >= kPixelBufSize)
-        return Rastered{};
-      const auto sz = rasterize_panel(panel, fmt, slot.pix_mem.data() + buf_off, kPixelBufSize - buf_off);
-      if (sz.w <= 0 || sz.h <= 0)
-        return Rastered{};
-      const Rastered r{buf_off, sz};
-      buf_off += static_cast<usize>(sz.w) * static_cast<usize>(sz.h) * bpp;
-      return r;
-    };
-    auto put = [&](const Rastered& r, auto&& place) {
-      const RasterSize sz = r.sz;
-      if (sz.w <= 0 || sz.h <= 0)
-        return;
-      PanelPos at = place(sz.w, sz.h);
-      // kept on screen: not above the margin, cut at the right and bottom margins
-      at.y = std::max(at.y, margin);
-      const i32 w = std::min(sz.w, area.w - at.x - margin);
-      const i32 h = std::min(sz.h, area.h - at.y - margin);
-      if (at.x < 0 || w <= 0 || h <= 0 || (w < sz.w && !g_fn.cmd_copy_stride))
-        return;
-      if (w < sz.w)
-        g_fn.cmd_copy_stride(&slot.cmd, static_cast<isize>(sz.w) * static_cast<isize>(bpp));
-      const NvnRegion region{area.x + at.x, area.y + at.y, 0, w, h, 1};
-      g_fn.cmd_copy_to_texture(&slot.cmd, slot.pix_gpu_addr + r.off, tex, nullptr, &region, 0);
-      if (w < sz.w)
-        g_fn.cmd_copy_stride(&slot.cmd, 0);
-      drew_any = true;
-    };
-    auto emit = [&](const TextPanel& panel, auto&& place) { put(raster(panel), place); };
-    static constinit TextPanel panel{};
-    // the menu rasterised first, so it has the room it needs when the others take a lot; copied last
-    Rastered menu{};
-    if (frame.menu.visible) {
-      panel = frame.menu;
-      if (panel.scale_units < kScaleOne)  // the size "auto": for the screen
-        panel.scale = scale;
-      menu = raster(panel);
-    }
-    i32 watches_top_right = -1;  // the watches' top edge at the bottom right: the log goes above
-    i32 watches_top_left = -1;   // ... at the bottom left: the input display goes above
-    gz_watches_panel(frame.watches, scale, panel);
-    emit(panel, [&](i32 w, i32 h) {
-      const PanelPos at = gz_place(frame.watches.corner, frame.watches.x, frame.watches.y, w, h, area.w, area.h, margin);
-      if (frame.watches.corner == PanelCorner::Custom && area.w > 0 && area.h > 0)
-        set_panel_drawn_at(MovedPanel::Watches, at.x * 1000 / area.w, at.y * 1000 / area.h);
-      if (frame.watches.corner == PanelCorner::BottomRight)
-        watches_top_right = at.y;
-      if (frame.watches.corner == PanelCorner::BottomLeft)
-        watches_top_left = at.y;
-      return at;
-    });
-    gz_input_panel(frame.input_display, scale, panel);
-    emit(panel, [&](i32 w, i32 h) {
-      PanelPos at = gz_place(frame.input_display.corner, frame.input_display.x, frame.input_display.y, w, h, area.w,
-                             area.h, margin);
-      if (frame.input_display.corner == PanelCorner::Custom && area.w > 0 && area.h > 0)
-        set_panel_drawn_at(MovedPanel::InputDisplay, at.x * 1000 / area.w, at.y * 1000 / area.h);
-      if (frame.input_display.corner == PanelCorner::BottomLeft && watches_top_left >= 0 && at.y + h > watches_top_left)
-        at.y = watches_top_left - h;
-      return at;
-    });
-    if (frame.splash.visible)  // the start-up splash in the log's place while it shows
-      gz_splash_panel(frame.splash, scale, panel);
-    else
-      gz_log_panel(frame.log_notices, scale, panel);
-    emit(panel, [&](i32 w, i32 h) {
-      PanelPos at = gz_place(PanelCorner::BottomRight, 0, 0, w, h, area.w, area.h, margin);
-      if (watches_top_right >= 0 && at.y + h > watches_top_right)
-        at.y = watches_top_right - h;
-      return at;
-    });
-    put(menu, [&](i32, i32) { return PanelPos{area.w * kGzMenuXPermille / 1000, area.h * kGzMenuYPermille / 1000}; });
-    if (frame.pause_icon.visible) {  // a bar, and a second bar (paused) or a play triangle (stepping)
-      constexpr i32 kIconH = 16;
-      const i32 ox = area.w * 35 / 1000, oy = area.h * 45 / 1000;
-      auto rect = [&](i32 x, i32 y, i32 w, i32 h, u32 rgb) {
-        const i32 sw = w * scale, sh = h * scale;
-        buf_off = (buf_off + 255u) & ~usize{255u};
-        const usize bytes = static_cast<usize>(sw) * static_cast<usize>(sh) * bpp;
-        if (sw <= 0 || sh <= 0 || buf_off + bytes > kPixelBufSize)
-          return;
-        fill_pixels(slot.pix_mem.data() + buf_off, sw * sh, fmt, rgb);
-        const NvnRegion region{area.x + ox + x * scale, area.y + oy + y * scale, 0, sw, sh, 1};
-        g_fn.cmd_copy_to_texture(&slot.cmd, slot.pix_gpu_addr + buf_off, tex, nullptr, &region, 0);
-        buf_off += bytes;
-        drew_any = true;
-      };
-      constexpr u32 kEdge = 0xBFBFBFu, kFill = 0xFFFFFFu;
-      rect(0, 0, 6, kIconH, kEdge);
-      rect(1, 1, 4, kIconH - 2, kFill);
-      if (!frame.pause_icon.stepping) {
-        rect(7, 0, 6, kIconH, kEdge);
-        rect(8, 1, 4, kIconH - 2, kFill);
-      } else {
-        for (i32 row = 0; row < kIconH; ++row) {  // rows 2, 3, ... 9 wide, then back down
-          const i32 width = row < 8 ? row + 2 : 17 - row;
-          rect(7, row, width, 1, kEdge);
-          if (width > 2 && row > 0 && row < kIconH - 1)
-            rect(8, row, width - 2, 1, kFill);
-        }
-      }
-    }
-  }
+  const GpuTarget target{tex, area, th, g_game_texture_pool.load(std::memory_order_relaxed),
+                         g_game_sampler_pool.load(std::memory_order_relaxed)};
+  const bool drew_any = gpu_ui_render(&slot.cmd, target, g_cur_slot, frame, ov);
 
   const NvnHandle handle = g_fn.cmd_end(&slot.cmd);
   if (drew_any) {
 #if defined(__aarch64__)
-    __asm__ volatile("dsb sy" ::: "memory");  // the panels' pixels reach memory before the GPU copies them
+    __asm__ volatile("dsb sy" ::: "memory");
 #endif
     g_fn.queue_submit(queue, 1, &handle);
     g_fn.queue_fence(queue, &slot.sync, kNvnSyncAllGpuComplete, 0);
@@ -728,7 +446,7 @@ void draw_overlay(NvnQueue* queue, const NvnWindow* window, int tex_index) noexc
     if (!g_on_screen) {
       g_on_screen = true;
       set_drawn_on_screen();
-      platform::log_printf("drawing on screen: scale %d/16 on %dx%d", gz_menu_scale_units(frame, area.h), tw, th);
+      platform::log_printf("drawing on screen on %dx%d", tw, th);
     }
   }
 }

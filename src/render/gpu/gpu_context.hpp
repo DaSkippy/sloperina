@@ -7,7 +7,7 @@
 #include "core/math.hpp"
 #include "core/types.hpp"
 #include "platform/time.hpp"
-#include "render/cpu_ui.hpp"
+#include "render/ui_frame.hpp"
 #include "render/game_font.hpp"
 #include "render/game_image.hpp"
 #include "render/gpu_ui.hpp"
@@ -231,9 +231,9 @@ void emit_guide_band_gpu(std::string_view text, i32 tex_w, i32 tex_h, f32 fp_px,
 i32 menu_rows_for(i32 area_h, f32 fp_px) noexcept;
 // The watches and the input display; returns the watches' top edge when they're in the bottom-right
 // corner (the notices go above them), else -1.
-f32 emit_hud_widgets_gpu(const CpuUiFrame& frame, i32 tex_w, i32 tex_h, f32 fp_px,
+f32 emit_hud_widgets_gpu(const UiFrame& frame, i32 tex_w, i32 tex_h, f32 fp_px,
                          f32 band_op) noexcept;
-void emit_hud_overlays_gpu(const CpuUiFrame& frame, f32 watches_top, i32 tex_w, i32 tex_h, f32 fp_px) noexcept;
+void emit_hud_overlays_gpu(const UiFrame& frame, f32 watches_top, i32 tex_w, i32 tex_h, f32 fp_px) noexcept;
 // The world overlays, under the panels: with `panels`, their share of the frame's quads is kept.
 void emit_overlay3d_gpu(const Overlay3DList& ov, i32 tex_w, i32 tex_h, bool panels,
                         bool pause_icon) noexcept;

@@ -27,7 +27,7 @@
 #include "game/phive.hpp"
 #include "platform/input.hpp"
 #include "platform/log.hpp"
-#include "render/cpu_ui.hpp"
+#include "render/ui_frame.hpp"
 #include "render/overlay3d.hpp"
 #include "render/overlay_palette.hpp"
 
@@ -421,7 +421,6 @@ Vec3 on_ground(f32 dx, f32 dz) noexcept {
 
 void panel_row(render::TextPanel& p, usize row, render::RowKind kind, std::string_view text,
                bool plain) noexcept {
-  p.put_text(0, row, text, plain ? 0xFFFFFFu : 0x9A968Cu);
   p.set_row_meta(row, kind, 0, false, text);
   p.row_meta[row].plain = plain;
 }
@@ -1179,7 +1178,7 @@ void PlacerFeature::describe_list(PanelText& t) noexcept {
 }
 
 // Fills the panel's rows for `at`; returns how many actor options it shows.
-usize PlacerFeature::fill_panel(render::CpuUiFrame& ui, const PanelText& t, uptr at) noexcept {
+usize PlacerFeature::fill_panel(render::UiFrame& ui, const PanelText& t, uptr at) noexcept {
   auto& p = ui.menu;
   p.clear();
   p.visible = true;
@@ -1216,7 +1215,6 @@ usize PlacerFeature::fill_panel(render::CpuUiFrame& ui, const PanelText& t, uptr
   const Vec3 where = on_actor ? pa.pos : g.spot;
   // Where it is, under a heading of its own: x, y, z one width each, so the panel doesn't jump.
   const std::string_view heading = app::tr(on_actor ? "position" : "cursor");
-  p.put_text(0, row, heading, 0x9A968Cu);
   p.set_row_meta(row, render::RowKind::Heading, 0, false, heading);
   ++row;
   const f32 axes[3] = {where.x, where.y, where.z};
@@ -1229,7 +1227,6 @@ usize PlacerFeature::fill_panel(render::CpuUiFrame& ui, const PanelText& t, uptr
     for (usize w = num.size(); w < 9; ++w)
       line.push_back(' ');
     line.cat(num.view());
-    p.put_text(0, row, line.view(), 0xFFFFFFu);
     p.set_row_meta(row, render::RowKind::Line, 1, false, line.view());
     p.row_meta[row].plain = true;
     p.row_meta[row].shifted = true;  // under its heading, as the menu's items are
@@ -1239,7 +1236,7 @@ usize PlacerFeature::fill_panel(render::CpuUiFrame& ui, const PanelText& t, uptr
   return n_opts;
 }
 
-void PlacerFeature::fill_guide(render::CpuUiFrame& ui, bool has_opts) const noexcept {
+void PlacerFeature::fill_guide(render::UiFrame& ui, bool has_opts) const noexcept {
   // The controls, in the game's control guide across the bottom.
   static constexpr std::array<const char*, 3> kGuides = {
       "LS move  d-up/down height  RS camera  ZL/ZR zoom  X faster  L3 back to Link\n"
@@ -1268,7 +1265,7 @@ void PlacerFeature::fill_guide(render::CpuUiFrame& ui, bool has_opts) const noex
   copy_to_array(ui.guide.text, guide.view());
 }
 
-void PlacerFeature::on_ui_frame(render::CpuUiFrame& ui) noexcept {
+void PlacerFeature::on_ui_frame(render::UiFrame& ui) noexcept {
   if (mode == PlacerMode::Off || freecam_feature().ui_hidden || app::menu_system().is_open())
     return;
 

@@ -15,7 +15,7 @@
 #include "app/binds.hpp"
 #include "app/ui/builder.hpp"
 #include "app/ui/menu.hpp"
-#include "render/cpu_ui.hpp"
+#include "render/ui_frame.hpp"
 #include "render/gpu/gpu_context.hpp"
 
 using namespace gz;
