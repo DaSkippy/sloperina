@@ -1,5 +1,6 @@
 // Host test for the scene verbs' replies with no game: quest's index and stage checks at the edges
-// of the quest table, and warp's status before any warp and after one to a map the warp list doesn't have.
+// of the quest table, and warp's status, its refusal of a map the warp list doesn't have, and a listed map
+// that can't start with no game.
 #include <array>
 #include <cassert>
 #include <cstdio>
@@ -55,13 +56,18 @@ int main() {
   assert(quest("18446744073709551616 Step1") == "err: bad quest index or stage\n");
   assert(quest("tutorials") == "tutorials marked seen\n");
 
-  std::array<char, 64> buf{};
+  std::array<char, 128> buf{};
   StringSink out(buf);
   assert(warp_feature().remote_warp("status", out) && out.view() == "none\n");
-  out.clear();  // a map the warp list doesn't have is passed on (houses, shops); with no game here,
+  out.clear();  // a map the warp list doesn't have is refused before anything is started
+  assert(!warp_feature().remote_warp("zz 1 2", out) && out.view() == "err: warp: zz isn't a map of the warp list\n");
+  out.clear();  // a listed map, with a spawn the list has or not, is passed on; with no game here,
                 // neither the event nor the fallback can start, and the reply says so
-  assert(!warp_feature().remote_warp("zz 1 2", out) &&
-         out.view() == "err: warp zz 1 2: not started (game data not found)\n");
+  assert(!warp_feature().remote_warp("KokiriForest_Child KokiriForest_FrontOfLostWood", out) &&
+         out.view() == "err: warp KokiriForest_Child KokiriForest_FrontOfLostWood: not started (game data not found)\n");
+  out.clear();
+  assert(!warp_feature().remote_warp("KokiriForest_Child zz", out) &&
+         out.view() == "err: warp KokiriForest_Child zz: not started (game data not found)\n");
   out.clear();
   assert(warp_feature().remote_warp("status", out) && out.view() == "none\n");
   std::puts("test_scene_verbs: ok");
