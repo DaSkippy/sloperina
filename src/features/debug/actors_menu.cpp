@@ -1,5 +1,6 @@
 #include "features/debug/actors_menu.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdio>
@@ -52,8 +53,7 @@ struct SpawnSlot {
 };
 
 constinit std::array<SpawnSlot, kSpawnSlots> g_spawning{};
-constinit std::array<uptr, kSpawnedMax> g_spawned{};
-constinit usize g_n_spawned = 0;
+constinit FixedVec<uptr, kSpawnedMax> g_spawned{};
 
 struct Common {
   std::string_view label;
@@ -157,8 +157,7 @@ constexpr std::array<FullList, 5> kFullLists = {{
 struct Full {
   FixedString<kFilterMax + 1> filter;
   FixedString<kFilterMax + 24> label;
-  std::array<u16, kMatchMax> match;
-  usize n;
+  FixedVec<u16, kMatchMax> match;
   usize top;
 };
 
@@ -170,11 +169,12 @@ bool in_list(std::string_view name, const FullList& l) noexcept {
 
 void full_match(usize g) noexcept {
   Full& f = g_full[g];
-  f.n = 0;
-  for (int i = 0; i < actor_names_count && f.n < kMatchMax; ++i) {
-    const std::string_view name(actor_names[i]);
+  f.match.clear();
+  const auto names = game::data::actor_names_span();
+  for (usize i = 0; i < names.size() && !f.match.full(); ++i) {
+    const std::string_view name(names[i]);
     if (in_list(name, kFullLists[g]) && icontains(name, f.filter.view()))
-      f.match[f.n++] = static_cast<u16>(i);
+      (void)f.match.push_back(static_cast<u16>(i));
   }
   f.top = 0;
   std::array<char, kFilterMax + 24> buf{};
@@ -183,21 +183,21 @@ void full_match(usize g) noexcept {
   f.label.assign(std::string_view(buf.data(), n > 0 ? static_cast<usize>(n) : 0));
 }
 
-usize full_rows(usize g) noexcept { return g_full[g].n < kAllRows ? g_full[g].n : kAllRows; }
+usize full_rows(usize g) noexcept { return std::min(g_full[g].match.size(), kAllRows); }
 
 void full_scroll(usize g, int dir) noexcept {
   Full& f = g_full[g];
-  const usize most = f.n > kAllRows ? f.n - kAllRows : 0;
+  const usize most = f.match.size() > kAllRows ? f.match.size() - kAllRows : 0;
   if (dir < 0)
     f.top = f.top > 0 ? f.top - 1 : 0;
   else
-    f.top = f.top < most ? f.top + 1 : most;
+    f.top = std::min(f.top + 1, most);
 }
 
 // Index into actor_names of row `row` of list `g`'s window, or -1.
 int full_index(usize g, usize row) noexcept {
   const usize at = g_full[g].top + row;
-  return at < g_full[g].n ? g_full[g].match[at] : -1;
+  return at < g_full[g].match.size() ? g_full[g].match[at] : -1;
 }
 
 // the page each list is on (none until it's built)
@@ -210,10 +210,10 @@ constinit std::array<u16, kFullLists.size()> g_full_page = [] {
 // Keeps the window in range, and the scroll bar beside it told where it is.
 void full_window(usize g) noexcept {
   Full& f = g_full[g];
-  const usize most = f.n > kAllRows ? f.n - kAllRows : 0;
-  f.top = f.top > most ? most : f.top;
+  const usize most = f.match.size() > kAllRows ? f.match.size() - kAllRows : 0;
+  f.top = std::min(f.top, most);
   if (auto* p = app::menu_system().page(g_full_page[g])) {
-    p->inner_items = static_cast<i32>(f.n > full_rows(g) ? f.n : full_rows(g));
+    p->inner_items = static_cast<i32>(std::max(f.match.size(), full_rows(g)));
     p->inner_top = static_cast<i32>(f.top);
   }
 }
@@ -222,17 +222,18 @@ void full_window(usize g) noexcept {
 void format_count(usize g, StringSink& out) noexcept {
   full_window(g);
   const Full& f = g_full[g];
-  if (f.n == 0) {
+  if (f.match.empty()) {
     app::trf(out, "none with \"%s\" in the name", f.filter.c_str());
-  } else if (f.n <= kAllRows) {
-    app::trf(out, "%d found", static_cast<int>(f.n));
+  } else if (f.match.size() <= kAllRows) {
+    app::trf(out, "%d found", static_cast<int>(f.match.size()));
   } else {
-    const usize last = f.top + kAllRows < f.n ? f.top + kAllRows : f.n;
+    const usize last = std::min(f.top + kAllRows, f.match.size());
     std::array<char, 40> buf{};
     const int n = std::snprintf(buf.data(), buf.size(), "%c  %d-%d / %d", render::gfx_icon::kUp,
-                                static_cast<int>(f.top + 1), static_cast<int>(last), static_cast<int>(f.n));
+                                static_cast<int>(f.top + 1), static_cast<int>(last),
+                                static_cast<int>(f.match.size()));
     if (n > 0)
-      out.append({buf.data(), static_cast<usize>(n) < buf.size() ? static_cast<usize>(n) : buf.size() - 1});
+      out.append({buf.data(), std::min(static_cast<usize>(n), buf.size() - 1)});
   }
 }
 
@@ -303,26 +304,19 @@ bool ActorsMenuFeature::kill(uptr actor) noexcept {
 // --- spawning -----------------------------------------------------------------------------------
 
 void ActorsMenuFeature::remember(uptr actor) noexcept {
-  usize n = 0;
   game::ActorInfo a{};
-  for (usize i = 0; i < g_n_spawned; ++i)
-    if (game::actor_read(g_spawned[i], a))
-      g_spawned[n++] = g_spawned[i];
-  g_n_spawned = n;
-  if (g_n_spawned < kSpawnedMax)
-    g_spawned[g_n_spawned++] = actor;
+  (void)g_spawned.erase_if([&a](uptr p) noexcept { return !game::actor_read(p, a); });
+  (void)g_spawned.push_back(actor);
 }
 
 bool ActorsMenuFeature::spawn_request(std::string_view name, Vec3 at, f32 yaw,
                                       bool own_horse) noexcept {
-  usize slot = 0;
-  while (slot < kSpawnSlots && g_spawning[slot].frames)
-    ++slot;
-  if (slot == kSpawnSlots) {
+  const auto slot = std::ranges::find(g_spawning, 0, &SpawnSlot::frames);
+  if (slot == g_spawning.end()) {
     render::post_notice("still waiting for the last ones");
     return false;
   }
-  SpawnSlot& s = g_spawning[slot];
+  SpawnSlot& s = *slot;
   s.name.assign(name);
   s.own_horse = own_horse;
   u32 result = 0;
@@ -434,9 +428,9 @@ void ActorsMenuFeature::spawn_frame() noexcept {
 
 void ActorsMenuFeature::remove_spawned() noexcept {
   int removed = 0;
-  for (usize i = 0; i < g_n_spawned; ++i)
-    removed += game::actor_remove(g_spawned[i]) ? 1 : 0;
-  g_n_spawned = 0;
+  for (const uptr actor : g_spawned)
+    removed += game::actor_remove(actor) ? 1 : 0;
+  g_spawned.clear();
   calm_left_ = 0;
   own_left_ = 0;
   render::post_noticef("%d removed", removed);
@@ -486,7 +480,7 @@ void ActorsMenuFeature::add_full_list(app::MenuBuilder& b, usize g) noexcept {
     len = 1;
     return true;
   };
-  const bool scrolls = g_full[g].n > kAllRows;
+  const bool scrolls = g_full[g].match.size() > kAllRows;
   if (scrolls) {
     b.dynamic_value("", [g](StringSink& out) noexcept { format_count(g, out); }, true,
                     [this, g]() noexcept { start_scroll(g, -1); })
@@ -518,8 +512,7 @@ void ActorsMenuFeature::add_full_list(app::MenuBuilder& b, usize g) noexcept {
   // the panel kept as wide as the longest name it can show, found or not, so it doesn't change size
   // as the list scrolls or the filter changes
   std::string_view widest{};
-  for (int i = 0; i < actor_names_count; ++i) {
-    const std::string_view name = actor_names[i];
+  for (const std::string_view name : game::data::actor_names_span()) {
     if (in_list(name, kFullLists[g]) && name.size() > widest.size())
       widest = name;
   }

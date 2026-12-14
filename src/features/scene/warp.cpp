@@ -1,7 +1,9 @@
 #include "features/scene/warp.hpp"
 
+#include <algorithm>
 #include <array>
 
+#include "app/remote_args.hpp"
 #include "app/settings.hpp"
 #include "app/ui/builder.hpp"
 #include "app/ui/menu.hpp"
@@ -32,15 +34,20 @@ bool is_dungeon_map(std::string_view map_name) noexcept {
 }
 
 const spawn_t* find_spawn(std::string_view map, std::string_view spawn) noexcept {
-  for (int i = 0; i < data_n_warp_maps; ++i) {
-    const auto& m = data_warp_maps[i];
+  for (const warp_map_t& m : game::data::warp_maps()) {
     if (map != m.name)
       continue;
-    for (int k = 0; k < m.n; ++k)
-      if (spawn == data_spawns[m.first + k].pos)
-        return &data_spawns[m.first + k];
+    for (const spawn_t& s : game::data::spawns_for(m))
+      if (spawn == s.pos)
+        return &s;
   }
   return nullptr;
+}
+
+// Whether the warp list names map. The remote verb warps only there: a name the game has no map
+// for, handed to the warp event, crashes the game once it loads.
+bool is_listed_map(std::string_view map) noexcept {
+  return std::ranges::any_of(game::data::warp_maps(), [&](const warp_map_t& m) { return map == m.name; });
 }
 
 void trigger_spawn_warp(int map_idx, int spawn_idx) noexcept {
@@ -286,9 +293,13 @@ bool WarpFeature::remote_warp(std::string_view args, StringSink& out) noexcept {
   }
   const std::string_view map = sv_slice(args, 0, sp);
   const std::string_view spawn = trim_ascii(sv_slice(args, sp + 1));
+  if (!is_listed_map(map))
+    return app::reply_printf(out, false, "warp: %.*s isn't a map of the warp list", app::pf_len(map), map.data());
   age_feature().prepare_warp();
-  (void)start_warp(map, spawn, true, {}, false);
-  out.cat("warp ", map, " ", spawn, "\n");
+  if (!start_warp(map, spawn, true, {}, false))
+    return app::reply_err(out, "warp ", map, " ", spawn, ": not started (game data not found)");
+  // The game refused the warp's event: it waits for an exit instead.
+  out.cat("warp ", map, " ", spawn, requested() ? "\n" : " armed: the next exit Link takes leads there\n");
   return true;
 }
 

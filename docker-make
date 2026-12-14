@@ -1,11 +1,42 @@
 #!/bin/sh
-# Run make inside the pinned devkitpro/devkita64 image (no local devkitPro install needed).
-#   ./docker-make            build
-#   ./docker-make test       run layer check, host syntax check, and host unit tests
-#   ./docker-make dist       build and stage install trees in dist/
+# Run make inside a pinned Docker image (no local devkitPro or GCC install needed).
+#   ./docker-make            build                                   (devkitpro/devkita64)
+#   ./docker-make dist       build and stage install trees in dist/  (devkitpro/devkita64)
+#   ./docker-make test       the layer check, the host syntax check and the host tests (gcc:13: the devkitA64
+#                            image's host GCC is too old for them)
+#   ./docker-make test-asan  the host tests under AddressSanitizer and UndefinedBehaviorSanitizer (gcc:13)
+#   ./docker-make check-lang whether lang/template.json is what tools/lang_template.py makes (gcc:13)
+#   ./docker-make clean      on its own, not with another goal
 set -e
 cd "$(dirname "$0")"
-IMAGE="devkitpro/devkita64@sha256:1fc388c3a0d34bd2045a6dadcb1020e069d5f876a187fd705de14b4440c00282"
+DEVKIT_IMAGE="devkitpro/devkita64@sha256:1fc388c3a0d34bd2045a6dadcb1020e069d5f876a187fd705de14b4440c00282"
+HOST_IMAGE="gcc:13@sha256:923dc680fad02d5dd652b722bd0db26a616aa017d6674389bcaa6141c2e0e872"
+IMAGE=$DEVKIT_IMAGE
+host=0
+module=0
+clean=0
+goals=0
+for a in "$@"; do
+  case $a in
+    -*|*=*|[0-9]*) continue ;;
+    test|test-run|test-asan|syntax-check|check-lang) host=1 ;;
+    clean) clean=1 ;;
+    check-layers) ;;
+    *) module=1 ;;
+  esac
+  goals=$((goals + 1))
+done
+if [ $clean = 1 ] && [ $goals -gt 1 ]; then
+  echo "docker-make: run clean on its own: make -j would remove obj/ while the other goals build in it" >&2
+  exit 2
+fi
+if [ $host = 1 ]; then
+  if [ $module = 1 ]; then
+    echo "docker-make: run test, test-asan, syntax-check and check-lang on their own: they use another image" >&2
+    exit 2
+  fi
+  IMAGE=$HOST_IMAGE
+fi
 exec docker run --rm -u "$(id -u):$(id -g)" -v "$PWD":/src -w /src \
   -e PACKAGE_VERSION="$(v=$(cat VERSION 2>/dev/null || echo 0); d=$(git describe --tags --always --dirty 2>/dev/null || echo unknown); [ "$d" = "v$v" ] && echo "$v" || echo "$v ($d)")" \
   "$IMAGE" sh -c '

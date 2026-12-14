@@ -1,5 +1,6 @@
 #include "features/debug/freecam.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 
@@ -253,10 +254,7 @@ void FreecamFeature::on_frame(bool menu_open) noexcept {
   const f32 speed = kMoveSpeed * ((held & platform::btn::X) != 0 ? kFast : 1.0f);
   yaw_ -= axis(st.rx) * kTurnSpeed;
   pitch_ += axis(st.ry) * kTurnSpeed;
-  if (pitch_ > kPitchMax)
-    pitch_ = kPitchMax;
-  if (pitch_ < -kPitchMax)
-    pitch_ = -kPitchMax;
+  pitch_ = std::clamp(pitch_, -kPitchMax, kPitchMax);
   const f32 fwd = axis(st.ly) * speed;
   const f32 side = axis(st.lx) * speed;
   const f32 sy = std::sin(yaw_);

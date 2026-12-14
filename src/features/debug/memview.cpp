@@ -2,6 +2,7 @@
 #include "features/debug/memview.hpp"
 #include "features/debug/menu_keys.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cstdio>
 #include <cstring>
@@ -168,7 +169,7 @@ void MemViewFeature::format_header(StringSink& out) const noexcept {
     used += std::snprintf(buf.data() + used, buf.size() - static_cast<usize>(used), "%-*x",
                           cell_width() + 1, low);
   }
-  append_buf(out, buf.data(), used < static_cast<int>(buf.size()) ? used : static_cast<int>(buf.size()) - 1);
+  append_buf(out, buf.data(), std::min(used, static_cast<int>(buf.size()) - 1));
 }
 
 void MemViewFeature::format_row(usize r, StringSink& out) const noexcept {
@@ -264,9 +265,9 @@ void MemViewFeature::start_address_edit() noexcept {
 bool MemViewFeature::address_edit() noexcept {
   const u32 fired = menu_dirs_fired();
   if (fired & app::btn::DLeft) {
-    edit_pos_ = edit_pos_ > 0 ? edit_pos_ - 1 : 0;
+    edit_pos_ = std::max(edit_pos_ - 1, 0);
   } else if (fired & app::btn::DRight) {
-    edit_pos_ = edit_pos_ < kAddrDigits - 1 ? edit_pos_ + 1 : kAddrDigits - 1;
+    edit_pos_ = std::min(edit_pos_ + 1, kAddrDigits - 1);
   } else if (fired & (app::btn::DUp | app::btn::DDown)) {
     const i32 shift = (kAddrDigits - 1 - edit_pos_) * kDigitBits;
     edit_addr_ = static_cast<uptr>(step_digit(edit_addr_, shift, (fired & app::btn::DUp) ? 1 : -1));
@@ -301,7 +302,7 @@ void MemViewFeature::start_row_edit(usize r) noexcept {
 bool MemViewFeature::row_cursor(i16& start, i16& len) const noexcept {
   if (!editing(Edit::Row))
     return false;
-  const i32 pos = edit_pos_ < row_positions() ? edit_pos_ : row_positions() - 1;
+  const i32 pos = std::min(edit_pos_, row_positions() - 1);
   if (pos == 0) {
     start = 0;
     len = static_cast<i16>(kAddrDigits);
@@ -369,13 +370,12 @@ void MemViewFeature::follow_pointer(uptr row) noexcept {
 bool MemViewFeature::row_edit() noexcept {
   const uptr row = base_addr_ + edit_row_ * kRowBytes;
   const i32 n = row_positions();
-  if (edit_pos_ >= n)
-    edit_pos_ = n - 1;
+  edit_pos_ = std::min(edit_pos_, n - 1);
   const u32 fired = menu_dirs_fired();
   if (fired & app::btn::DLeft) {
-    edit_pos_ = edit_pos_ > 0 ? edit_pos_ - 1 : 0;
+    edit_pos_ = std::max(edit_pos_ - 1, 0);
   } else if (fired & app::btn::DRight) {
-    edit_pos_ = edit_pos_ < n - 1 ? edit_pos_ + 1 : n - 1;
+    edit_pos_ = std::min(edit_pos_ + 1, n - 1);
   } else if (edit_pos_ > 0 && (fired & (app::btn::DUp | app::btn::DDown))) {
     change_digit(row, (fired & app::btn::DUp) ? 1 : -1);
   } else if (menu_select_pressed()) {

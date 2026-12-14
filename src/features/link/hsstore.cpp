@@ -1,7 +1,9 @@
 #include "features/link/hsstore.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cstdio>
+#include <span>
 
 #include "app/settings.hpp"
 #include "app/ui/builder.hpp"
@@ -64,7 +66,7 @@ struct HitWord {
   W kind;
   u32 value;
 };
-constexpr HitWord kHitWords[] = {
+constexpr auto kHitWords = std::to_array<HitWord>({
     {0x0A0, W::Raw, 0xE7},       {0x0B8, W::Raw, 0xE7},       {0x0DC, W::Raw, 0x100},
     {0x0E0, W::Raw, 0x10},       {0x0E4, W::Raw, 0x1080000},  {0x0E8, W::Frame, 0},
     {0x0EC, W::Raw, 2},          {0x108, W::Vt, 0},           {0x118, W::Raw, 0xE7},
@@ -81,7 +83,7 @@ constexpr HitWord kHitWords[] = {
     {0x2F8, W::Raw, 0},          {0x2FC, W::Raw, 0},          {0x31C, W::Frame, 0},
     {0x338, W::Vt, 0},           {0x348, W::Raw, 0xE7},       {0x350, W::Pos, 0},
     {0x35C, W::Dir, 0},          {0x3C8, W::Pos, 0},          {0x3D4, W::Dir, 0},
-};
+});
 // Where the recording had Link, the contact point and its vectors; the direction 0x288 points from
 // Link to the bomb.
 constexpr Vec3 kRecLink{-15.208672f, 103.9f, -52.467163f};
@@ -206,11 +208,11 @@ std::optional<Vec3> hook_out_pos() noexcept {
     return std::nullopt;
   std::array<uptr, kMaxHooks> hooks{};
   const usize n = game::actors_named(kHookName, hooks);
-  for (usize i = 0; i < n; ++i) {
-    const u32 state = game::active_env().read_or<u32>(hooks[i] + kHookState);
+  for (const uptr hook : std::span(hooks).first(n)) {
+    const u32 state = game::active_env().read_or<u32>(hook + kHookState);
     if (state < kHookOutFirst || state > kHookOutLast)
       continue;
-    const Vec3 p = vec_at(hooks[i] + game::off::kActorPos);
+    const Vec3 p = vec_at(hook + game::off::kActorPos);
     if (near_link(p, *link))
       return p;
   }
@@ -225,10 +227,8 @@ constinit HsStoreFeature g_hsstore{};
 
 int HsStoreFeature::have() const noexcept {
   int have = -1;
-  for (const Track& t : track_) {
-    if (t.have > have)
-      have = t.have;
-  }
+  for (const Track& t : track_)
+    have = std::max(have, t.have);
   return have;
 }
 
@@ -368,13 +368,13 @@ void HsStoreFeature::on_overlay(render::Overlay3D& ov) noexcept {
     line({p.x, p.y, p.z - r}, {p.x, p.y, p.z + r}, col);
   };
   auto box = [&](Vec3 p, f32 r, u32 col) noexcept {
-    const f32 c[3] = {p.x, p.y, p.z};
+    const std::array<f32, 3> c = {p.x, p.y, p.z};
     for (int axis = 0; axis < 3; ++axis) {  // the 4 edges along each axis
       for (int s = 0; s < 4; ++s) {
         const int u = (axis + 1) % 3;
         const int v = (axis + 2) % 3;
-        f32 a[3];
-        f32 b[3];
+        std::array<f32, 3> a;
+        std::array<f32, 3> b;
         a[axis] = c[axis] - r;
         b[axis] = c[axis] + r;
         a[u] = b[u] = c[u] + ((s & 1) ? r : -r);
@@ -407,12 +407,12 @@ void HsStoreFeature::on_overlay(render::Overlay3D& ov) noexcept {
   std::array<uptr, kMaxHooks> hooks{};
   const usize n = game::actors_named(kHookName, hooks);
   for (int pass = 0; pass < 2; ++pass) {
-    for (usize i = 0; i < n; ++i) {
-      const u32 state = game::active_env().read_or<u32>(hooks[i] + kHookState);
+    for (const uptr hook : std::span(hooks).first(n)) {
+      const u32 state = game::active_env().read_or<u32>(hook + kHookState);
       const bool hook_out = state >= kHookOutFirst && state <= kHookOutLast;
       if (hook_out != (pass == 0))
         continue;
-      const Vec3 p = vec_at(hooks[i] + game::off::kActorPos);
+      const Vec3 p = vec_at(hook + game::off::kActorPos);
       if (!near_link(p, *link))
         continue;
       if (hook_out) {
@@ -452,11 +452,11 @@ bool HsStoreFeature::remote_hsstore(std::string_view /*args*/, StringSink& out) 
     out.cat("hsstore=N/A\n");
     return true;
   }
-  char buf[96]{};
-  std::snprintf(buf, sizeof(buf), "hsstore active=%d stored=%d state=%u aim=(%.1f,%.1f,%.1f)\n",
+  std::array<char, 96> buf{};
+  std::snprintf(buf.data(), buf.size(), "hsstore active=%d stored=%d state=%u aim=(%.1f,%.1f,%.1f)\n",
                 st->active ? 1 : 0, st->stored ? 1 : 0, st->hook_state, static_cast<double>(st->aim_pos.x),
                 static_cast<double>(st->aim_pos.y), static_cast<double>(st->aim_pos.z));
-  out.cat(buf);
+  out.cat(buf.data());
   return true;
 }
 

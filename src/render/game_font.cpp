@@ -1,5 +1,6 @@
 #include "render/game_font.hpp"
 
+#include <algorithm>
 #include <array>
 #include <bit>
 #include <string_view>
@@ -43,10 +44,10 @@ void* tt_alloc(usize n) noexcept {
 inline double tt_sqrt(double v) noexcept {
 #if defined(__aarch64__)
   double r;
-  __asm__("fsqrt %d0, %d1" : "=w"(r) : "w"(v > 0.0 ? v : 0.0));
+  __asm__("fsqrt %d0, %d1" : "=w"(r) : "w"(std::max(0.0, v)));
   return r;
 #else
-  return __builtin_sqrt(v > 0.0 ? v : 0.0);
+  return __builtin_sqrt(std::max(0.0, v));
 #endif
 }
 
@@ -83,15 +84,15 @@ namespace gz::render {
 
 namespace {
 
-constexpr const char* kFaceFiles[3] = {
+constexpr std::array<const char*, 3> kFaceFiles = {
     "content:/Font2/Scalable/ClarimoUDPE-Regular.Nin_Ounce_NVN2.bfotf.zs",
     "content:/Font2/Scalable/ClarimoUDPE-DemiBold.Nin_Ounce_NVN2.bfotf.zs",
     "content:/Font2/Scalable/External.Nin_Ounce_NVN2.bfotf.zs",
 };
 
 constinit stbtt_fontinfo g_faces[3]{};
-constinit GameBuf g_face_data[3]{};
-constinit bool g_face_loaded[3]{};
+constinit std::array<GameBuf, 3> g_face_data{};
+constinit std::array<bool, 3> g_face_loaded{};
 constinit GameBuf g_arena{};
 constinit usize g_arena_used = 0;
 // The glyph cache (render thread): open addressing by face, size and character. It's flushed only
@@ -139,8 +140,7 @@ bool unscramble_bfotf(u8* data, usize size) noexcept {
     return false;
   const u32 raw_key = std::byteswap(key);
   for (usize i = 8; i + 4 <= size; i += 4) {
-    const u32 w = load_le<u32>(data + i) ^ raw_key;
-    std::memcpy(data + i, &w, sizeof(w));
+    store_le(data + i, load_le<u32>(data + i) ^ raw_key);
   }
   return true;
 }

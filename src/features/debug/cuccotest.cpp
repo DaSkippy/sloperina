@@ -1,6 +1,8 @@
 #include "features/debug/cuccotest.hpp"
 
+#include <algorithm>
 #include <array>
+#include <span>
 
 #include "app/binds.hpp"
 #include "app/ui/builder.hpp"
@@ -78,10 +80,10 @@ bool CuccoTestFeature::held() const noexcept {
 bool CuccoTestFeature::find_held() noexcept {
   std::array<game::ActorNear, 24> near{};
   const usize n = game::actors_near(3.0f, near);
-  for (usize i = 0; i < n; ++i) {
-    if (near[i].name.view() != "Animal_Cucco")
+  for (const game::ActorNear& a : std::span(near).first(n)) {
+    if (a.name.view() != "Animal_Cucco")
       continue;
-    cucco_ = near[i].ptr;
+    cucco_ = a.ptr;
     if (held())
       return true;
   }
@@ -138,7 +140,7 @@ void CuccoTestFeature::toggle() noexcept {
     return;
   }
   // To the ledge: up, across, down (or straight there when he's already close).
-  const f32 top = (l->y > kLedge.y ? l->y : kLedge.y) + kRise;
+  const f32 top = std::max(kLedge.y, l->y) + kRise;
   Move m{.cur = *l};
   if (dist_sq_xz(kLedge, *l) > 0.25f) {
     m.way[0] = {l->x, top, l->z};

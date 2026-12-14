@@ -311,7 +311,7 @@ bool spawn_request(std::string_view name, Vec3 pos, f32 yaw_degrees, uptr* handl
   arg.pos[0] = pos.x;
   arg.pos[1] = pos.y;
   arg.pos[2] = pos.z;
-  const f32 rot[9] = {c, 0.0f, s, 0.0f, 1.0f, 0.0f, -s, 0.0f, c};
+  const std::array<f32, 9> rot = {c, 0.0f, s, 0.0f, 1.0f, 0.0f, -s, 0.0f, c};
   std::ranges::copy(rot, arg.rot);
   arg.instance_name = "";
   arg.flags = kCreatePos | kCreateRot;
@@ -399,7 +399,7 @@ usize actors_near_point(Vec3 center, f32 radius, std::span<ActorNear> out) noexc
     };
 
     // Insertion-sort by distance into `out`.
-    usize ins = count < out.size() ? count : out.size() - 1;
+    usize ins = std::min(count, out.size() - 1);
     if (count == out.size() && entry.distance >= out[ins].distance)
       return true;
     if (count < out.size())
@@ -458,9 +458,11 @@ void actor_combat(uptr actor, bool& invincible, bool& killable) noexcept {
 bool actor_pack_name(uptr actor, FixedString<64>& out) noexcept {
   out.clear();
   const auto& env = active_env();
-  const auto name_p = env && actor ? env.ptr(actor).follow(kActorPackName) : platform::GamePtr<void>{};
+  if (!env || !actor)
+    return false;
+  const auto name_p = env.ptr(actor).follow(kActorPackName);
   std::array<u8, 64> raw{};
-  if (!name_p || !env.mem->read_bytes(name_p->addr(), raw).has_value())
+  if (!name_p ||!env.mem->read_bytes(name_p->addr(), raw).has_value())
     return false;
   // A pack name is [A-Za-z0-9_]+, ended within its 64 bytes.
   for (usize i = 0; i < raw.size(); ++i) {

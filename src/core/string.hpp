@@ -1,13 +1,14 @@
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <bit>
-#include <charconv>
 #include <concepts>
 #include <cstring>
 #include <optional>
 #include <span>
 #include <string_view>
+#include <type_traits>
 
 #include "core/types.hpp"
 
@@ -70,63 +71,46 @@ class StringSink {
   }
 
   constexpr usize append(std::string_view sv) noexcept {
-    if (cap_ == 0)
-      return 0;
-    const usize avail = (cap_ - 1) - *len_;
-    const usize n = sv.size() < avail ? sv.size() : avail;
-    for (usize i = 0; i < n; ++i)
-      data_[*len_ + i] = sv[i];
-    *len_ += n;
-    data_[*len_] = '\0';
-    return n;
+    if consteval {
+      if (cap_ == 0)
+        return 0;
+      const usize n = std::min(sv.size(), (cap_ - 1) - *len_);
+      for (usize i = 0; i < n; ++i)
+        data_[*len_ + i] = sv[i];
+      *len_ += n;
+      data_[*len_] = '\0';
+      return n;
+    } else {
+      return append_bytes(sv.data(), sv.size());
+    }
   }
 
   template <std::integral T>
-  usize append_int(T val, int base = 10) noexcept {
+    requires(!std::same_as<T, bool>)
+  constexpr usize append_int(T val, int base = 10) noexcept {
     return append_int_padded(val, 0, ' ', base);
   }
 
   // Right-aligns `val` in at least `width` columns: fill ' ' matches printf("%*d"), fill '0'
-  // zero-pads the magnitude after any '-' sign (printf("%0*d")).
+  // zero-pads the magnitude after any '-' sign (printf("%0*d")). `base` is 2..36.
   template <std::integral T>
-  usize append_int_padded(T val, usize width, char fill = ' ', int base = 10) noexcept {
-    std::array<char, 68> tmp{};
-    auto [ptr, ec] = std::to_chars(tmp.data(), tmp.data() + tmp.size(), val, base);
-    if (ec != std::errc{})
-      return 0;
-    std::string_view digits{tmp.data(), static_cast<usize>(ptr - tmp.data())};
-    usize written = 0;
-    if (fill == '0' && !digits.empty() && digits.front() == '-') {
-      written += push_back('-') ? 1u : 0u;
-      digits.remove_prefix(1);
-      width = width > 0 ? width - 1 : 0;
-    }
-    return written + append_padded(digits, width, fill);
+    requires(!std::same_as<T, bool>)
+  constexpr usize append_int_padded(T val, usize width, char fill = ' ', int base = 10) noexcept {
+    const bool neg = std::signed_integral<T> && val < 0;
+    const u64 wide = static_cast<u64>(static_cast<std::make_unsigned_t<T>>(val));
+    const u64 mag = neg ? u64{0} - static_cast<u64>(static_cast<i64>(val)) : wide;
+    return append_number(mag, neg, static_cast<u32>(base), width, fill, false);
   }
 
   template <std::unsigned_integral T>
-  usize append_hex(T val, usize min_width = 0, bool uppercase = true) noexcept {
-    std::array<char, 32> tmp{};
-    auto [ptr, ec] = std::to_chars(tmp.data(), tmp.data() + tmp.size(), val, 16);
-    if (ec != std::errc{})
-      return 0;
-    const usize digits = static_cast<usize>(ptr - tmp.data());
-    if (uppercase) {
-      for (usize i = 0; i < digits; ++i) {
-        if (tmp[i] >= 'a' && tmp[i] <= 'f')
-          tmp[i] = static_cast<char>(tmp[i] - ('a' - 'A'));
-      }
-    }
-    return append_padded({tmp.data(), digits}, min_width, '0');
+  constexpr usize append_hex(T val, usize min_width = 0, bool uppercase = true) noexcept {
+    return append_number(val, false, 16, min_width, '0', uppercase);
   }
 
   // printf's "%.<decimals>f": the exact binary value rounded half to even, "-" for any negative
   // value (one that rounds to 0 and -0 included), every digit of a large one, "inf" and "nan".
-  usize append_fixed(f64 val, int decimals) noexcept {
-    if (decimals < 0)
-      decimals = 0;
-    if (decimals > 9)
-      decimals = 9;
+  GZ_OUTLINE constexpr usize append_fixed(f64 val, int decimals) noexcept {
+    decimals = std::clamp(decimals, 0, 9);
     const u64 bits = std::bit_cast<u64>(val);
     usize written = 0;
     if (bits >> 63)
@@ -221,7 +205,7 @@ class StringSink {
   // convertible to std::string_view), char, integers (decimal; bool is rejected), Hex, Fixed and
   // Pad. Floating-point values must be wrapped in Fixed so the decimals are chosen at the call site.
   template <typename... Args>
-  usize cat(const Args&... args) noexcept {
+  constexpr usize cat(const Args&... args) noexcept {
     usize n = 0;
     ((n += put(args)), ...);
     return n;
@@ -236,17 +220,19 @@ class StringSink {
 
  private:
   template <typename T>
-  usize put(const T& v) noexcept {
+  constexpr usize put(const T& v) noexcept {
     if constexpr (std::is_same_v<T, char>) {
-      return push_back(v) ? 1u : 0u;
+      return put_char(v);
     } else if constexpr (std::is_same_v<T, bool>) {
       static_assert(!std::is_same_v<T, bool>, "spell bools out explicitly");
       return 0;
     } else if constexpr (std::is_floating_point_v<T>) {
       static_assert(!std::is_floating_point_v<T>, "wrap floating-point values in Fixed");
       return 0;
+    } else if constexpr (std::signed_integral<T>) {
+      return put_signed(v);
     } else if constexpr (std::integral<T>) {
-      return append_int(v);
+      return put_unsigned(v);
     } else if constexpr (std::is_same_v<T, Fixed>) {
       return append_fixed(v.v, v.decimals);
     } else if constexpr (kIsHex<T>) {
@@ -258,11 +244,46 @@ class StringSink {
     }
   }
 
-  constexpr usize append_padded(std::string_view digits, usize width, char fill) noexcept {
+  // cat()'s commonest arguments, each a call with one value.
+  GZ_OUTLINE constexpr usize put_char(char c) noexcept { return push_back(c) ? 1u : 0u; }
+  GZ_OUTLINE constexpr usize put_signed(i64 v) noexcept { return append_int(v); }
+  GZ_OUTLINE constexpr usize put_unsigned(u64 v) noexcept { return append_int(v); }
+
+  // The run-time body of append(): one copy shared by every caller.
+  GZ_OUTLINE usize append_bytes(const char* src, usize size) noexcept {
+    if (cap_ == 0)
+      return 0;
+    const usize n = std::min(size, (cap_ - 1) - *len_);
+    if (n > 0)
+      std::memcpy(data_ + *len_, src, n);
+    *len_ += n;
+    data_[*len_] = '\0';
+    return n;
+  }
+
+  // `mag` in `base`, with a '-' when `neg`, right-aligned in `width` columns of `fill`; fill '0'
+  // goes between the sign and the digits.
+  GZ_OUTLINE constexpr usize append_number(u64 mag, bool neg, u32 base, usize width, char fill,
+                                           bool upper) noexcept {
+    const char ten = upper ? 'A' : 'a';
+    std::array<char, 65> tmp{};
+    usize at = tmp.size();
+    do {
+      const u32 digit = static_cast<u32>(mag % base);
+      tmp[--at] = static_cast<char>(digit < 10 ? '0' + digit : ten + (digit - 10));
+      mag /= base;
+    } while (mag != 0);
     usize written = 0;
-    for (usize i = digits.size(); i < width && push_back(fill); ++i)
+    if (neg && fill == '0') {
+      written += push_back('-') ? 1u : 0u;
+      width = width > 0 ? width - 1 : 0;
+    } else if (neg) {
+      tmp[--at] = '-';
+    }
+    const usize n = tmp.size() - at;
+    for (usize i = n; i < width && push_back(fill); ++i)
       ++written;
-    return written + append(digits);
+    return written + append(std::string_view(tmp.data() + at, n));
   }
 
   char* data_ = nullptr;
@@ -287,7 +308,7 @@ class FixedString {
   }
 
   constexpr void assign(std::string_view sv) noexcept {
-    const usize n = sv.size() < (Capacity - 1) ? sv.size() : (Capacity - 1);
+    const usize n = std::min(sv.size(), Capacity - 1);
     if (n > 0) {
       if consteval {
         std::array<char, Capacity> tmp{};
@@ -320,7 +341,7 @@ class FixedString {
 
   // Formatting appender forwarding to the sink view (see StringSink::cat).
   template <typename... Args>
-  usize cat(const Args&... args) noexcept { return sink().cat(args...); }
+  constexpr usize cat(const Args&... args) noexcept { return sink().cat(args...); }
 
   constexpr StringSink sink() noexcept { return StringSink(buf_.data(), Capacity, &len_); }
 
@@ -344,17 +365,15 @@ constexpr std::string_view sv_slice(std::string_view s, usize pos,
                                     usize len = std::string_view::npos) noexcept {
   if (pos >= s.size())
     return {};
-  const usize avail = s.size() - pos;
-  return {s.data() + pos, len < avail ? len : avail};
+  return {s.data() + pos, std::min(len, s.size() - pos)};
 }
 
 // Copies `src` into fixed null-terminated char array `dst`, truncating cleanly.
 template <usize N>
 constexpr void copy_to_array(std::array<char, N>& dst, std::string_view src) noexcept {
   static_assert(N >= 1);
-  const usize n = src.size() < (N - 1) ? src.size() : (N - 1);
-  for (usize i = 0; i < n; ++i)
-    dst[i] = src[i];
+  const usize n = std::min(src.size(), N - 1);
+  std::copy_n(src.begin(), n, dst.begin());
   dst[n] = '\0';
 }
 

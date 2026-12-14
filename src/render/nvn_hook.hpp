@@ -66,8 +66,9 @@ void nvn_set_hud_test(uptr target, uptr cmd, int bind) noexcept;
 // picture. Returns how many were written.
 usize nvn_hud_binds(std::span<uptr> cmds, std::span<int> runs) noexcept;
 
-// The HUD's picture, the present count, and how many runs of binds of the picture ended at each
-// length (15 for 15 or more), one item a line.
+// rtbinds' lines: the HUD's picture and the present count; the last 64 presents' rows (the world's
+// calls, which drew the overlay at present time, the world's ready slot); and how many runs of binds
+// of the picture ended at each length (15 for 15 or more).
 void nvn_hud_bind_log(StringSink& out) noexcept;
 
 }  // namespace gz::render

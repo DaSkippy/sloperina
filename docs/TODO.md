@@ -1,6 +1,6 @@
 # Code-health TODO
 
-Open clean-up and refactor work for the C++23 tree, cross-referenced to [ARCHITECTURE.md](ARCHITECTURE.md).
+Open clean-up and refactor work, cross-referenced to [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ---
 

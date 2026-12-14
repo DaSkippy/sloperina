@@ -1,7 +1,7 @@
 # Native UI: drawing the menu the way the game draws its own
 
 Goal: the menu, the watches and the input display look like the game's own UI (its font, its button glyphs, its dark
-info boxes and bands), instead of gz's pixel font in opaque boxes. Work in progress on the `native-ui` branch.
+info boxes and bands), instead of gz's pixel font in opaque boxes.
 
 ## Approach
 
@@ -126,7 +126,7 @@ font (`1`) were removed from the menu in 0.0.6.1: a saved `1` loads as the game'
     down]";
   - lines whose columns matter (the memory viewer, the keyboard, typed digits: a row's `grid`) keep the cell grid.
   The menu sits in a box as the game's info boxes: near black, solid, hard edges, a padding round what's in it.
-  Its opacity is the background opacity setting on a curve (1 - (1 - o)^2) that puts the default 60% at 84%,
+  Its opacity is the background opacity setting on a curve (1 - (1 - o)^2) that puts 60% at 84%,
   about the game's box. The menu is as wide as what's in it.
   The watches: labels dim, values right-aligned. The log fades row by row. The watches sit on a band as the game's
   control guide (`CtrlGuideBG`): fading out left and right, its top and bottom straight, at the background
@@ -135,7 +135,7 @@ font (`1`) were removed from the menu in 0.0.6.1: a saved `1` loads as the game'
   size (180 ms) while the old menu fades out (90 ms) and the new one fades in with an 8-pixel slide from where it
   came (170 ms), on a strong ease-out, taken up from where it is when the next change comes first. Opening and
   closing the menu and moving in a list don't move (they're done all the time).
-- The input display (controller style) shows the game's picture of the controller in use (`input_controller`: the
+- The input display (controller style) shows the game's picture of the controller in use (`IInput::controller`: the
   npad style a button or a stick well off centre came from last), on the watches' band when its background
   option is on (`input_display_background`), else on the game's picture alone. The sticks' caps move
   with the tilt (cut from the picture a row of pixels at a time, their place filled with the grey under them) and
@@ -172,8 +172,8 @@ font (`1`) were removed from the menu in 0.0.6.1: a saved `1` loads as the game'
     hold up the rest. What ran out of memory is tried again 10, 30, 60 and 120 s later, then every 5 minutes,
     8 times at most. Tried again, the archive's pictures' memory is taken with its stream, and it's only
     decoded if 4 MB more are free for the game then.
-  - Once made, they're kept on the SD card, `sloperinaGZ/cache/pictures-<version>-cpp.bin` (4.8 MB) and
-    `icons-<version>-cpp.bin` (1.2 MB): the pictures as they're drawn, after a header with what they were made from
+  - Once made, they're kept on the SD card, `sloperinaGZ/cache/pictures-<version>.bin` (4.8 MB) and
+    `icons-<version>.bin` (1.2 MB): the pictures as they're drawn, after a header with what they were made from
     (this module's version, the pictures' names, the archive's size or the icon files' sizes) and a checksum,
     written last. Later starts read them (3 ms on the Mac) with no more memory than they keep. A file that
     isn't right is deleted and made afresh. The SD card's data goes through a 64 KiB buffer of the module's
@@ -215,7 +215,7 @@ font (`1`) were removed from the menu in 0.0.6.1: a saved `1` loads as the game'
   loading, or not found) a bar is plain, in their colours. The game thread (features/views/airwall.cpp, features/views/enemyhp.cpp) reads
   the walls and enemies and projects them with the game's camera. Each frame's lines and bars go to the render
   thread in a triple buffer (`render/overlay3d.hpp`'s list, as the panels' frame goes): the render thread takes the
-  latest once a present. Without the GPU UI they aren't drawn.
+  latest once a present. Without the GPU UI the lines and bars are drawn as cleared rectangles (below).
 - Hidden behind Link and the scenery (`render/scene_depth.cpp`; FINDINGS.md 9.6 has the depth): each gameplay frame the
   game copies its scene depth (Depth32F at the render resolution) right after its depth pre-pass, and our
   `nvnCommandBufferCopyTextureToTexture` adds to its command buffer, right after that copy (on the console
@@ -241,9 +241,19 @@ font (`1`) were removed from the menu in 0.0.6.1: a saved `1` loads as the game'
     this first used (15 MiB at 2560x1440) and an RGBA8 layer were more than the game's heap gave.
   Settings: scene > through walls (bars) and collision > through Link (lines) turn it off.
 - Without the GPU drawing (it couldn't start), the panels are drawn on the CPU in the 8x8 pixel font
-  (`render/cpu_ui.cpp`), on the cell grid.
+  (`render/cpu_ui.cpp`), on the cell grid, and copied over the picture on their own opaque background: the
+  menu opacity setting and the game's type, glyphs and pictures are the GPU's alone. The world overlays are
+  drawn there too, as rectangles cleared into the picture with a scissor each (`render/cpu_overlay.cpp`, no
+  shader): a line within about 19 degrees of level or upright as a staircase of a few long rectangles, a
+  steeper one as a row of dots, at least 2 texture pixels thick; an enemy's health bar as a dark back with
+  the life left in green (red under a quarter) and its life/max in seven-segment digits over it. Faces, labels,
+  glows and the hiding behind Link and the scenery need the GPU and aren't drawn that way.
 
-Check the CPU drawing on the PC with `make nativepreview` and `obj/host/nativepreview <RomFS folder> out.ppm [scale]`.
+`make nativepreview` builds and runs a PC preview (`src/host/nativepreview.cpp`) that writes a fixed sample frame (a
+menu, two watches, the input display, a guide) to `obj/host/nativepreview.ppm`, 1280x720, or to the file given as its
+argument. It draws that frame with its own layout (`src/host/native_ui.cpp`) in the 8x8 pixel font, from the panel
+types of `render/cpu_ui.hpp`; it runs neither the GPU drawing nor the CPU fallback's, so it doesn't show what the
+module draws.
 Tested on 1.1.1 in an emulator; not yet on a console.
 
 ## Next

@@ -34,7 +34,7 @@ struct SeqVal {
   int nonbits = 0;
 };
 
-u64 bits_at(const u64 v[2], int bit, int len) noexcept {
+u64 bits_at(const std::array<u64, 2>& v, int bit, int len) noexcept {
   if (len <= 0)
     return 0;
   u64 r = 0;
@@ -58,7 +58,7 @@ u64 reverse_bits(u64 d, int len) noexcept {
 
 constexpr int clamp255(int n) noexcept { return std::clamp(n, 0, 255); }
 
-void trits_of(unsigned T, int t[5]) noexcept {
+void trits_of(unsigned T, std::span<int, 5> t) noexcept {
   unsigned C = 0;
   if (((T >> 2) & 7u) == 7u) {
     C = (((T >> 5) & 7u) << 2) | (T & 3u);
@@ -89,7 +89,7 @@ void trits_of(unsigned T, int t[5]) noexcept {
   }
 }
 
-void quints_of(unsigned Q, int q[3]) noexcept {
+void quints_of(unsigned Q, std::span<int, 3> q) noexcept {
   if (((Q >> 1) & 3u) == 3u && ((Q >> 5) & 3u) == 0u) {
     const unsigned q0 = Q & 1u;
     q[2] = static_cast<int>((q0 << 2) | ((((Q >> 4) & 1u) & ~q0 & 1u) << 1) |
@@ -115,8 +115,8 @@ void quints_of(unsigned Q, int q[3]) noexcept {
   }
 }
 
-void read_seq(const u64 v[2], int at, int tq, int b, int count, bool reversed,
-              SeqVal* out) noexcept {
+void read_seq(const std::array<u64, 2>& v, int at, int tq, int b, int count, bool reversed,
+              std::span<SeqVal> out) noexcept {
   int n = 0;
   const int mask = (1 << b) - 1;
   if (tq == 3 || tq == 5) {
@@ -125,13 +125,13 @@ void read_seq(const u64 v[2], int at, int tq, int b, int count, bool reversed,
     const int blocks = (count + per - 1) / per;
     const int last = (count + per - 1) % per + 1;
     const int last_size = (size * last + per - 1) / per;
-    constexpr int kShiftsT[5] = {0, 2, 4, 5, 7};
-    constexpr int kShiftsQ[3] = {0, 3, 5};
+    constexpr std::array<int, 5> kShiftsT = {0, 2, 4, 5, 7};
+    constexpr std::array<int, 3> kShiftsQ = {0, 3, 5};
     for (int i = 0, p = at; i < blocks; ++i) {
       const int now = (i < blocks - 1) ? size : last_size;
       const u64 d = reversed ? reverse_bits(bits_at(v, p - now, now), now) : bits_at(v, p, now);
       p += reversed ? -size : size;
-      int tq_v[5]{};
+      std::array<int, 5> tq_v{};
       if (tq == 3) {
         trits_of(static_cast<unsigned>(((d >> b) & 3u) | ((d >> (b * 2)) & 0xCu) |
                                        ((d >> (b * 3)) & 0x10u) | ((d >> (b * 4)) & 0x60u) |
@@ -140,7 +140,7 @@ void read_seq(const u64 v[2], int at, int tq, int b, int count, bool reversed,
       } else {
         quints_of(static_cast<unsigned>(((d >> b) & 7u) | ((d >> (b * 2)) & 0x18u) |
                                         ((d >> (b * 3)) & 0x60u)),
-                  tq_v);
+                  std::span(tq_v).first<3>());
       }
       for (int j = 0; j < per && n < count; ++j, ++n) {
         const int sh = (tq == 3 ? kShiftsT[j] : kShiftsQ[j]) + b * j;
@@ -160,7 +160,8 @@ int seq_bits(int tq, int b, int n) noexcept {
   return n * b + (tq == 3 ? (n * 8 + 4) / 5 : (tq == 5 ? (n * 7 + 2) / 3 : 0));
 }
 
-bool block_params(std::span<const u8, 16> buf, const u64 v[2], BlockData& bd) noexcept {
+bool block_params(std::span<const u8, 16> buf, const std::array<u64, 2>& v,
+                  BlockData& bd) noexcept {
   const unsigned mode = static_cast<unsigned>(buf[0]) | (static_cast<unsigned>(buf[1]) << 8);
   bd.dual = (buf[1] & 4u) != 0 ? 1 : 0;
   bd.weight_range = ((buf[0] >> 4) & 1) | ((buf[1] << 2) & 8);
@@ -291,14 +292,14 @@ void set_ends(std::array<int, 8>& e, int r1, int g1, int b1, int a1, int r2, int
     e[i] = clamp ? clamp255(v[i]) : v[i];
 }
 
-void decode_endpoints(const u64 v64[2], BlockData& bd) noexcept {
-  constexpr int kTritC[7] = {0, 204, 93, 44, 22, 11, 5};
-  constexpr int kQuintC[6] = {0, 113, 54, 26, 13, 6};
+void decode_endpoints(const std::array<u64, 2>& v64, BlockData& bd) noexcept {
+  constexpr std::array<int, 7> kTritC = {0, 204, 93, 44, 22, 11, 5};
+  constexpr std::array<int, 6> kQuintC = {0, 113, 54, 26, 13, 6};
   std::array<SeqVal, 32> seq{};
   std::array<int, 32> ev{};
   const int tq = kCemTq[bd.cem_range];
   const int b = kCemBits[bd.cem_range];
-  read_seq(v64, bd.parts == 1 ? 17 : 29, tq, b, bd.values, false, seq.data());
+  read_seq(v64, bd.parts == 1 ? 17 : 29, tq, b, bd.values, false, seq);
   for (int i = 0; i < bd.values; ++i) {
     const int bits = seq[i].bits;
     if (tq == 3 || tq == 5) {
@@ -402,13 +403,13 @@ void decode_endpoints(const u64 v64[2], BlockData& bd) noexcept {
   }
 }
 
-void decode_weights(const u64 v[2], BlockData& bd) noexcept {
+void decode_weights(const std::array<u64, 2>& v, BlockData& bd) noexcept {
   std::array<SeqVal, 64> seq{};
   std::array<int, 72> wv{};
   const int tq = kWeightTq[bd.weight_range];
   const int b = kWeightBits[bd.weight_range];
   const int n = bd.weight_num;
-  read_seq(v, 128, tq, b, n, true, seq.data());
+  read_seq(v, 128, tq, b, n, true, seq);
   for (int i = 0; i < n; ++i) {
     const int bits = seq[i].bits;
     int w = 0;
@@ -481,7 +482,7 @@ void decode_partitions(std::span<const u8, 16> buf, BlockData& bd) noexcept {
     seeds[i] = static_cast<int>((r >> (i * 4)) & 0xFu);
     seeds[i] *= seeds[i];
   }
-  const int sh[2] = {(seed & 2u) ? 4 : 5, (bd.parts == 3) ? 6 : 5};
+  const std::array<int, 2> sh = {(seed & 2u) ? 4 : 5, (bd.parts == 3) ? 6 : 5};
   for (int i = 0; i < 8; ++i)
     seeds[i] >>= (seed & 1u) ? sh[i % 2] : sh[1 - (i % 2)];
 
@@ -515,7 +516,7 @@ u8 lerp_channel(int v0, int v1, int w) noexcept {
 }  // namespace
 
 bool astc_decode_block_4x4(std::span<const u8, 16> buf, std::span<u8, 64> out) noexcept {
-  u64 v[2] = {0, 0};
+  std::array<u64, 2> v = {0, 0};
   for (int i = 0; i < 8; ++i) {
     v[0] |= static_cast<u64>(buf[i]) << (8 * i);
     v[1] |= static_cast<u64>(buf[8 + i]) << (8 * i);

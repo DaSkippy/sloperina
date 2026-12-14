@@ -1,5 +1,7 @@
 #include "game/nav_state.hpp"
 
+#include <algorithm>
+
 #include "game/env.hpp"
 #include "game/offsets.hpp"
 
@@ -56,7 +58,7 @@ uptr find_screen_by_name(std::string_view want) noexcept {
   auto screens = mgr->follow<void>(kUiMgrScreensOff);
   if (!count.has_value() || !screens.has_value())
     return 0;
-  const u32 n = *count < kUiMaxScreens ? *count : kUiMaxScreens;
+  const u32 n = std::min(*count, kUiMaxScreens);
   for (u32 i = 0; i < n; ++i) {
     auto scr = screens->read_at<uptr>(i * 8u);
     if (scr.has_value() && *scr >= 0x1000u && screen_is_named(*scr, want))

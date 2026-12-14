@@ -1,5 +1,6 @@
 #include "game/pause_mgr.hpp"
 
+#include <algorithm>
 #include <atomic>
 
 #include "core/hash.hpp"
@@ -139,7 +140,7 @@ bool pause_add(u32 id, i32 delta) noexcept {
   auto p = e->table.entries.at_offset<u32>(e->off + kTypeCountOff);
   const auto add_to = [delta](u32 was) noexcept {
     const i32 to = static_cast<i32>(was & ~kCountFlag) + delta;
-    return (was & kCountFlag) | static_cast<u32>(to < 0 ? 0 : to);
+    return (was & kCountFlag) | static_cast<u32>(std::max(to, 0));
   };
   const auto& env = active_env();
   if (env.mem == &platform::safe_mem()) {

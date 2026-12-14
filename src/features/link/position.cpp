@@ -62,7 +62,7 @@ void set_axis_steps(int axis, i32 steps) noexcept {
   if (!now.has_value() || !p.has_value())
     return;
   const f64 delta = static_cast<f64>(steps - *now) * kStepSizes[static_cast<usize>(g_step_idx)];
-  f64 to[3] = {p->x, p->y, p->z};
+  std::array<f64, 3> to = {p->x, p->y, p->z};
   to[axis] += delta;
   if (!g_position.goto_pos_quiet(to[0], to[1], to[2]))  // one still settling: this press is dropped
     return;
@@ -443,7 +443,9 @@ bool PositionFeature::remote_pos(std::string_view args, StringSink& out) noexcep
     return true;
   }
   if (iequals(args, "load")) {
-    out.cat(load_now() ? "pos loaded\n" : "pos load failed\n");
+    if (!load_now())
+      return app::reply_err(out, "pos load failed");
+    out.cat("pos loaded\n");
     return true;
   }
   out.cat("err: pos <save|load>\n");

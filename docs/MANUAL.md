@@ -86,7 +86,7 @@ have none at first.
 
 ### 2.1 Link
 
-Five submenus (**equips** the last), then **lank / lonk mode**, then under **return** what can only be read: Link's **position** (x, y, z), his **current age**, the **map** and whether he has **hookshot storage** (yes / no; - without a hookshot).
+Five submenus (**equips** the last), then **lank / lonk mode** and **reset jump height** (writes `FLT_MAX` to the **jump height** once, as **R + A + D-pad right** does: [2.6](#26-watches)), then under **return** what can only be read: Link's **position** (x, y, z), his **jump height**, his **current age**, the **map** and whether he has **hookshot storage** (yes / no; - without a hookshot).
 
 #### 2.1.1 Status
 
@@ -167,7 +167,7 @@ and you'll come out at the chosen place. Under **return**: the **current** map a
 
 #### 2.3.1 Environment
 
-Three submenus: **air walls**, **guards** and **actors**.
+Four submenus: **air walls**, **guards**, **actors** and **hitboxes**.
 
 **air walls**: the map's invisible walls, drawn as outlines over the game.
 
@@ -359,7 +359,10 @@ business scrub seeds (30): each kept full while ticked.
 **player**: **2x movement speed** makes Link move twice as far each frame. **walk through walls**: hold the stick
 against a wall, rock or air wall and Link walks on through it at the height he was at, until you let go of the stick
 or turn it. While floating, levitate's own **through walls** setting applies instead. (To keep jump height at its
-maximum, see **watches > lock jump height**.)
+maximum, reset it and lock the **jump height** watch: [2.6](#26-watches).)
+
+**misc.**: **mute bgm** silences the game's music (its background music, the music inside places and the cutscenes'
+music) with a short fade, and leaves fanfares and sound effects as they are. Unticking brings the music back.
 
 ### 2.5 Inventory
 
@@ -396,6 +399,7 @@ row of buttons:
 | **✕** | Remove the watch. |
 | **☑** | Show or hide it in the box (it stays in the list). |
 | **🔧** | Open the value in **debug > memory** (for watches that read one place in memory). |
+| **padlock** | Lock: the value is written back every frame, as it was when locked, until it's unlocked, whether the watch is shown or not (locks aren't saved). Only watches that can be held have one: memory watches, x, y, z (these are **link > position**'s **lock X / Y / Z**), facing, y speed, frame, jump height, safety, safety flags, time of day, door closes and the drown watches (an animal's drown watches share one lock, on the counter running). Locked, the padlock also shows after the watch's name in the box. |
 | *the name* | Rename it, with gz's on-screen keyboard. An empty name brings back its own name. |
 | **< type >** | How the value is shown (next type each press). |
 | **↑ ↓** | Move the watch up or down the list. |
@@ -445,10 +449,10 @@ of the game's 28). **safety flags** is that setting's switches, as the game pack
 | `0x8000` | err | `IsNoDispErrorForTemporarySave` |
 
 So `0x14c8`, as read with `MiniGame_TimeStop` applied, shows as **on save warp grab time**. Any other bit shows as
-a number after the words. Both watches only read; the wrench opens the value in **debug > memory**.
+a number after the words. Both watches only read, unless locked; the wrench opens the value in **debug > memory**.
 
 **timer**: **start/stop timer**, **reset timer**, **reset lag counter** (also shortcuts,
-[1.3](#13-shortcuts-in-the-game)). **reset jump height** is under its own heading, below.
+[1.3](#13-shortcuts-in-the-game)). **reset jump height** is in **link** ([2.1](#21-link)).
 
 **The keyboard** (renaming): the text line at the top (D-pad left / right moves the cursor, **L** finishes), then
 rows of keys (D-pad picks a key, **L** types it) and a row of **shift**, **space**, **back**, **del** and **ok**.
@@ -456,24 +460,22 @@ rows of keys (D-pad picks a key, **L** types it) and a row of **shift**, **space
 
 Memory watches aren't saved (addresses change every time the game starts); everything else is.
 
-**jump height** is the seventh default watch. It resolves the current player's jumpslash height
-threshold on each read, showing an f32 with nine significant digits, **Max** for `FLT_MAX`, or **N/A**
-if unavailable. A padlock beside its name in the HUD and Watches list indicates that **lock jump height**
-is enabled. Custom names are preserved; long names are shortened on screen to leave room for the icon.
+**jump height** is the seventh default watch. It reads the current player's jumpslash height threshold each
+time, showing an f32 with nine significant digits, **Max** for `FLT_MAX`, or **N/A** if it can't be read. A
+padlock after its name (in the box and in the list) shows it's locked. Custom names are kept; long names are
+shortened on screen to leave room for the padlock.
 
-Under the watch list, the **jump height** controls change that threshold:
+- **link > reset jump height** writes `FLT_MAX` (about `3.40282347e+38`) once (also **R + A + D-pad right**). A
+  later jump may change it again.
+- Its **padlock** keeps writing the value it had when locked (`FLT_MAX` after a reset or a load) every frame,
+  while the watch or the menu is hidden too. It follows the current player across map changes and skips memory
+  that can't be read or written. Locks are off at each start and aren't saved. Unlocked, the game updates the
+  threshold on a later jump as usual; unlocking doesn't put an old value back.
 
-- **reset jump height** writes `FLT_MAX` (about `3.40282347e+38`) once (also **R + A + D-pad right**). A later jump
-  may change it again.
-- **lock jump height** keeps writing `FLT_MAX` on each mod frame, including while the watch or menu is
-  hidden. It follows the current player across scene changes and skips unavailable or read-only memory.
-  The lock is off at each game launch and is not saved. Turn it off to stop writing; the game can then
-  update the threshold normally on a later jump. Turning it off does not restore an old value.
-
-These controls modify live gameplay memory. The watch itself still only reads it. This is a per-frame
-freeze, not a patch of the game's setter: writes and checks within a single game frame may still happen
-before the mod runs. Build and host tests do not establish whether this prevents every launch restriction
-in-game; test normal jumps, sidehops, jumpslashes, scene changes, and restarts on the supported game version.
+The reset and the lock change live game memory; the watch itself only reads it. The lock is a write each frame,
+not a patch of the game's setter: writes and checks within one game frame may still happen before the module
+runs, so whether it lifts every launch limit has to be tried in game (normal jumps, sidehops, jumpslashes, map
+changes, restarts).
 
 ### 2.7 Save / memfile management
 
@@ -557,6 +559,7 @@ In-memory snapshots stored until the game is closed, capturing full GameData (vi
 | **import/export** | Opens `sloperinaGZ/memfiles` on the SD card, one folder at a time: its path at the top, a row of buttons (left/right picks one, **L** presses it), a line, then the folder itself with its folders and `.szm` files under it. The buttons: **new folder** (asks for its name, made in this one); **export here** (asks for a name, the slot's map to start with, then writes the selected slot into this folder as `<name>.szm`; a name already used there is refused); **delete this folder** (not at the top: a screen says what's in it, with **no, keep it** first, then **yes, delete it** deletes the folder and every memfile and folder in it). **L** on the folder's own row goes up a folder (at `sloperinaGZ/memfiles`, as far up as it goes, it does nothing); **L** on a folder under it opens it; **L** on a file's name reads it into the selected slot (a slot in use: **L**, then **L** again to replace it); right to the red cross after it, then **L** and **L** again, deletes the file from the SD card. |
 | **fast same-map** | When on (default), loading while already in the same map and age with no event running resets actors and gimmicks in place without a loading screen. Otherwise, triggers a silent full map reload. |
 | **session flags** | When on (default), loads also restore unsaved session fields (`save_file == -1`, such as NPC talk state, minigame state, and destructibles/room state). |
+| **restore actors** | When on (default), loads also put the map's actors back as they were: their positions, rotations, health and whether they're dead or alive. |
 
 Under **return**: each of the 5 slots (showing `empty` or `<map> (child/adult)`), plus the current save/load status while busy.
 
@@ -813,7 +816,7 @@ gz's input display, at the bottom left unless you move it (hidden while the menu
 |---|---|
 | **enabled** | **L3** toggles floating. Hold **X** to rise, **B** to descend; release both to hover. The left stick moves horizontally. X/B/R3 are hidden from the game while floating; L3 is reserved while enabled. Floating into a loading zone ends levitation there, so the zone takes Link as it would on foot (with **through walls** the game couldn't see him otherwise), and L3 can't start it again inside one or until the next map has loaded. **walk through walls** (cheats) also hands Link's collision back inside a loading zone. |
 | **through walls** | Use the character controller's temporary collision bypass and position setter while floating. L3/off restores its previous collision mode. Held B commands descent through floors. This and the two below are indented under **enabled**, as its options. |
-| **vertical speed** | X/B speed in units per second, replacing the old rise-speed label. Existing saved settings remain compatible; a saved **0** uses 4 units/s for manual movement. |
+| **vertical speed** | X/B speed in units per second; **0** rises and sinks at 4 units/s. |
 | **move speed** | Horizontal speed in units per second. |
 
 The status line under **return** shows what levitate is doing.
@@ -944,6 +947,28 @@ can't pass (no frames do: use `step`), and a `fire` takes effect on the first fr
 with the game held leaves it held for the next one; `run`, or turning **remote control** off, lets it go on.
 
 At most 65,535 bytes a script, and 64 of its lines a frame. Blank lines and lines that start with `#` are skipped.
+
+When there's no `remote/cmd.txt`, sloperinaGZ also takes `sloperinaGZ/remote_cmd.txt` (next to `settings.ini`), looking
+for it once a second: it reads it, deletes it and runs its lines the same way, but writes nothing until the script has
+ended, then replaces `sloperinaGZ/remote_out.txt` with its answers, `<line number> ok <what happened>` or `... err <why
+not>`, with no frame and no id. An answer of more than 7,712 bytes is followed by a line `end`, whether it was written
+in one go when the script ended or in parts as it came (the first part replacing the file and the others added to it;
+only an answer that long is written in parts): a reader that finds a file over 7,712 bytes without that line is reading
+it before it's whole. An answer of 7,712 bytes or less is written in one go when the script ends, with no `end` line.
+Lines that come after the script has ended (those of a `trace` still going on) are added after the answer and its `end`
+line, which a shorter answer then gets too, once the trace ends or about 7.7 KB of them have gathered, so not while the
+game is held (no frames pass); nothing marks the last of them. As they follow it, look for the line `end` anywhere in
+the file, not only last. The next `remote_cmd.txt` starts a new file, a refused one too, without the trace's lines still
+waiting; one whose script writes nothing leaves the file as it is, until the trace's next lines replace it, starting
+with `end`. A trace's lines go where the script last run from `remote_cmd.txt` or taken from `remote/cmd.txt` writes, to
+`out.txt` under its id after a `remote/cmd.txt`; those waiting when the other file is taken are written first where they
+were going. Write the script to a file of another name next to it and rename that to `remote_cmd.txt`, so that it is
+never seen half written. An empty `remote_cmd.txt` is left where it is, as its sender may not have written it yet. One
+that can't be read or is over 65,535 bytes is deleted without being run, and `remote_out.txt` says why: `0 err
+remote_cmd.txt can't be read: not run` or `0 err remote_cmd.txt is over 65535 bytes: not run`. One that can't be deleted
+isn't run either, and is answered `0 err remote_cmd.txt can't be deleted: not run` once, not again while it stays; each
+look tries the delete again, and once it works the file there is taken as any other.
+`tools/remote.py` uses `remote/cmd.txt` only.
 
 ### 2.10 About
 

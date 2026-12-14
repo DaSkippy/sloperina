@@ -854,7 +854,7 @@ constinit bool g_ov_cleared = false;  // an empty overlay frame is published whi
 
 f32 fade_toward(f32 v, bool up) noexcept {
   constexpr f32 kStep = 1.0f / kOverlayFadeFrames;
-  return up ? (v + kStep < 1.0f ? v + kStep : 1.0f) : (v > kStep ? v - kStep : 0.0f);
+  return up ? std::min(1.0f, v + kStep) : std::max(0.0f, v - kStep);
 }
 
 void publish_overlay3d() noexcept {

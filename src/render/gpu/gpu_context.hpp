@@ -121,9 +121,7 @@ inline f32 dist_seg(f32 px, f32 py, f32 ax, f32 ay, f32 bx, f32 by) noexcept {
 // the visible area (3x at 1080), never more than 3x.
 inline f32 compute_fp_px(i32 scale_units, i32 area_h) noexcept {
   const i32 auto_scale = std::clamp(area_h / 360, 1, 3);
-  i32 units = scale_units > 0 ? scale_units : auto_scale * kScaleOne;
-  if (units > 3 * kScaleOne)
-    units = 3 * kScaleOne;
+  const i32 units = std::min(scale_units > 0 ? scale_units : auto_scale * kScaleOne, 3 * kScaleOne);
   return static_cast<f32>(units) / static_cast<f32>(kScaleOne);
 }
 
@@ -138,7 +136,7 @@ void push_quad(const Quad& q) noexcept;
 bool icon_is_uploaded(i32 slot) noexcept;
 bool ctrl_tex_ready(int dev) noexcept;
 
-void push_rect_corners(f32 x, f32 y, f32 w, f32 h, const GpuColor c[4]) noexcept;
+void push_rect_corners(f32 x, f32 y, f32 w, f32 h, const std::array<GpuColor, 4>& c) noexcept;
 // A rect in rgb whose corners (top left, top right, bottom left, bottom right) have these alphas.
 void push_rect_alphas(f32 x, f32 y, f32 w, f32 h, u32 rgb, const std::array<f32, 4>& alpha) noexcept;
 void push_rect(f32 x, f32 y, f32 w, f32 h, GpuColor c) noexcept;
@@ -154,14 +152,14 @@ const AtlasEntry* get_or_paint_shape_arg(
     void (*paint)(u8* base, i32 ax, i32 ay, i32 w, i32 h, const void* arg) noexcept,
     const void* arg) noexcept;
 
-void push_ctrl_image(int dev, f32 x, f32 y, f32 w, f32 h, const f32 st[4], GpuColor col) noexcept;
+void push_ctrl_image(int dev, f32 x, f32 y, f32 w, f32 h, const std::array<f32, 4>& st, GpuColor col) noexcept;
 // One of the game's pictures (game_image.hpp's shared batch): whether it can be drawn, and drawn as a
 // w x h quad at (x, y), its part crop (s0, t0, s1, t1), times col.
 bool game_pic_ready(GamePic pic) noexcept;
-void push_game_pic(GamePic pic, f32 x, f32 y, f32 w, f32 h, const f32 crop[4], GpuColor col) noexcept;
+void push_game_pic(GamePic pic, f32 x, f32 y, f32 w, f32 h, const std::array<f32, 4>& crop, GpuColor col) noexcept;
 // As push_game_pic, the picture's black and white mapped to `black` and `white` (at `alpha`), as the
 // game's materials do. Nothing when the frame has used all its mappings.
-void push_game_pic_mapped(GamePic pic, f32 x, f32 y, f32 w, f32 h, const f32 crop[4], GpuColor black,
+void push_game_pic_mapped(GamePic pic, f32 x, f32 y, f32 w, f32 h, const std::array<f32, 4>& crop, GpuColor black,
                           GpuColor white, f32 alpha) noexcept;
 void push_atlas_entry(const AtlasEntry* ae, f32 x, f32 y, f32 w, f32 h, GpuColor c) noexcept;
 // A glyph's atlas entry, its shadow (gz's: em / 14 pixels right and down) baked in; or the glyph alone.

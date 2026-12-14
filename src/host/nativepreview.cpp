@@ -98,7 +98,7 @@ int main(int argc, char** argv) {
   frame.menu.y = 40;
   frame.menu.cols = 34;
   frame.menu.rows = 6;
-  frame.menu.set_row_meta(0, RowKind::Title, 0, false, "sloperinaGZ (C++23)", "v0.0.18");
+  frame.menu.set_row_meta(0, RowKind::Title, 0, false, "sloperinaGZ");
   frame.menu.set_row_meta(1, RowKind::Submenu, 0, true, "link", ">");
   frame.menu.set_row_meta(2, RowKind::ToggleOn, 0, false, "infinite health", "on");
   frame.menu.set_row_meta(3, RowKind::ToggleOff, 0, false, "levitate", "off");

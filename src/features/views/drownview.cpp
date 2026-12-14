@@ -1,10 +1,12 @@
 #include "core/binary.hpp"
 #include "features/views/drownview.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cstdio>
 #include <cmath>
 #include <cstring>
+#include <span>
 
 #include "app/lang.hpp"
 #include "app/remote.hpp"
@@ -100,8 +102,7 @@ struct Info {
   u32 at = 0;
   DrownKind kind = kDrownNone;
   uptr ctrl = 0, unit = 0, back_unit = 0;  // a horse's counters are its return unit's
-  std::array<Counter, kNodesMax> counters{};
-  usize n_counters = 0;
+  FixedVec<Counter, kNodesMax> counters{};
 
   uptr counting_unit() const noexcept { return kind == kDrownHorse ? back_unit : unit; }
 };
@@ -229,14 +230,13 @@ void find_counters(const game::GameEnv& env, Info& in, uptr unit) noexcept {
   if (!env.mem->read_bytes(unit, bytes))
     return;
   const usize words = span / 8;
-  for (usize w = 0; w < words && in.n_counters < kNodesMax; ++w) {
+  for (usize w = 0; w < words && !in.counters.full(); ++w) {
     if (g_scan[w] != frames && g_scan[w] != generic)
       continue;
     const uptr node = unit + w * 8;
     if (!mapped(env, node, 0x58) || env.read_ptr(node + kNodeUnit) != unit)
       continue;
-    Counter& c = in.counters[in.n_counters++];
-    c = Counter{.last = -1.0f, .quiet = 1000};
+    Counter& c = *in.counters.emplace_back(Counter{.last = -1.0f, .quiet = 1000});
     c.node = node;
     c.index = env.mem->read<u16>(node + kNodeIndex).value_or(0);
     c.frames = g_scan[w] == frames;
@@ -332,15 +332,15 @@ void reset_watch_history(uptr actor) noexcept {
   for (auto& i : g.infos)
     if (actor && i.actor == actor) {
       i.at = 0;
-      for (usize c = 0; c < i.n_counters; ++c)
-        i.counters[c].last = -1, i.counters[c].quiet = 1000;
+      for (Counter& c : i.counters)
+        c.last = -1, c.quiet = 1000;
     }
 }
 
 f32 per_frame() noexcept {
   f32 sum = 0;
-  for (usize i = 0; i < g.n_rate; ++i)
-    sum += g.rate[i];
+  for (const f32 r : std::span(g.rate).first(g.n_rate))
+    sum += r;
   return g.n_rate >= 4 && sum > 0 ? sum / static_cast<f32>(g.n_rate) : 0;
 }
 
@@ -351,10 +351,10 @@ uptr find_rebind_actor(u64 id, std::string_view pack) noexcept {
     return 0;
   std::array<game::ActorNear, 16> near{};
   const usize n = game::actors_near(15.0f, near);
-  for (usize i = 0; i < n; ++i) {
+  for (const game::ActorNear& a : std::span(near).first(n)) {
     FixedString<64> p{};
-    if (game::actor_pack_name(near[i].ptr, p) && p.view() == pack)
-      return near[i].ptr;
+    if (game::actor_pack_name(a.ptr, p) && p.view() == pack)
+      return a.ptr;
   }
   return 0;
 }
@@ -375,7 +375,7 @@ void watch_step(const game::GameEnv& env) noexcept {
   const uptr unit = in->counting_unit();
   int locked_slot = -1;
   if (g.locked && g.lock_index >= 0) {
-    for (usize i = 0; i < in->n_counters; ++i) {
+    for (usize i = 0; i < in->counters.size(); ++i) {
       Counter& c = in->counters[i];
       if (c.index == g.lock_index && counter_ok(env, c, unit) &&
           env.mem->write<f32>(c.node + kCountNow, g.lock_value)) {
@@ -387,7 +387,7 @@ void watch_step(const game::GameEnv& env) noexcept {
     }
   }
   int best = -1;
-  for (usize i = 0; i < in->n_counters; ++i) {
+  for (usize i = 0; i < in->counters.size(); ++i) {
     Counter& c = in->counters[i];
     if (static_cast<int>(i) == locked_slot) {
       best = static_cast<int>(i);
@@ -411,7 +411,7 @@ void watch_step(const game::GameEnv& env) noexcept {
   }
   // A jump's air time runs inside the jump: the jump it is.
   if (locked_slot < 0 && best >= 0 && in->kind == kDrownCucco && in->counters[best].index == kCuccoJumpAir)
-    for (usize i = 0; i < in->n_counters; ++i)
+    for (usize i = 0; i < in->counters.size(); ++i)
       if (in->counters[i].index == kCuccoJump && in->counters[i].quiet <= 1)
         best = static_cast<int>(i);
   if (g.locked && g.lock_index < 0 && best >= 0) {
@@ -433,10 +433,10 @@ void watch_step(const game::GameEnv& env) noexcept {
 
 // A counter's frames left by its node index (whole: its length instead), or fallback.
 f32 left_of(const game::GameEnv& env, const Info& in, int index, f32 fallback, bool whole) noexcept {
-  for (usize i = 0; i < in.n_counters; ++i)
-    if (in.counters[i].index == index) {
+  for (const Counter& c : in.counters)
+    if (c.index == index) {
       f32 left = 0, len = 0;
-      if (!counter_read(env, in, in.counters[i], left, len))
+      if (!counter_read(env, in, c, left, len))
         break;
       if (whole)
         return len > 0 ? len : fallback;
@@ -660,7 +660,7 @@ bool DrownViewFeature::lock_set(bool on) noexcept {
     return false;
   g.locked = true;
   g.lock_index = -1;
-  if (g.active >= 0 && static_cast<usize>(g.active) < in->n_counters &&
+  if (g.active >= 0 && static_cast<usize>(g.active) < in->counters.size() &&
       counter_ok(env, in->counters[g.active], in->counting_unit())) {
     const Counter& c = in->counters[g.active];
     g.lock_index = c.index;
@@ -693,7 +693,7 @@ void DrownViewFeature::text(DrownWatch which, StringSink& out) noexcept {
     } else if (n.st == kStDrowning && in->kind == kDrownCucco && n.index == kCuccoLook) {
       out.append(app::tr("looking for land"));
     } else if (n.st == kStDrowning && in->kind == kDrownCucco) {
-      const int jump = g.jumps < 1 ? 1 : g.jumps > kCuccoJumps ? kCuccoJumps : g.jumps;
+      const int jump = std::clamp(g.jumps, 1, kCuccoJumps);
       app::trf(out, "jump %d of %d", jump, static_cast<int>(kCuccoJumps));
     } else {
       static constexpr std::array<std::string_view, 7> kWords = {
@@ -742,7 +742,7 @@ void DrownViewFeature::text(DrownWatch which, StringSink& out) noexcept {
       else if (n.st == kStDrowning)
         put_frames(out, out_len);
       else if (n.st == kStFading)
-        put_frames(out, fade_left > 0 ? fade_left : 0);
+        put_frames(out, std::max(0.0f, fade_left));
       else
         out.cat("0");
       break;
@@ -765,19 +765,19 @@ bool DrownViewFeature::address(uptr& addr, bool& is_f32) noexcept {
     return false;
   const uptr unit = in->counting_unit();
   is_f32 = true;
-  if (g.active >= 0 && static_cast<usize>(g.active) < in->n_counters &&
+  if (g.active >= 0 && static_cast<usize>(g.active) < in->counters.size() &&
       counter_ok(env, in->counters[g.active], unit)) {
     addr = in->counters[g.active].node + kCountNow;
     return true;
   }
-  for (usize i = 0; i < in->n_counters; ++i)
-    if (g.last_index >= 0 && in->counters[i].index == g.last_index && counter_ok(env, in->counters[i], unit)) {
-      addr = in->counters[i].node + kCountNow;
+  for (const Counter& c : in->counters)
+    if (g.last_index >= 0 && c.index == g.last_index && counter_ok(env, c, unit)) {
+      addr = c.node + kCountNow;
       return true;
     }
-  for (usize i = 0; i < in->n_counters; ++i)
-    if (counter_ok(env, in->counters[i], unit)) {
-      addr = in->counters[i].node + kCountNow;
+  for (const Counter& c : in->counters)
+    if (counter_ok(env, c, unit)) {
+      addr = c.node + kCountNow;
       return true;
     }
   if (unit) {
@@ -915,11 +915,11 @@ void DrownViewFeature::on_frame(bool /*menu_open*/) noexcept {
 
 void DrownViewFeature::on_overlay(render::Overlay3D& ov) noexcept {
   ov.set_source(render::OverlaySource::Respawn);
-  for (usize s = 0; s < g.shown.size(); ++s) {
-    if (!g.shown[s].actor)
+  for (const Shown& s : g.shown) {
+    if (!s.actor)
       continue;
     Vec3 p{};
-    const DrownAt at = respawn(g.shown[s].actor, p);
+    const DrownAt at = respawn(s.actor, p);
     if (at == kAtNone || at == kAtSafeSpot)
       continue;
     Vec3 prev{};
@@ -936,7 +936,7 @@ void DrownViewFeature::on_overlay(render::Overlay3D& ov) noexcept {
       ov.line(bottom, {bottom.x, p.y + kBeamHeight, bottom.z}, kRespawnRgba);
     }
     game::ActorInfo a{};
-    if (game::actor_read(g.shown[s].actor, a) && (a.pos - p).len_sq() > 1.0f)
+    if (game::actor_read(s.actor, a) && (a.pos - p).len_sq() > 1.0f)
       ov.line({p.x, p.y + kBeamHeight, p.z}, a.pos, kRespawnRgba);
   }
 }
@@ -953,20 +953,19 @@ void DrownViewFeature::dump(uptr actor) noexcept {
       "%.2f %.2f %.2f, respawn %d at %.2f %.2f %.2f",
       static_cast<unsigned long>(actor), in ? static_cast<int>(in->kind) : -1,
       static_cast<unsigned long>(in ? in->ctrl : 0), static_cast<unsigned long>(in ? in->unit : 0),
-      static_cast<unsigned long>(in ? in->back_unit : 0), in ? static_cast<int>(in->n_counters) : 0,
+      static_cast<unsigned long>(in ? in->back_unit : 0), in ? static_cast<int>(in->counters.size()) : 0,
       static_cast<double>(home.x), static_cast<double>(home.y), static_cast<double>(home.z),
       has_warp ? "yes" : "no", static_cast<double>(warp.x), static_cast<double>(warp.y),
       static_cast<double>(warp.z), static_cast<int>(at), static_cast<double>(p.x), static_cast<double>(p.y),
       static_cast<double>(p.z));
   if (!in || in->kind == kDrownNone)
     return;
-  for (usize i = 0; i < in->n_counters; ++i) {
+  for (const Counter& c : in->counters) {
     f32 left = -1, len = -1;
-    (void)counter_read(env, *in, in->counters[i], left, len);
+    (void)counter_read(env, *in, c, left, len);
     platform::log_printf("aidump:  counter node %u (%s) %#lx: %.1f left of %.1f",
-                         static_cast<unsigned>(in->counters[i].index),
-                         in->counters[i].frames ? "frame counter" : "generic counter",
-                         static_cast<unsigned long>(in->counters[i].node), static_cast<double>(left),
+                         static_cast<unsigned>(c.index), c.frames ? "frame counter" : "generic counter",
+                         static_cast<unsigned long>(c.node), static_cast<double>(left),
                          static_cast<double>(len));
   }
 }
@@ -976,8 +975,8 @@ bool DrownViewFeature::remote_aidump(std::string_view args, StringSink& out) noe
   std::array<uptr, 8> found{};
   const std::string_view name = next_token(args);
   const usize n = name.empty() ? 0 : game::actors_named(name, found);
-  for (usize i = 0; i < n; ++i)
-    dump(found[i]);
+  for (const uptr actor : std::span(found).first(n))
+    dump(actor);
   return app::reply_printf(out, n > 0, "aidump: %d of %.*s to the log", static_cast<int>(n),
                            app::pf_len(name), name.data());
 }

@@ -1,8 +1,12 @@
 #include "platform/log.hpp"
 
+#include <algorithm>
 #include <array>
+#include <atomic>
 #include <cstdarg>
 
+#include "core/alloc.hpp"
+#include "core/string.hpp"
 #include "core/types.hpp"
 #include "platform/libc_imports.hpp"
 #include "platform/svc.hpp"
@@ -14,41 +18,35 @@ namespace {
 
 constexpr std::string_view kPrefix = "sloperinaGZ: ";
 
-constinit std::array<std::array<char, kLogLineLen>, kLogLines> g_ring{};
+constinit std::array<FixedString<kLogLineLen>, kLogLines> g_ring{};
 constinit usize g_ring_head = 0;
 
 constinit std::array<char, kLogPendingCap> g_pending{};
 constinit usize g_pending_len = 0;
-constinit unsigned char g_lock = 0;
+constinit std::atomic_flag g_lock{};
 constinit u32 (*g_frame_counter)() noexcept = nullptr;
 
-void lock_take() noexcept {
-  while (__atomic_test_and_set(&g_lock, __ATOMIC_ACQUIRE)) {
+// Holds the lock on the ring and the pending text until the returned guard leaves scope.
+[[nodiscard]] auto locked() noexcept {
+  while (g_lock.test_and_set(std::memory_order_acquire)) {
   }
+  return ScopeExit([]() noexcept { g_lock.clear(std::memory_order_release); });
 }
 
-void lock_release() noexcept { __atomic_clear(&g_lock, __ATOMIC_RELEASE); }
-
 void pending_add(std::string_view text) noexcept {
-  lock_take();
+  const auto guard = locked();
   const u64 ms = monotonic_ms();
   const u32 frame = g_frame_counter ? g_frame_counter() : 0u;
-  char stamp[40];
-  const int stamp_len = snprintf(stamp, sizeof(stamp), "[%5u.%03u f%u] ",
-                                 static_cast<unsigned>(ms / 1000ull),
-                                 static_cast<unsigned>(ms % 1000ull),
-                                 static_cast<unsigned>(frame));
-  if (stamp_len > 0) {
-    const usize slen = static_cast<usize>(stamp_len);
-    if (g_pending_len + slen + text.size() + 1 < g_pending.size()) {
-      memcpy(g_pending.data() + g_pending_len, stamp, slen);
-      if (!text.empty())
-        memcpy(g_pending.data() + g_pending_len + slen, text.data(), text.size());
-      g_pending_len += slen + text.size();
-      g_pending[g_pending_len++] = '\n';
-    }
-  }
-  lock_release();
+  FixedString<40> stamp;
+  stamp.cat('[', Pad{static_cast<u32>(ms / 1000ull), 5}, '.', Pad{static_cast<u32>(ms % 1000ull), 3, '0'},
+            " f", frame, "] ");
+  if (g_pending_len + stamp.size() + text.size() + 1 >= g_pending.size())
+    return;
+  char* at = g_pending.data() + g_pending_len;
+  at = std::ranges::copy(stamp.view(), at).out;
+  at = std::ranges::copy(text, at).out;
+  *at++ = '\n';
+  g_pending_len = static_cast<usize>(at - g_pending.data());
 }
 
 }  // namespace
@@ -56,42 +54,32 @@ void pending_add(std::string_view text) noexcept {
 void log_set_frame_counter(u32 (*provider)() noexcept) noexcept { g_frame_counter = provider; }
 
 void log_raw(std::string_view msg) noexcept {
-  std::array<char, 160> buf{};
-  usize pos = 0;
-  for (char c : kPrefix)
-    buf[pos++] = c;
-  for (usize i = 0; i < msg.size() && msg[i] != '\0' && pos < buf.size() - 1; ++i)
-    buf[pos++] = msg[i];
-  svc::output_debug_string(buf.data(), pos);
+  FixedString<160> line;
+  line.cat(kPrefix, cstr_view(msg.data(), msg.size()));
+  svc::output_debug_string(line.c_str(), line.size());
 }
 
 void log_printf(const char* fmt, ...) noexcept {
   std::array<char, 256> buf{};
-  for (usize i = 0; i < kPrefix.size(); ++i)
-    buf[i] = kPrefix[i];
-  char* message = buf.data() + kPrefix.size();
-  const usize message_max = buf.size() - kPrefix.size() - 1;
+  char* const message = std::ranges::copy(kPrefix, buf.data()).out;
+  const usize message_cap = buf.size() - kPrefix.size();
 
   std::va_list ap;
   va_start(ap, fmt);
-  const int written = vsnprintf(message, buf.size() - kPrefix.size(), fmt, ap);
+  const int written = vsnprintf(message, message_cap, fmt, ap);
   va_end(ap);
   if (written < 0)
     return;
 
-  const usize msg_len =
-      static_cast<usize>(written) < message_max ? static_cast<usize>(written) : message_max;
-  const std::string_view msg(message, msg_len);
-  svc::output_debug_string(buf.data(), kPrefix.size() + msg_len);
+  const std::string_view msg(message, std::min(static_cast<usize>(written), message_cap - 1));
+  svc::output_debug_string(buf.data(), kPrefix.size() + msg.size());
 
   // the menu's copy (without the prefix), cut to a line
-  lock_take();
-  g_ring_head = (g_ring_head + 1) % kLogLines;
-  const usize ring_len = msg.size() < (kLogLineLen - 1) ? msg.size() : (kLogLineLen - 1);
-  if (ring_len > 0)
-    memcpy(g_ring[g_ring_head].data(), msg.data(), ring_len);
-  g_ring[g_ring_head][ring_len] = '\0';
-  lock_release();
+  {
+    const auto guard = locked();
+    g_ring_head = (g_ring_head + 1) % kLogLines;
+    g_ring[g_ring_head].assign(cstr_view(msg.data(), msg.size()));
+  }
 
   pending_add(msg);
 }
@@ -99,26 +87,18 @@ void log_printf(const char* fmt, ...) noexcept {
 std::string_view log_line(usize index) noexcept {
   if (index >= kLogLines)
     return {};
-  const usize slot = (g_ring_head + kLogLines - index) % kLogLines;
-  const char* s = g_ring[slot].data();
-  if (s[0] == '\0')
-    return {};
-  return std::string_view(s, strlen(s));
+  return g_ring[(g_ring_head + kLogLines - index) % kLogLines];
 }
 
 usize log_take_pending(std::span<char> out) noexcept {
   if (out.empty())
     return 0;
-  lock_take();
-  const usize taken = g_pending_len < out.size() ? g_pending_len : out.size();
-  if (taken > 0) {
-    memcpy(out.data(), g_pending.data(), taken);
-    const usize rem = g_pending_len - taken;
-    if (rem > 0)
-      memmove(g_pending.data(), g_pending.data() + taken, rem);
-    g_pending_len = rem;
-  }
-  lock_release();
+  const auto guard = locked();
+  const usize taken = std::min(g_pending_len, out.size());
+  const auto pending = std::span(g_pending).first(g_pending_len);
+  std::ranges::copy(pending.first(taken), out.begin());
+  std::ranges::copy(pending.subspan(taken), g_pending.begin());
+  g_pending_len -= taken;
   return taken;
 }
 

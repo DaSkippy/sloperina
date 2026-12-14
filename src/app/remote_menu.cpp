@@ -1,5 +1,6 @@
 #include "app/remote_menu.hpp"
 
+#include <algorithm>
 #include <limits>
 #include <variant>
 
@@ -508,7 +509,7 @@ void item_line(const MenuItem& it, StringSink& out) noexcept {
       pic = ch->choice_icons[static_cast<usize>(idx)];
   }
   if (picture_shown(it)) {
-    const i32 number = static_cast<i32>(pic) > 0 ? static_cast<i32>(pic) - 1 : 0;
+    const i32 number = std::max(static_cast<i32>(pic) - 1, 0);
     ls.push_back('\x0E');
     ls.push_back(static_cast<char>(0x81 + number));
     ls.push_back(' ');

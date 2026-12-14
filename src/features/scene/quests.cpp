@@ -2,6 +2,7 @@
 
 #include <array>
 
+#include "app/remote_args.hpp"
 #include "app/ui/builder.hpp"
 #include "core/hash.hpp"
 #include "core/string.hpp"
@@ -51,8 +52,8 @@ void make_stage_names() noexcept {
   g_stage_names_made = true;
   usize at = 0;
   usize k = 0;
-  for (int i = 0; i < data_n_quests; ++i)
-    for (const auto stage : game::data::quest_stages(data_quests[i])) {
+  for (const quest_t& q : game::data::quests())
+    for (const auto stage : game::data::quest_stages(q)) {
       const std::string_view name(stage);
       if (k >= kStagesMax || at + name.size() > kStageTextMax)
         return;
@@ -175,12 +176,14 @@ bool QuestsFeature::remote_quest(std::string_view args, StringSink& out) noexcep
   }
   auto qi = parse_u64(sv_slice(args, 0, sp), 10);
   auto stage = trim_ascii(sv_slice(args, sp + 1));
-  if (!qi || *qi >= static_cast<u64>(data_n_quests) || stage.empty()) {
+  const auto quests = game::data::quests();
+  if (!qi || *qi >= quests.size() || stage.empty()) {
     out.cat("err: bad quest index or stage\n");
     return true;
   }
-  const bool ok = set_stage(data_quests[*qi], murmur3(stage));
-  out.cat(ok ? "quest ok\n" : "quest failed\n");
+  if (!set_stage(quests[*qi], murmur3(stage)))
+    return app::reply_err(out, "quest failed");
+  out.cat("quest ok\n");
   return true;
 }
 

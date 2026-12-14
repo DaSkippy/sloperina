@@ -67,7 +67,7 @@ int find_program(BfshaFile& f, u64 sm, std::span<const OptionSpec> want) noexcep
   if (f.bad || static_words <= 0 || static_words > kMaxKeyWords)
     return -1;
 
-  u32 key[kMaxKeyWords]{};
+  std::array<u32, kMaxKeyWords> key{};
   usize matched = 0;
   for (int i = 0; i < n_options; ++i) {
     const u64 r = options + 0x28u * static_cast<u64>(i);
@@ -121,7 +121,7 @@ bool stage_of(BfshaFile& f, u64 bnsh, u64 binary, int desc_at, StageAt& out) noe
          f.rd(out.control, 4) == kControlMagic && f.rd(out.control + 0x44, 4) == out.code_size;
 }
 
-bool program_at(BfshaFile& f, u64 sm, int p, StageAt stages[2]) noexcept {
+bool program_at(BfshaFile& f, u64 sm, int p, std::array<StageAt, 2>& stages) noexcept {
   const u64 variation = f.rd(f.rd(sm + 0x88, 8) + 0x40u * static_cast<u64>(p) + 0x20u, 8);
   const u64 bnsh = f.rd(sm + 0xa8, 8);
   const u64 binary = bnsh + f.rd(variation + 0x10, 8);
@@ -139,24 +139,24 @@ bool ui_shader_load() noexcept {
     return false;  // (the game's files said why)
 
   BfshaFile f{data.data(), data.size(), false};
-  static constexpr OptionSpec kSolid[] = {
+  static constexpr auto kSolid = std::to_array<OptionSpec>({
       {"o_IsProceduralShapeBlendedWithPaneColor", 1},
       {"o_PaneCenter", 4},
-  };
-  static constexpr OptionSpec kTexture[] = {
+  });
+  static constexpr auto kTexture = std::to_array<OptionSpec>({
       {"o_IsProceduralShapeBlendedWithPaneColor", 1},
       {"o_PaneCenter", 4},
       {"Texture_ActiveCount", 1},
-  };
+  });
 
   bool ok = data.size() > 0x50 && f.rd(0, 4) == 0x41485346u /* "FSHA" */;
   const u64 sm = ok ? f.rd(0x48, 8) : 0;
-  const int found[2] = {
+  const std::array<int, 2> found = {
       ok ? find_program(f, sm, kSolid) : -1,
       ok ? find_program(f, sm, kTexture) : -1,
   };
 
-  StageAt at[2][2]{};
+  std::array<std::array<StageAt, 2>, 2> at{};
   usize total = 0;
   for (int i = 0; i < 2 && ok; ++i) {
     ok = found[i] >= 0 && program_at(f, sm, found[i], at[i]);
@@ -175,8 +175,8 @@ bool ui_shader_load() noexcept {
 
   usize used = 0;
   for (int i = 0; i < 2; ++i) {
-    UiShaderStage* stages[2] = {&g_programs[static_cast<usize>(i)].vertex,
-                                &g_programs[static_cast<usize>(i)].fragment};
+    const std::array<UiShaderStage*, 2> stages = {&g_programs[static_cast<usize>(i)].vertex,
+                                                  &g_programs[static_cast<usize>(i)].fragment};
     for (int s = 0; s < 2; ++s) {
       u8* control = g_kept.data() + used;
       std::memcpy(control, data.data() + at[i][s].control,

@@ -1,5 +1,6 @@
 #include "features/link/lank.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cstring>
 
@@ -7,6 +8,7 @@
 #include "app/settings.hpp"
 #include "app/ui/builder.hpp"
 #include "app/ui/menu.hpp"
+#include "core/containers.hpp"
 #include "core/string.hpp"
 #include "features/link/age.hpp"
 #include "features/link/remake.hpp"
@@ -66,11 +68,8 @@ bool shared_name_at(std::span<const u8> data, usize at) noexcept {
       !same_prefix(data.data() + at, kAdultPrefix)) {
     return false;
   }
-  for (std::string_view suffix : kSharedSets) {
-    if (string_at(data, at + kPrefixLen, suffix))
-      return true;
-  }
-  return false;
+  return std::ranges::any_of(kSharedSets,
+                             [&](std::string_view suffix) { return string_at(data, at + kPrefixLen, suffix); });
 }
 
 i32 fix_lank_patch(const game::GamePatch& patch, std::span<u8> data, bool on) noexcept {
@@ -134,28 +133,24 @@ i32 lank_swap_names(std::span<u8> data, int age, bool on) noexcept {
   if (key >= data.size())
     return -1;
 
-  std::array<usize, 2 * kSharedSets.size()> names{};
-  usize n = 0;
+  FixedVec<usize, 2 * kSharedSets.size()> names{};
   bool adult_list = false;
   for (usize at = key + kKey.size() + 1; at < data.size(); ++at) {
     if (data[at - 1] != 0)
       continue;
-    if (shared_name_at(data, at)) {
-      if (n == names.size())
-        return -1;
-      names[n++] = at;
-    }
-    for (std::string_view a : kAdultOnly)
-      adult_list = adult_list || string_at(data, at, a);
+    if (shared_name_at(data, at) && !names.push_back(at))
+      return -1;
+    adult_list = adult_list ||
+                 std::ranges::any_of(kAdultOnly, [&](std::string_view a) { return string_at(data, at, a); });
   }
-  if (n != kSharedSets.size() || (adult_list ? kLankAdult : kLankChild) != age)
+  if (names.size() != kSharedSets.size() || (adult_list ? kLankAdult : kLankChild) != age)
     return -1;
 
   const std::string_view want = ((age == kLankChild) == on) ? kAdultPrefix : kChildPrefix;
   i32 changed = 0;
-  for (usize i = 0; i < n; ++i) {
-    if (!same_prefix(data.data() + names[i], want)) {
-      std::memcpy(data.data() + names[i], want.data(), kPrefixLen);
+  for (const usize at : names) {
+    if (!same_prefix(data.data() + at, want)) {
+      std::memcpy(data.data() + at, want.data(), kPrefixLen);
       ++changed;
     }
   }

@@ -4,6 +4,7 @@
 
 #include "app/binds.hpp"
 #include "app/lang.hpp"
+#include "app/remote_args.hpp"
 #include "app/ui/builder.hpp"
 #include "app/ui/menu.hpp"
 #include "core/hash.hpp"
@@ -28,9 +29,9 @@ constexpr u32 kOverrideMaxFrames = 2400;
 constexpr std::array<std::string_view, 3> kOverrideLabels = {{"disabled", "child", "adult"}};
 
 const warp_map_t* find_warp_map(std::string_view name) noexcept {
-  for (int i = 0; i < data_n_warp_maps; ++i) {
-    if (name == data_warp_maps[i].name)
-      return &data_warp_maps[i];
+  for (const warp_map_t& wm : game::data::warp_maps()) {
+    if (name == wm.name)
+      return &wm;
   }
   return nullptr;
 }
@@ -86,22 +87,22 @@ ReloadTarget listed_spawn(const spawn_t& sp, std::string_view map) noexcept {
 bool find_reload_spawn(const warp_map_t& wm, std::string_view last_start, ReloadTarget& out) noexcept {
   if (wm.n <= 0)
     return false;
+  const auto spawns = game::data::spawns_for(wm);
   if (!last_start.empty()) {
-    for (int k = 0; k < wm.n; ++k) {
-      const auto& sp = data_spawns[wm.first + k];
+    for (const spawn_t& sp : spawns) {
       if (last_start == sp.pos) {
         out = listed_spawn(sp, wm.name);
         return true;
       }
     }
   }
-  for (int k = 0; k < wm.n; ++k) {
-    if (data_spawns[wm.first + k].starter != 0) {
-      out = listed_spawn(data_spawns[wm.first + k], wm.name);
+  for (const spawn_t& sp : spawns) {
+    if (sp.starter != 0) {
+      out = listed_spawn(sp, wm.name);
       return true;
     }
   }
-  out = listed_spawn(data_spawns[wm.first], wm.name);
+  out = listed_spawn(spawns.front(), wm.name);
   return true;
 }
 
@@ -122,8 +123,7 @@ bool last_warp_target(std::string_view map_name, ReloadTarget& out) noexcept {
     return false;
   out = {map_name, spawn, false, {}};
   if (const warp_map_t* wm = find_warp_map(map_name)) {
-    for (int k = 0; k < wm->n; ++k) {
-      const auto& sp = data_spawns[wm->first + k];
+    for (const spawn_t& sp : game::data::spawns_for(*wm)) {
       if (spawn == sp.pos) {
         out = listed_spawn(sp, map_name);
         break;
@@ -142,7 +142,7 @@ constinit AgeFeature g_age{};
 
 void AgeFeature::reload_map() noexcept {
   render::post_noticef("reload map (%s)", wanted() == kAgeAdult ? "adult" : "child");
-  reload_scene();
+  (void)reload_scene();
   app::menu_system().set_open(false);  // so the reload can be watched
 }
 
@@ -265,20 +265,20 @@ void AgeFeature::prepare_warp() noexcept {
   force_age(override_age_, cur);
 }
 
-void AgeFeature::reload_scene() noexcept {
+bool AgeFeature::reload_scene() noexcept {
   auto gd = game::active_gamedata();
   const auto cur_map = gd ? gd->get_str(game::field::kCurrentMap) : std::nullopt;
   const int cur_age = current();
   if (!cur_map.has_value() || cur_map->empty() || cur_age < 0) {
     render::post_notice("can't reload: game data not found");
-    return;
+    return false;
   }
   const int target_age = wanted();
   FixedString<64> target_map{};
   if (!resolve_age_version(cur_map->view(), target_age, target_map)) {
     render::post_notice(target_age == kAgeChild ? "this map has no child version"
                                                 : "this map has no adult version");
-    return;
+    return false;
   }
 
   const auto last_start = gd->get_str(game::field::kReservedSpawn).value_or(FixedString<64>{});
@@ -289,7 +289,7 @@ void AgeFeature::reload_scene() noexcept {
   ReloadTarget target{};
   if (!pick_reload_target(target_map.view(), last_start.view(), false, target)) {
     render::post_notice("can't reload: no start point known for this map");
-    return;
+    return false;
   }
 
   if (target_age != cur_age) {
@@ -300,7 +300,7 @@ void AgeFeature::reload_scene() noexcept {
     apply_age(target_age);
   }
   wanted_age_ = kAgeNone;
-  (void)warp_feature().start_warp(target.map, target.spawn, target.has_starter, target.event, false);
+  return warp_feature().start_warp(target.map, target.spawn, target.has_starter, target.event, false);
 }
 
 bool AgeFeature::reload_map_as(int age) noexcept {
@@ -442,9 +442,14 @@ bool AgeFeature::remote_age(std::string_view args, StringSink& out) noexcept {
   return true;
 }
 
-bool AgeFeature::remote_reload(std::string_view /*args*/, StringSink& out) noexcept {
-  reload_scene();
-  out.cat("reload ok\n");
+bool AgeFeature::remote_reload(std::string_view args, StringSink& out) noexcept {
+  if (!args.empty())
+    return app::reply_err(out, "reload takes no arguments");
+  if (!reload_scene())
+    return app::reply_err(out, "reload failed");
+  // The game refused the reload's event: the warp waits for an exit instead.
+  out.cat(warp_feature().requested() ? "reload ok\n"
+                                     : "reload armed: the next exit Link takes reloads the map\n");
   return true;
 }
 
