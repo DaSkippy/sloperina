@@ -300,6 +300,10 @@ void item_value(const MenuItem& it, StringSink& out) noexcept {
 std::string_view choose(MenuItem& it) noexcept {
   auto& ms = menu_system();
   const bool was_open = ms.is_open();
+  // the page the menu opens on, and the page return goes to from it
+  const u16 page_before = ms.current_page();
+  const MenuPage* pb = ms.page(page_before);
+  const u16 parent_before = pb ? pb->parent() : kNoMenuPage;
   std::string_view problem = std::visit(
       Overloaded{
           [](ActionData& a) noexcept -> std::string_view {
@@ -367,10 +371,19 @@ std::string_view choose(MenuItem& it) noexcept {
           [](auto&) noexcept -> std::string_view { return "not something to choose"; },
       },
       it.data);
+  const bool moved = ms.current_page() != page_before;  // a page gone to (goto_page) while closed
   if (problem.empty() && !was_open &&
-      (ms.is_open() || ms.editing() || ui::osk().active() || binds().is_recording())) {
+      (ms.is_open() || ms.editing() || ui::osk().active() || binds().is_recording() || moved)) {
+    if (moved) {  // the menu opens where it was
+      ms.goto_page(page_before);
+      if (MenuPage* p = ms.page(page_before))
+        p->set_parent(parent_before);
+    }
+    // read before set_open(false) puts it away: a keyboard the row opened goes, one the user had
+    // put away with the menu stays
+    const bool keyboard = ui::osk().active();
     ms.set_open(false);
-    if (ui::osk().active())
+    if (keyboard)
       ui::osk().close();
     if (binds().is_recording())  // with the menu closed nothing would read its buttons
       binds().cancel_record();

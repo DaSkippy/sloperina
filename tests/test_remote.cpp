@@ -11,6 +11,7 @@
 #include "app/settings.hpp"
 #include "app/ui/builder.hpp"
 #include "app/ui/menu.hpp"
+#include "app/ui/osk.hpp"
 #include "fakes/fake_fs.hpp"
 #include "features/link/cheats.hpp"
 #include "platform/input.hpp"
@@ -206,6 +207,37 @@ void test_rows_that_rebuild_their_page() {
   menu_frame(platform::btn::DRight);  // the value row's setter
   menu_frame(0);
   assert(g_seen == 12);
+  ms.set_open(false);
+}
+
+// do with the menu closed: a row that opens the keyboard or goes to another page needs the menu.
+// What it opened is closed (the keyboard too, put away with the menu), and the menu opens where it
+// was.
+u16 g_other_page = 0;
+
+void test_do_with_the_menu_closed() {
+  auto& ms = menu_system();
+  ms.reset();
+  g_other_page = *ms.create_page("other");
+  u16 names = 0;
+  MenuBuilder root(ms, ms.root_page());
+  root.submenu("names", [&names](MenuBuilder& n) {
+    names = n.page_id();
+    n.action("rename", []() noexcept { ui::osk().open("name", "link"); });
+    n.action("browse", []() noexcept { menu_system().goto_page(g_other_page); });
+  });
+  root.back("close");
+  ms.finalize_pages();
+  ms.open_chain(std::array<u16, 2>{ms.root_page(), names});
+  ms.set_open(false);
+  assert(ms.current_page() == names);
+
+  run_script("do names/rename\ndo names/browse\n");
+  out_has(" 1 err do: it opened something to type or pick in: that needs the menu\n");
+  out_has(" 2 err do: it opened something to type or pick in: that needs the menu\n");
+  assert(!ms.is_open() && ms.current_page() == names && ms.page(names)->parent() == ms.root_page());
+  ms.set_open(true);
+  assert(!ui::osk().active() && ms.current_page() == names);
   ms.set_open(false);
 }
 
@@ -519,6 +551,7 @@ int main() {
   assert(g_fs.opens == 110);  // cmd.txt ten times a second, remote_cmd.txt once
 
   test_rows_that_rebuild_their_page();
+  test_do_with_the_menu_closed();
 
   // remote_toggle parsing shared by feature verbs.
   static_assert(remote_toggle("", false) == true && remote_toggle("off", true) == false);
