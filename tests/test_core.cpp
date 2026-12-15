@@ -2,6 +2,7 @@
 #include <array>
 #include <bit>
 #include <cassert>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <limits>
@@ -378,6 +379,20 @@ static void test_state_machine_and_math() {
   Vec3 b{4.0f, 5.0f, 6.0f};
   assert(a.dot(b) == 32.0f);
   assert(std::clamp(15, 0, 10) == 10);
+
+  // A direction turned by `a` is `a` round from where it started, at any distance (a guard's sight:
+  // Link's angle off its front, and the ray its reach is read from).
+  assert(std::abs(angle_xz({0.0f, 1.0f}, {1.0f, 0.0f}) - kPi / 2) < 1e-6f);
+  const Vec2 right = turned_xz({0.0f, 1.0f}, kPi / 2);
+  assert(std::abs(right.x - 1.0f) < 1e-6f && std::abs(right.y) < 1e-6f);
+  for (const Vec2 front : {Vec2{0.0f, 1.0f}, Vec2{0.6f, -0.8f}, Vec2{-1.0f, 0.0f}}) {
+    for (const f32 turn : {-1.3f, -0.5f, 0.2f, 1.1f}) {
+      for (const f32 metres : {0.5f, 3.0f, 12.0f}) {
+        const Vec2 to = turned_xz(front, turn) * metres;
+        assert(std::abs(angle_xz(front, to) - turn) < 1e-5f);
+      }
+    }
+  }
 }
 
 static void test_cpp23_refactors() {

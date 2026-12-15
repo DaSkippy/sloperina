@@ -228,10 +228,7 @@ bool read_guard(const game::GameEnv& env, uptr actor, std::string_view name, Gua
 f32 max_range(const Guard& gd) noexcept { return std::max(gd.find.range, gd.alert.range); }
 
 // The direction `a` radians round from the front, as (x, z).
-Vec2 turned(const Guard& gd, f32 a) noexcept {
-  const f32 c = std::cos(a), s = std::sin(a);
-  return {gd.front_x * c + gd.front_z * s, -gd.front_x * s + gd.front_z * c};
-}
+Vec2 turned(const Guard& gd, f32 a) noexcept { return turned_xz({gd.front_x, gd.front_z}, a); }
 
 f32 ray_angle(const Guard& gd, int i) noexcept {
   return -gd.ray_half + 2.0f * gd.ray_half * static_cast<f32>(i) / (kRays - 1);
@@ -273,15 +270,14 @@ bool in_sight(const Guard& gd, const Sight& s, Vec3 link) noexcept {
   const f32 across = dist_xz(link, gd.head);
   if (across >= s.range)
     return false;
+  // Link's way round from the front, as turned() goes (the rays' reach is looked up by it)
   f32 off = 0.0f;
   if (across > 1e-3f) {
-    const f32 c = (dx * gd.front_x + dz * gd.front_z) / across;
-    const f32 x = dx * gd.front_z - dz * gd.front_x;
-    off = std::atan2(x, c);
+    off = angle_xz({gd.front_x, gd.front_z}, {dx, dz});
     if (std::abs(off) >= s.angle * kDegToRad)
       return false;
   }
-  if (across >= reach_at(gd, -off))
+  if (across >= reach_at(gd, off))
     return false;
   const f32 up = gd.head_known ? gd.rows[3] : 1.0f;
   const f32 tilt = gd.head_known ? gd.rows[4] : 0.0f;
