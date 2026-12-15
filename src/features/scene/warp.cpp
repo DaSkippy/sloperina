@@ -202,6 +202,10 @@ void WarpFeature::wait_for_reservation() noexcept {
       platform::log_printf("warp: the event didn't start; falling back to the next exit");
       const Target t = target_;
       arm_exit_swap(t);
+      if (state_ == State::Requested) {  // not armed (no game data): given up, once
+        state_ = State::TimedOut;
+        platform::log_printf("warp: timed out");
+      }
     }
   }
 }
