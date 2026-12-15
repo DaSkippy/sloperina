@@ -505,8 +505,10 @@ MenuPage* MenuSystem::page(u16 id) noexcept {
 }
 
 usize MenuSystem::effective_visible_rows() const noexcept {
-  const usize fit = static_cast<usize>(render::menu_rows_fit());
-  return std::clamp(fit, kMinVisibleRows, kMaxVisibleRows);
+  const i32 fit = render::menu_rows_fit();
+  if (fit <= 0)  // not measured yet: the whole grid
+    return kMaxVisibleRows;
+  return std::clamp(static_cast<usize>(fit), kMinVisibleRows, kMaxVisibleRows);
 }
 
 void MenuSystem::item_line(const MenuItem& it, StringSink& out) noexcept {

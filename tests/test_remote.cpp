@@ -15,6 +15,7 @@
 #include "fakes/fake_fs.hpp"
 #include "features/link/cheats.hpp"
 #include "platform/input.hpp"
+#include "render/ui_frame.hpp"
 
 using namespace gz;
 using namespace gz::app;
@@ -238,6 +239,27 @@ void test_do_with_the_menu_closed() {
   assert(!ms.is_open() && ms.current_page() == names && ms.page(names)->parent() == ms.root_page());
   ms.set_open(true);
   assert(!ui::osk().active() && ms.current_page() == names);
+  ms.set_open(false);
+}
+
+// The rows the menu shows: the whole grid (26) until the render thread has measured what fits,
+// then what it found.
+void test_rows_before_the_first_measurement() {
+  auto& ms = menu_system();
+  ms.reset();
+  const u16 list = *ms.create_page("list");
+  ms.rebuild_page(list, [](MenuBuilder& b) noexcept {
+    for (int i = 0; i < 30; ++i)
+      b.action("row", []() noexcept {});
+  });
+  ms.open_chain(std::array<u16, 1>{list});
+  assert(render::menu_rows_fit() == 0);  // nothing drawn on the host
+  ms.show_item(15);
+  assert(ms.page(list)->scroll == 0);  // on screen with the rows above it
+  render::set_menu_rows_fit(6);
+  ms.show_item(15);
+  assert(ms.page(list)->scroll > 0);
+  render::set_menu_rows_fit(0);
   ms.set_open(false);
 }
 
@@ -552,6 +574,7 @@ int main() {
 
   test_rows_that_rebuild_their_page();
   test_do_with_the_menu_closed();
+  test_rows_before_the_first_measurement();
 
   // remote_toggle parsing shared by feature verbs.
   static_assert(remote_toggle("", false) == true && remote_toggle("off", true) == false);
