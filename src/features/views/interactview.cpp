@@ -126,11 +126,14 @@ constinit State g{};
 
 platform::IMemory* mem() noexcept { return game::active_env().mem; }
 
-// The 8-aligned pointer stored at addr, or 0.
+// The 8-aligned pointer stored at addr, or 0: for a structure it then reads.
 uptr read_ptr(uptr addr) noexcept {
   const uptr p = game::read_ptr(mem(), addr);
   return (p & 7u) ? 0 : p;
 }
+
+// The pointer stored at addr (an 8-aligned slot) as it is, whatever it points at: 0 when unreadable.
+uptr stored_ptr(uptr addr) noexcept { return game::read_ptr(mem(), addr); }
 
 const interact_actor_t* row_of(std::string_view name) noexcept {
   const auto actors = game::data::interact_actors();
@@ -455,7 +458,7 @@ struct Doors {
 };
 
 constinit Doors dr{};
-constinit const f32 g_no_radius = 0.0f;
+alignas(8) constinit const f32 g_no_radius = 0.0f;
 constinit std::array<u64, kUnitNodesSpan / 8> g_unit_span{};
 
 uptr ptr8(uptr a) noexcept { return game::aligned_ptr(a) ? read_ptr(a) : 0; }
@@ -667,7 +670,7 @@ int blackboard_open(uptr door) noexcept {
   if (!names || values < 0x1000u || !mapped_r(names, n * 8u) || !mapped_r(values, n))
     return -1;
   for (u32 i = 0; i < n; ++i) {
-    const auto name = game::active_env().read_cstr<16>(ptr8(names + 8u * i));
+    const auto name = game::active_env().read_cstr<16>(stored_ptr(names + 8u * i));
     if (name && name->view() == "IsOpenDoor")
       return mem()->read<u8>(values + i).value_or(0) ? 1 : 0;
   }
@@ -687,7 +690,7 @@ void open_step() noexcept {
 void close_release() noexcept {
   for (usize i = 0; i < dr.held.size(); ++i)
     if (door_node_of(dr.held[i].node, dr.held[i].door) &&
-        read_ptr(dr.held[i].node + kDoorNodeRadius) == reinterpret_cast<uptr>(&g_no_radius))
+        stored_ptr(dr.held[i].node + kDoorNodeRadius) == reinterpret_cast<uptr>(&g_no_radius))
       (void)mem()->write<uptr>(dr.held[i].node + kDoorNodeRadius, dr.held[i].radius);
   dr.held.clear();
 }
@@ -777,8 +780,11 @@ void door_frame() noexcept {
     render::post_notice("closing the door");
   for (usize i = 0; i < dr.nodes.size(); ++i) {
     const uptr node = dr.nodes[i].node;
-    if (!std::ranges::contains(dr.held, node, &HeldNode::node) && !dr.held.full()) {
-      (void)dr.held.push_back({node, read_ptr(node + kDoorNodeRadius), door});
+    // DoorRadius points at a float (4-aligned will do): kept as it is, and a node whose pointer
+    // can't be read isn't held, so its release never writes a 0 there
+    const auto radius = to_optional(mem()->read_ptr(node + kDoorNodeRadius));
+    if (radius && !std::ranges::contains(dr.held, node, &HeldNode::node) && !dr.held.full()) {
+      (void)dr.held.push_back({node, *radius, door});
       (void)mem()->write<uptr>(node + kDoorNodeRadius, reinterpret_cast<uptr>(&g_no_radius));
     }
     (void)mem()->write<f32>(node + kDoorNodeTimer, 0.0f);

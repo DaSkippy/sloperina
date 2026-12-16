@@ -461,7 +461,8 @@ bool verb_pausetype(std::string_view args, StringSink& out) noexcept {
   return true;
 }
 
-// "texdump <hex texture> [bytes a pixel]": that texture's rows, written by the renderer.
+// "texdump <hex texture> [bytes a pixel]": that texture's rows, written by the renderer. The bytes
+// a pixel are used only for a format the renderer doesn't know.
 bool verb_texdump(std::string_view args, StringSink& out) noexcept {
   std::string_view rest = args;
   const u64 texture = parse_hex_prefix(take_word(rest));

@@ -7,6 +7,8 @@
 #include "app/binds.hpp"
 #include "app/ui/builder.hpp"
 #include "app/ui/menu.hpp"
+#include "features/debug/freecam.hpp"
+#include "features/debug/placer.hpp"
 #include "features/link/levitate.hpp"
 #include "features/link/position.hpp"
 #include "features/views/drownview.hpp"
@@ -245,7 +247,10 @@ void CuccoTestFeature::frame(Grab& g) noexcept {
 }
 
 void CuccoTestFeature::on_frame(bool menu_open) noexcept {
-  if (!running() || menu_open)
+  // It waits while the menu, the placer or the free camera has the controls.
+  const bool controls_taken =
+      menu_open || placer_feature().mode != PlacerMode::Off || freecam_feature().enabled;
+  if (!running() || controls_taken)
     return;
   if (drownview_feature().kind(cucco_) != kDrownCucco) {
     stop("the cucco is gone");

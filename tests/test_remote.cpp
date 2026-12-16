@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <array>
 #include <cassert>
 #include <cstdio>
 #include <string>
@@ -10,9 +11,11 @@
 #include "app/settings.hpp"
 #include "app/ui/builder.hpp"
 #include "app/ui/menu.hpp"
+#include "app/ui/osk.hpp"
 #include "fakes/fake_fs.hpp"
 #include "features/link/cheats.hpp"
 #include "platform/input.hpp"
+#include "render/ui_frame.hpp"
 
 using namespace gz;
 using namespace gz::app;
@@ -151,6 +154,113 @@ usize count(std::string_view what) {
   for (usize at = g_out.find(what); at != std::string::npos; at = g_out.find(what, at + 1))
     ++n;
   return n;
+}
+
+// A row that builds its own page again (a list after a delete, a folder left) runs from a copy
+// of itself: its press, its d-up/down and its setter keep their own captures to the end. The page
+// is built again into the same pool chunk, so a row run in place would see the new row's.
+u16 g_list_page = 0;
+int g_seen = -1;
+
+void build_list(int tag) {
+  menu_system().rebuild_page(g_list_page, [tag](MenuBuilder& b) noexcept {
+    b.buttons("row", 2,
+              [tag](int) noexcept {
+                build_list(tag + 1);
+                g_seen = tag;
+              })
+        .on_move([tag](int) noexcept {
+          build_list(tag + 1);
+          g_seen = tag;
+          return true;
+        });
+    b.dynamic_value(
+        "value", [](StringSink& s) noexcept { s.cat("v"); }, true, {},
+        [tag](int) noexcept {
+          build_list(tag + 1);
+          g_seen = tag;
+        });
+  });
+}
+
+// One frame of the menu with these buttons held (pressed: those not held the frame before).
+void menu_frame(u32 held) {
+  static u32 was = 0;
+  binds().update(held);
+  menu_system().handle_binds(binds(), held, held & ~was);
+  was = held;
+}
+
+void test_rows_that_rebuild_their_page() {
+  auto& ms = menu_system();
+  ms.reset();
+  g_list_page = *ms.create_page("list");
+  build_list(10);
+  ms.open_chain(std::array<u16, 1>{g_list_page});
+  assert(ms.is_open() && ms.current_page() == g_list_page && ms.page(g_list_page)->cursor == 0);
+  menu_frame(platform::btn::L);  // the row's press
+  menu_frame(0);
+  assert(g_seen == 10);
+  menu_frame(platform::btn::DDown);  // its d-down, which it takes
+  menu_frame(0);
+  assert(g_seen == 11 && ms.page(g_list_page)->cursor == 0);
+  ms.show_item(1);
+  menu_frame(platform::btn::DRight);  // the value row's setter
+  menu_frame(0);
+  assert(g_seen == 12);
+  ms.set_open(false);
+}
+
+// do with the menu closed: a row that opens the keyboard or goes to another page needs the menu.
+// What it opened is closed (the keyboard too, put away with the menu), and the menu opens where it
+// was.
+u16 g_other_page = 0;
+
+void test_do_with_the_menu_closed() {
+  auto& ms = menu_system();
+  ms.reset();
+  g_other_page = *ms.create_page("other");
+  u16 names = 0;
+  MenuBuilder root(ms, ms.root_page());
+  root.submenu("names", [&names](MenuBuilder& n) {
+    names = n.page_id();
+    n.action("rename", []() noexcept { ui::osk().open("name", "link"); });
+    n.action("browse", []() noexcept { menu_system().goto_page(g_other_page); });
+  });
+  root.back("close");
+  ms.finalize_pages();
+  ms.open_chain(std::array<u16, 2>{ms.root_page(), names});
+  ms.set_open(false);
+  assert(ms.current_page() == names);
+
+  run_script("do names/rename\ndo names/browse\n");
+  out_has(" 1 err do: it opened something to type or pick in: that needs the menu\n");
+  out_has(" 2 err do: it opened something to type or pick in: that needs the menu\n");
+  assert(!ms.is_open() && ms.current_page() == names && ms.page(names)->parent() == ms.root_page());
+  ms.set_open(true);
+  assert(!ui::osk().active() && ms.current_page() == names);
+  ms.set_open(false);
+}
+
+// The rows the menu shows: the whole grid (26) until the render thread has measured what fits,
+// then what it found.
+void test_rows_before_the_first_measurement() {
+  auto& ms = menu_system();
+  ms.reset();
+  const u16 list = *ms.create_page("list");
+  ms.rebuild_page(list, [](MenuBuilder& b) noexcept {
+    for (int i = 0; i < 30; ++i)
+      b.action("row", []() noexcept {});
+  });
+  ms.open_chain(std::array<u16, 1>{list});
+  assert(render::menu_rows_fit() == 0);  // nothing drawn on the host
+  ms.show_item(15);
+  assert(ms.page(list)->scroll == 0);  // on screen with the rows above it
+  render::set_menu_rows_fit(6);
+  ms.show_item(15);
+  assert(ms.page(list)->scroll > 0);
+  render::set_menu_rows_fit(0);
+  ms.set_open(false);
 }
 
 }  // namespace
@@ -461,6 +571,10 @@ int main() {
     remote_controller().tick(g_fs, g_arb);
   std::printf("test_remote: %zu files opened a second while idle\n", g_fs.opens / 10);
   assert(g_fs.opens == 110);  // cmd.txt ten times a second, remote_cmd.txt once
+
+  test_rows_that_rebuild_their_page();
+  test_do_with_the_menu_closed();
+  test_rows_before_the_first_measurement();
 
   // remote_toggle parsing shared by feature verbs.
   static_assert(remote_toggle("", false) == true && remote_toggle("off", true) == false);

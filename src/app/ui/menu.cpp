@@ -505,8 +505,10 @@ MenuPage* MenuSystem::page(u16 id) noexcept {
 }
 
 usize MenuSystem::effective_visible_rows() const noexcept {
-  const usize fit = static_cast<usize>(render::menu_rows_fit());
-  return std::clamp(fit, kMinVisibleRows, kMaxVisibleRows);
+  const i32 fit = render::menu_rows_fit();
+  if (fit <= 0)  // not measured yet: the whole grid
+    return kMaxVisibleRows;
+  return std::clamp(static_cast<usize>(fit), kMinVisibleRows, kMaxVisibleRows);
 }
 
 void MenuSystem::item_line(const MenuItem& it, StringSink& out) noexcept {
@@ -975,7 +977,8 @@ void MenuSystem::adjust_item(int delta, bool big) noexcept {
   MenuPage* p = page(current_page());
   if (!p || p->cursor >= p->items.size())
     return;
-  MenuItem& it = p->items[p->cursor];
+  // run from a copy, as activate_item(): a setter that builds its page again overwrites the item
+  MenuItem it = p->items[p->cursor];
   std::visit(Overloaded{
                  [delta](ToggleData& t) noexcept {
                    // d-left sets false, d-right sets true, whatever the box shows (the setter always runs)
@@ -1177,8 +1180,9 @@ void MenuSystem::handle_binds(BindManager& bm, u32 held, u32 pressed) noexcept {
   if (edit_fn_) {
     // the cursor gone from the row (the page changed under it) ends it
     const MenuPage* ep = page(current_);
+    const MenuEditFn fn = edit_fn_;  // from a copy: it may start another edit, which overwrites it
     if (current_ != edit_page_ || !ep || ep->cursor != edit_row_ || bm.triggered(Command::MenuReturn) ||
-        bm.triggered(Command::MenuBack) || !edit_fn_(held, pressed, pressed)) {
+        bm.triggered(Command::MenuBack) || !fn(held, pressed, pressed)) {
       stop_edit();
     }
     return;
@@ -1239,11 +1243,14 @@ void MenuSystem::handle_binds(BindManager& bm, u32 held, u32 pressed) noexcept {
 
   auto* parts = std::get_if<ButtonsData>(&it->data);
   const bool has_parts = parts && parts->n_parts > 1;
+  // on_move and press run from copies (as activate_item()): one that builds the page again
+  // overwrites the item, so neither it nor parts is used after them
+  const auto on_move = it->on_move;
   if (bm.repeated(Command::MenuUp)) {
-    if (!it->on_move || !it->on_move(-1))
+    if (!on_move || !on_move(-1))
       move_cursor(-1);
   } else if (bm.repeated(Command::MenuDown)) {
-    if (!it->on_move || !it->on_move(1))
+    if (!on_move || !on_move(1))
       move_cursor(1);
   } else if (has_parts && bm.repeated(Command::MenuLeft)) {
     parts->part = parts->part > 0 ? static_cast<u8>(parts->part - 1) : u8{0};
@@ -1257,7 +1264,8 @@ void MenuSystem::handle_binds(BindManager& bm, u32 held, u32 pressed) noexcept {
   } else if (parts && parts->press &&
              (bm.triggered(Command::MenuSelect) ||
               (parts->press_repeat && bm.repeated(Command::MenuSelect)))) {
-    parts->press(parts->part < parts->n_parts ? parts->part : 0);
+    const auto press = parts->press;
+    press(parts->part < parts->n_parts ? parts->part : 0);
   } else if (bm.triggered(Command::MenuSelect)) {
     activate();
   }

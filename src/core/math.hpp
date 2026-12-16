@@ -61,6 +61,19 @@ struct Vec3 {
   }
 };
 
+// (x, z) turned about y by `a` radians: +z toward +x, +x toward -z (a guard's sight, its rays).
+// The builtins call sdk's cosf / sinf / atan2f without <cmath> (whose declarations clash with
+// platform/libc_imports.hpp's).
+inline Vec2 turned_xz(Vec2 v, f32 a) noexcept {
+  const f32 c = __builtin_cosf(a), s = __builtin_sinf(a);
+  return {v.x * c + v.y * s, -v.x * s + v.y * c};
+}
+
+// How far round `to` is from `from` (x, z), in radians as turned_xz() turns, whatever their lengths.
+inline f32 angle_xz(Vec2 from, Vec2 to) noexcept {
+  return __builtin_atan2f(to.x * from.y - to.y * from.x, to.x * from.x + to.y * from.y);
+}
+
 constexpr f32 dist_sq(Vec3 a, Vec3 b) noexcept { return (a - b).len_sq(); }
 constexpr f32 dist_sq_xz(Vec3 a, Vec3 b) noexcept { return (a - b).len_sq_xz(); }
 inline f32 dist(Vec3 a, Vec3 b) noexcept { return (a - b).length(); }

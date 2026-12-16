@@ -594,6 +594,9 @@ constinit std::atomic<bool> g_texdump_ready{false};
 constinit int g_texdump_pending = 0;  // 0, or the presents since its copy was submitted
 constinit std::array<i32, 4> g_texdump_head{};  // width, height, format, rows
 constinit i32 g_texdump_rows_bytes = 0;
+constinit i32 g_texdump_px = 0;           // the bytes a pixel the rows were written with
+constinit bool g_texdump_px_known = false;  // the format's own (else as asked)
+constexpr usize kTexdumpLargestPixel = 16;
 
 bool readable(uptr addr) noexcept {
   platform::SafeMem mem;
@@ -631,8 +634,12 @@ void texdump_present(NvnQueue* queue) noexcept {
     platform::log_printf("texdump: %#lx: %dx%d isn't a texture's size", static_cast<unsigned long>(want), w, h);
     return;
   }
-  const int bpp = g_texdump_bpp.load(std::memory_order_relaxed);
-  int rows = static_cast<int>(kCleanMaxBytes / (static_cast<usize>(w) * static_cast<usize>(bpp)));
+  // The format's pixel size when the format table has it; else the rows are as many as fit at the
+  // largest pixel, so a format larger than asked can't copy past the pool's end.
+  const usize known = nvn_format_bpp(format);
+  const int bpp = known ? static_cast<int>(known) : g_texdump_bpp.load(std::memory_order_relaxed);
+  const usize bound = known ? known : kTexdumpLargestPixel;
+  int rows = static_cast<int>(kCleanMaxBytes / (static_cast<usize>(w) * bound));
   rows = std::min(rows, h);
   const NvnAddr addr = g_fn.pool.address(&g_clean_pool);
   const NvnRegion part{0, 0, 0, w, rows, 1};
@@ -647,6 +654,8 @@ void texdump_present(NvnQueue* queue) noexcept {
   g_clean_sync_used = true;
   g_texdump_head = {w, h, format, rows};
   g_texdump_rows_bytes = w * rows * bpp;
+  g_texdump_px = bpp;
+  g_texdump_px_known = known != 0;
   g_texdump_pending = 1;
 }
 
@@ -787,7 +796,6 @@ void nvn_texdump_write() noexcept {
   if (!g_texdump_ready.load(std::memory_order_acquire))
     return;
   const auto head = g_texdump_head;
-  const int bpp = g_texdump_bpp.load(std::memory_order_relaxed);
   auto& fs = platform::sd_fs();
   constexpr auto kPath = platform::sd_path<"dump/texture.bin">();
   (void)platform::ensure_dir_path(fs, platform::sd_path<"dump">());
@@ -799,8 +807,10 @@ void nvn_texdump_write() noexcept {
     (void)file->write_at(0, {reinterpret_cast<const u8*>(head.data()), sizeof(head)});
     (void)file->write_at(static_cast<i64>(sizeof(head)),
                          {g_clean_storage.data(), static_cast<usize>(g_texdump_rows_bytes)});
-    platform::log_printf("texdump: %dx%d format %#x, %d rows of %d bytes a pixel", head[0], head[1], head[2],
-                         head[3], bpp);
+    platform::log_printf("texdump: %dx%d format %#x, %d rows of %d bytes a pixel%s", head[0], head[1],
+                         head[2], head[3], g_texdump_px,
+                         g_texdump_px_known ? " (the format's)"
+                                            : " (as asked: format not known, rows as for 16)");
   }
   g_texdump_ready.store(false, std::memory_order_release);
 }
