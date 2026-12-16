@@ -1,0 +1,102 @@
+name: Comment PR Artifacts
+
+on:
+  workflow_run:
+    workflows: ["CI"]
+    types:
+      - completed
+
+permissions: {}
+
+jobs:
+  comment:
+    if: >-
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      pull-requests: write
+    steps:
+      - name: Download PR metadata
+        uses: actions/download-artifact@v4
+        with:
+          name: pr-metadata
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: pr-metadata
+
+      - name: Comment artifact link on PR
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const meta = JSON.parse(fs.readFileSync('pr-metadata/metadata.json', 'utf8'));
+            const issue_number = Number(meta.pr_number);
+            if (!Number.isInteger(issue_number) || issue_number <= 0) {
+              core.setFailed(`Invalid pr_number in metadata: ${meta.pr_number}`);
+              return;
+            }
+
+            const rawSha = String(meta.head_sha || context.payload.workflow_run.head_sha || '');
+            if (!/^[0-9a-f]{7,40}$/i.test(rawSha)) {
+              core.setFailed(`Invalid head_sha: ${rawSha}`);
+              return;
+            }
+            const sha = rawSha.slice(0, 7);
+
+            const { owner, repo } = context.repo;
+            const runId = context.payload.workflow_run.id;
+            const artifactName = `sloperinaGZ-pr-${issue_number}`;
+
+            const artifacts = await github.paginate(
+              github.rest.actions.listWorkflowRunArtifacts,
+              { owner, repo, run_id: runId }
+            );
+            const stdArtifact = artifacts.find((a) => a.name === artifactName);
+            const consoleArtifact = artifacts.find((a) => a.name === `${artifactName}-console`);
+
+            if (!stdArtifact || !consoleArtifact) {
+              core.setFailed(
+                `Missing expected artifacts for ${artifactName} in run ${runId}`
+              );
+              return;
+            }
+
+            const baseUrl = `https://github.com/${owner}/${repo}/actions/runs/${runId}/artifacts`;
+            const artifactUrl = `${baseUrl}/${stdArtifact.id}`;
+            const consoleArtifactUrl = `${baseUrl}/${consoleArtifact.id}`;
+
+            const marker = '<!-- sloperinaGZ-pr-artifact -->';
+            const body = [
+              marker,
+              `### Build Artifact Ready`,
+              `- **Standard (\`subsdk9\`):** [${artifactName}.zip](${artifactUrl})`,
+              `- **Console (\`subsdk1\`):** [${artifactName}-console.zip](${consoleArtifactUrl})`,
+              `- **Commit:** \`${sha}\``,
+            ].join('\n');
+
+            const comments = await github.paginate(github.rest.issues.listComments, {
+              owner,
+              repo,
+              issue_number,
+            });
+            const existing = comments.find(
+              (c) => c.user?.type === 'Bot' && c.body?.includes(marker)
+            );
+
+            if (existing) {
+              await github.rest.issues.updateComment({
+                owner,
+                repo,
+                comment_id: existing.id,
+                body,
+              });
+            } else {
+              await github.rest.issues.createComment({
+                owner,
+                repo,
+                issue_number,
+                body,
+              });
+            }

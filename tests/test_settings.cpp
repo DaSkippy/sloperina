@@ -1,0 +1,158 @@
+#include <cassert>
+#include <cstdio>
+#include <optional>
+#include <string>
+#include <string_view>
+
+#include "app/binds.hpp"
+#include "app/lang.hpp"
+#include "app/settings.hpp"
+#include "fakes/fake_fs.hpp"
+#include "features/link/levitate.hpp"
+#include "features/saves/savebackup.hpp"
+#include "features/scene/warp.hpp"
+#include "features/views/hitview.hpp"
+#include "features/views/interactview.hpp"
+#include "features/views/watches.hpp"
+
+using namespace gz;
+using namespace gz::app;
+
+namespace {
+
+void put(test::FakeFileSystem& fs, std::string_view path, std::string_view text) {
+  assert(fs.write_file(path, {reinterpret_cast<const u8*>(text.data()), text.size()}).has_value());
+}
+
+// The value of `key=` in an ini text (the last line wins), or nullopt.
+std::optional<std::string> value_of(std::string_view text, std::string_view key) {
+  std::optional<std::string> found;
+  usize i = 0;
+  while (i < text.size()) {
+    usize end = text.find('\n', i);
+    if (end == std::string_view::npos)
+      end = text.size();
+    const std::string_view line = text.substr(i, end - i);
+    if (line.size() > key.size() && line.starts_with(key) && line[key.size()] == '=')
+      found = std::string(line.substr(key.size() + 1));
+    i = end + 1;
+  }
+  return found;
+}
+
+void run_frames(test::FakeFileSystem& fs, int n, bool menu_open) {
+  for (int i = 0; i < n; ++i)
+    settings_frame(fs, menu_open);
+}
+
+void test_round_trip_and_debounce() {
+  test::FakeFileSystem fs;
+  assert(load_settings(fs).has_value());  // missing file is fine
+  core_settings().menu_scale = 48;
+  core_settings().frame_advance = true;
+  binds().set_mask(Command::MenuOpen, btn::L | btn::R);
+
+  assert(save_settings(fs).has_value());
+  const auto saved = fs.read_text(kSettingsPath);
+  assert(saved.find("menu_size=3\n") != std::string::npos);
+  assert(saved.find("frame_advance=1\n") != std::string::npos);
+
+  core_settings().menu_scale = 32;
+  core_settings().frame_advance = false;
+  binds().reset_defaults();
+  assert(load_settings(fs).has_value());
+  assert(core_settings().menu_scale == 48);
+  assert(core_settings().frame_advance == true);
+  assert(binds().mask(Command::MenuOpen) == (btn::L | btn::R));
+  binds().reset_defaults();
+
+  // A change while the menu is open waits until it closes; a bind change saves immediately.
+  features::warp_feature().arrival_cutscenes = true;
+  run_frames(fs, 120, false);
+  assert(value_of(fs.read_text(kSettingsPath), "arrival_cutscenes") == "1");
+
+  features::warp_feature().arrival_cutscenes = false;
+  run_frames(fs, 300, true);
+  assert(value_of(fs.read_text(kSettingsPath), "arrival_cutscenes") == "1");
+
+  binds().set_bind(Command::Ragdoll, kBindNone);
+  run_frames(fs, 120, true);
+  assert(value_of(fs.read_text(kSettingsPath), "arrival_cutscenes") == "0");
+  assert(value_of(fs.read_text(kSettingsPath), "bind_ragdoll") == "unbound");
+  binds().reset_defaults();
+}
+
+void test_legacy_migration_and_clamping() {
+  auto& cs = core_settings();
+  auto& w = features::watches_feature();
+  test::FakeFileSystem fs;
+  // Version 0 file: CRLF, legacy keys, out-of-range/malformed values, leading whitespace, unknown key.
+  put(fs, kSettingsPath,
+      "frame_advance=1\r\nframe_advance_button=1\nlevitate_speed=20.5\nlevitate_move_speed=0\n"
+      "opacity=55\nmenu_size=2\nlevitate=2\nbind_menu=\nbind_freecam=unbound\nbind_return=nonsense\n"
+      "watches=131079\nwatch_label_1=height\nwatch_position=6\nwatch_x=500\nwatch_y=1001\n"
+      "input_display_position=4\ninput_display_style=7\nsave_backup_kinds=3\nhitbox_styles=201\n"
+      "hitbox_collectables=5\ninteraction_range_parts=10\n levitate_through_walls=0\n"
+      "language=es\narchive_folder= Any% run/Forest \nunknown_key=1\n");
+  binds().reset_defaults();
+  auto& lev = features::levitate_feature();
+  lev.move_speed = 6;
+  lev.no_collision = true;
+  w.input_display_corner = 1;
+  w.input_display_style = 1;
+  features::savebackup_feature().backup_kinds = 1;
+  assert(load_settings(fs).has_value());
+
+  assert(!cs.frame_advance);  // version 0: frame advance off, once
+  assert(binds().bind(Command::FrameAdvance) == *parse_bind("R"));
+  assert(binds().bind(Command::FrameRun) == *parse_bind("R + L3"));
+  assert(binds().bind(Command::MenuOpen) == kCommandMeta[0].default_bind);
+  assert(binds().bind(Command::MenuReturn) == kCommandMeta[1].default_bind);
+  assert(binds().bind(Command::Freecam) == *parse_bind("R + rs-up"));
+  assert(lev.speed == 20 && lev.move_speed == 6 && lev.enabled && lev.no_collision);
+  assert(cs.menu_opacity == 50 && cs.menu_scale == 40 && cs.lang_index == 0);
+  using features::BuiltinWatch;
+  assert(w.builtin_enabled(BuiltinWatch::X) && w.builtin_enabled(BuiltinWatch::Y) &&
+         w.builtin_enabled(BuiltinWatch::Z) && w.builtin_enabled(BuiltinWatch::JsHeight));
+  assert(!w.builtin_enabled(BuiltinWatch::Facing));
+  assert(w.watches_corner == 6 && w.watches_x == 30 && w.watches_y == 600);
+  assert(w.input_display_corner == 4 && w.input_display_style == 0);
+  assert(features::savebackup_feature().backup_kinds == 1);
+  assert(features::savebackup_feature().archive_folder() == " Any% run/Forest ");
+  const auto& hv = features::hitview_feature();
+  assert(hv.style[features::kHitAttack] == features::kHitOutline &&
+         hv.style[features::kHitBump] == features::kHitFill &&
+         hv.style[features::kHitInvincible] == features::kHitOff &&
+         hv.style[features::kHitHurt] == features::kHitFill &&
+         hv.style[features::kHitPickup] == features::kHitFill);
+  const auto& iv = features::interactview_feature();
+  assert(!iv.parts[0] && iv.parts[1] && !iv.parts[2] && iv.parts[3]);
+
+  // Migrated from version 0: rewritten with version 2, old/unknown keys dropped.
+  run_frames(fs, 120, false);
+  const std::string out = fs.read_text(kSettingsPath);
+  assert(value_of(out, "settings_version") == "2" && value_of(out, "frame_advance") == "0");
+  assert(value_of(out, "watch_list") == "0:0:0,1:0:0,2:0:0,17:0:0");
+  assert(value_of(out, "watch_label_1") == "height");
+  assert(!value_of(out, "unknown_key") && !value_of(out, "frame_advance_button") &&
+         !value_of(out, "watches"));
+
+  // Language file present -> selected under its own ASCII-folded name.
+  put(fs, "ootgz:/sloperinaGZ/lang/es.json", "{\"language\": \"Espa\xC3\xB1ol\", \"strings\": {}}");
+  put(fs, kSettingsPath, "settings_version=2\nlanguage=es\n");
+  assert(load_settings(fs).has_value());
+  assert(kLangCodes[static_cast<usize>(cs.lang_index)] == "es");
+  assert(lang_names()[static_cast<usize>(cs.lang_index)] == "Espanol");
+  cs.lang_index = 0;
+  run_frames(fs, 120, false);
+  assert(value_of(fs.read_text(kSettingsPath), "language") == "en");
+}
+
+}  // namespace
+
+int main() {
+  test_round_trip_and_debounce();
+  test_legacy_migration_and_clamping();
+  std::printf("test_settings: all checks passed\n");
+  return 0;
+}
