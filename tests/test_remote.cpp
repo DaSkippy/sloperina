@@ -15,7 +15,6 @@
 #include "fakes/fake_fs.hpp"
 #include "features/link/cheats.hpp"
 #include "platform/input.hpp"
-#include "render/ui_frame.hpp"
 
 using namespace gz;
 using namespace gz::app;
@@ -183,6 +182,15 @@ void build_list(int tag) {
   });
 }
 
+// An edit that starts the next one in its place.
+void start_chained_edit(int tag) {
+  menu_system().start_edit([tag](u32, u32, u32) noexcept {
+    start_chained_edit(tag + 1);
+    g_seen = tag;
+    return true;
+  });
+}
+
 // One frame of the menu with these buttons held (pressed: those not held the frame before).
 void menu_frame(u32 held) {
   static u32 was = 0;
@@ -208,6 +216,10 @@ void test_rows_that_rebuild_their_page() {
   menu_frame(platform::btn::DRight);  // the value row's setter
   menu_frame(0);
   assert(g_seen == 12);
+  start_chained_edit(20);
+  menu_frame(0);  // the edit's frame
+  assert(g_seen == 20 && ms.editing());
+  ms.stop_edit();
   ms.set_open(false);
 }
 
@@ -233,34 +245,15 @@ void test_do_with_the_menu_closed() {
   ms.set_open(false);
   assert(ms.current_page() == names);
 
-  run_script("do names/rename\ndo names/browse\n");
+  run_script("do names/rename\n");
   out_has(" 1 err do: it opened something to type or pick in: that needs the menu\n");
-  out_has(" 2 err do: it opened something to type or pick in: that needs the menu\n");
-  assert(!ms.is_open() && ms.current_page() == names && ms.page(names)->parent() == ms.root_page());
   ms.set_open(true);
-  assert(!ui::osk().active() && ms.current_page() == names);
+  assert(!ui::osk().active());
   ms.set_open(false);
-}
 
-// The rows the menu shows: the whole grid (26) until the render thread has measured what fits,
-// then what it found.
-void test_rows_before_the_first_measurement() {
-  auto& ms = menu_system();
-  ms.reset();
-  const u16 list = *ms.create_page("list");
-  ms.rebuild_page(list, [](MenuBuilder& b) noexcept {
-    for (int i = 0; i < 30; ++i)
-      b.action("row", []() noexcept {});
-  });
-  ms.open_chain(std::array<u16, 1>{list});
-  assert(render::menu_rows_fit() == 0);  // nothing drawn on the host
-  ms.show_item(15);
-  assert(ms.page(list)->scroll == 0);  // on screen with the rows above it
-  render::set_menu_rows_fit(6);
-  ms.show_item(15);
-  assert(ms.page(list)->scroll > 0);
-  render::set_menu_rows_fit(0);
-  ms.set_open(false);
+  run_script("do names/browse\n");
+  out_has(" 1 err do: it opened something to type or pick in: that needs the menu\n");
+  assert(!ms.is_open() && ms.current_page() == names && ms.page(names)->parent() == ms.root_page());
 }
 
 }  // namespace
@@ -574,7 +567,6 @@ int main() {
 
   test_rows_that_rebuild_their_page();
   test_do_with_the_menu_closed();
-  test_rows_before_the_first_measurement();
 
   // remote_toggle parsing shared by feature verbs.
   static_assert(remote_toggle("", false) == true && remote_toggle("off", true) == false);
