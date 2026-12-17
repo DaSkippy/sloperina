@@ -669,6 +669,17 @@ test starts where he stands, so put him at the edge facing the water yourself.
 It moves nothing else. Its A presses go through the remote's input, so don't run a remote script's `input` at the same
 time.
 
+**tests > void probe > void probe phase** (**off** unless set; **0** to **9**, or **cycle**) chooses the phase of
+Link's void probe for a trick that moves him far in one frame: a pull, a clip through a wall, a warp. After such a move
+nothing may be under him, so the game falls back on the nearest ground its probe has found, and voids him if that's 8 m
+or more away. That probe fires 6 or 7 of its 64 rays a frame, which ones by a phase counting 0 to 9 (FINDINGS 9.8), so
+whether the rays on the frames after the move find ground decides it. With a phase chosen, it's set every frame until
+Link moves over 4 m in one frame; that move's phase goes to `log.txt` and on screen ("void probe phase 3: Link moved
+12.4 m in a frame"), and the phase is then left to count on. Once he has stood on the ground for half a second it's set
+again. **cycle** takes 0 to 9 in turn, the next after each such move. A position, memfile or scene load moves him that
+far too, and counts the same. The game only counts the phase while its probe has ground remembered; without any it
+starts again from 0.
+
 #### 2.8.1 Heap
 
 How much memory the game has and uses (refreshed every second), and **view the heap in memory**.
