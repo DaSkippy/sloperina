@@ -11,7 +11,6 @@ inline constexpr u32 kActorComponents = 0x270;
 inline constexpr u32 kCompBase = 0x2B8;    // life / hit / fall (FINDINGS: "Life")
 inline constexpr u32 kCompPlayer = 0x358;  // player: restart point, JS height, Nayru, ground flags
 inline constexpr u32 kCompProbe = 0x460;   // ground-map probe
-inline constexpr u32 kProbeCPhase = 0x1160;  // probe C's ray phase 0..9 (FINDINGS 9.8)
 
 // Actor fields.
 inline constexpr u32 kActorName = 0x20;      // pointer to its name (a C string)
@@ -28,6 +27,7 @@ inline constexpr u32 kPlayerJsHeight = 0x18E8;  // f32
 // Ground-map probe component fields (FINDINGS 9.8).
 inline constexpr u32 kProbeCPoint = 0xBA0;  // Vec3 last contact point
 inline constexpr u32 kProbeCHit = 0xBBC;    // u8 contact flag
+inline constexpr u32 kProbeCPhase = 0x1160;  // s32 ray phase 0..9: which of the 64 rays run
 
 // Actor starter-actor -> handle entry pointer.
 inline constexpr u32 kActorHandleEntry = 0x1B0;
